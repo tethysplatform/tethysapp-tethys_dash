@@ -48,6 +48,7 @@ import {
   mapSelectionLegendEntries,
 } from "components/map/mapSelection";
 import { rankQueriedFeatures } from "components/map/ranking";
+import { refreshServiceLayers } from "components/map/refreshServiceLayers";
 import { defaultStroke } from "components/inputs/RuleEditor";
 import {
   buildSnapFeatureResult,
@@ -1064,6 +1065,11 @@ const MapVisualization = ({
         newMapLayers.forEach((layer, index) => {
           layer.props.zIndex = index;
         });
+        // A kept ESRI or WMS layer would otherwise go on showing its first
+        // image.
+        if (refreshed) {
+          refreshServiceLayers(visualizationRef?.current);
+        }
         setMapLayers(newMapLayers);
         layersPublished.current = pass === layerPass.current;
 

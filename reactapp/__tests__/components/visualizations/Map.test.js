@@ -43,6 +43,7 @@ import MapContextProvider, {
 } from "components/contexts/MapContext";
 import { WebsocketContext } from "components/contexts/WebSocketContext";
 import { resolveRamp } from "components/map/colorRamps";
+import { REFRESH_PARAM } from "components/map/refreshServiceLayers";
 import { readSlice } from "components/map/zarrReader";
 import MapVisualization from "components/visualizations/Map";
 import {
@@ -1620,6 +1621,47 @@ test("a refresh rebuilds vector layers from the layer files it already downloade
   expect(downloadJSON).toHaveBeenCalledTimes(2);
   // The base map has nothing to fetch again, and stays.
   expect(layerNames(removeLayerSpy)).not.toContain("World Light Gray Base");
+});
+
+test("a refresh asks a kept ESRI image layer for a new image", async () => {
+  const addLayerSpy = jest.spyOn(Map.prototype, "addLayer");
+  const removeLayerSpy = jest.spyOn(Map.prototype, "removeLayer");
+  const updateParamsSpy = jest.spyOn(ImageArcGISRest.prototype, "updateParams");
+
+  await renderSavedArgsMap({
+    savedLayers: [
+      {
+        configuration: {
+          type: "ImageLayer",
+          props: {
+            name: "Radar",
+            source: {
+              type: "ESRI Image and Map Service",
+              props: { url: "some_url" },
+            },
+          },
+        },
+      },
+    ],
+  });
+  await waitFor(() => {
+    expect(layerNames(addLayerSpy)).toContain("Radar");
+  });
+  expect(updateParamsSpy).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByText("refresh"));
+
+  await waitFor(() => {
+    expect(updateParamsSpy).toHaveBeenCalledTimes(1);
+  });
+  expect(updateParamsSpy).toHaveBeenCalledWith({
+    [REFRESH_PARAM]: expect.any(Number),
+  });
+  // The new image goes to the layer the map kept, not to a rebuilt one.
+  expect(layerNames(addLayerSpy).filter((name) => name === "Radar")).toEqual([
+    "Radar",
+  ]);
+  expect(layerNames(removeLayerSpy)).not.toContain("Radar");
 });
 
 test("a layer edit after a base map change still rebuilds the layer", async () => {
