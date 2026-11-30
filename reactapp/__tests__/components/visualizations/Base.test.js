@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { act, useContext } from "react";
+import { act, useContext, useMemo, useState } from "react";
+import PropTypes from "prop-types";
 import userEvent from "@testing-library/user-event";
 import { addDays } from "date-fns";
 import {
@@ -19,6 +20,7 @@ import {
   userDashboard,
   mockedMapBase,
   mockedLiveChatBase,
+  mockedDashboards,
 } from "__tests__/utilities/constants";
 import BaseVisualization, {
   Visualization,
@@ -34,10 +36,15 @@ import {
   GridItemContext,
   AppContext,
   EditingContext,
+  LayoutContext,
   VariableInputsContext,
 } from "components/contexts/Contexts";
 import { WebsocketContext } from "components/contexts/WebSocketContext";
 import appAPI from "services/api/app";
+import * as runtimeLayerFetcher from "components/visualizations/runtimeLayerFetcher";
+import * as layerExtent from "components/map/layerExtent";
+import * as mapUtilities from "components/map/utilities";
+import PopupModalChrome from "components/modals/PopupModal/PopupModalChrome";
 
 jest.mock("components/visualizations/ModuleLoader", () => {
   const MockModuleLoader = () => <div>ModuleLoader Mock</div>;
@@ -139,7 +146,7 @@ it("Initializes a Base Item with an empty div and updates it with an image and p
   // Set REDIS_WS_URL so WebSocket logic is used
   process.env.REDIS_WS_URL = "ws://localhost:1234";
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -398,7 +405,7 @@ it("Passes a Map's saved Map Selection setting through to the map", async () => 
 it("Creates an Base Item with a Live Chat", async () => {
   const date = Date.now();
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -502,7 +509,7 @@ it("Creates an Base Item with an image obtained from the api, 1 min refresh rate
   jest.useFakeTimers();
   jest.spyOn(utilities, "getVisualization");
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -571,7 +578,7 @@ it("Creates an Base Item with an image obtained from the api, 1 min refresh rate
 it("Creates an Base Item with an image obtained from the api, no refresh when editing", async () => {
   jest.useFakeTimers();
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -633,7 +640,7 @@ it("Creates an Base Item with an image obtained from the api, no refresh when ed
 
 it("Creates an Base Item with a plot obtained from the api", async () => {
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -677,7 +684,7 @@ it("Creates an Base Item with a plot obtained from the api", async () => {
 
 it("Creates an Base Item with a custom module obtained from the api", async () => {
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -721,7 +728,7 @@ it("Creates an Base Item with a custom module obtained from the api", async () =
 
 it("Creates an Base Item with a table obtained from the api", async () => {
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -765,7 +772,7 @@ it("Creates an Base Item with a table obtained from the api", async () => {
 
 it("Creates an Base Item with a card obtained from the api", async () => {
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -809,7 +816,7 @@ it("Creates an Base Item with a card obtained from the api", async () => {
 
 it("Gives the user an error message if an unknown viz type is obtained from the api", async () => {
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -873,7 +880,7 @@ it("Gives the user an error message if an unknown viz type is obtained from the 
 
 it("Gives the user an error message if the api couldn't retrieve data", async () => {
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -929,6 +936,70 @@ it("Gives the user an error message if the api couldn't retrieve data", async ()
   expect(message).toBeInTheDocument();
 });
 
+// Before, a data request answered with an HTTP error that was not the
+// server's own refusal rejected, and the tile stayed on its loader.
+it.each([
+  [
+    "a CSRF failure page",
+    403,
+    "<h1>Forbidden (403)</h1><p>CSRF verification failed.</p>",
+  ],
+  ["a gateway's 502", 502, "<h1>502 Bad Gateway</h1>"],
+])("%s shows the tile's error message", async (_, status, page) => {
+  server.use(
+    rest.post(
+      "http://api.test/apps/tethysdash/visualizations/get/",
+      (req, res, ctx) =>
+        res(
+          ctx.status(status),
+          ctx.set("Content-Type", "text/html"),
+          ctx.body(page),
+        ),
+    ),
+  );
+
+  render(
+    createLoadedComponent({
+      children: (
+        <GridItemContext.Provider
+          value={{
+            gridItemSource: mockedUnknownBase.source,
+            gridItemArgsString: mockedUnknownBase.args_string,
+            gridItemMetadataString: mockedUnknownBase.metadata_string,
+            gridItemUUID: "12345678",
+            shouldLoad: true,
+          }}
+        >
+          <BaseVisualization />
+        </GridItemContext.Provider>
+      ),
+      options: {
+        visualizations: [
+          {
+            label: "Visualization Group",
+            options: [
+              {
+                source: "unknown_api",
+                value: "plugin_value",
+                label: "plugin_label",
+                args: { plugin_arg: "text" },
+                type: "some type",
+                tags: ["test", "plugin"],
+                description: "some description",
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+
+  expect(
+    await screen.findByText("Failed to retrieve data"),
+  ).toBeInTheDocument();
+  expect(screen.queryByTestId("Loading...")).not.toBeInTheDocument();
+});
+
 it("Base - update text variable input", async () => {
   const user = userEvent.setup();
   const apiImageBase = JSON.parse(JSON.stringify(mockedApiImageBase));
@@ -961,7 +1032,7 @@ it("Base - update text variable input", async () => {
   const dashboards = { dashboards: [mockedDashboard] };
 
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -1104,7 +1175,7 @@ it("Base - update date variable input", async () => {
   const dashboards = { dashboards: [mockedDashboard] };
 
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -1413,7 +1484,7 @@ it("Base - initial relative date variable input", async () => {
   const dashboards = { dashboards: [mockedDashboard] };
 
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -2085,6 +2156,19 @@ describe("plugin variable inputs preloaded before render", () => {
           tags: [],
           description: "",
         },
+        ...[
+          ["network_chart", ["area"]],
+          ["strict_chart", undefined],
+        ].map(([source, optional_args]) => ({
+          source,
+          value: source,
+          label: source,
+          type: "text",
+          args: { network: "text", area: "text" },
+          optional_args,
+          tags: [],
+          description: "",
+        })),
       ],
     },
   ];
@@ -2201,16 +2285,27 @@ describe("plugin variable inputs preloaded before render", () => {
 
     // A ran first, then B with A's value; neither ran again for its own tile.
     expect(callsFor(spy, "picker_a")).toHaveLength(1);
+    // The preload names the dashboard and the variable input's own tile.
     expect(callsFor(spy, "picker_b")).toEqual([
-      { source: "picker_b", args: { region: "west" }, requestId: "uuid-2" },
+      {
+        dashboard: "user-uuid",
+        tile: "uuid-2",
+        source: "picker_b",
+        args: { region: "west" },
+        requestId: "uuid-2",
+        allArgs: true,
+      },
     ]);
     expect(spy.mock.calls[0][0].source).toBe("picker_a");
     // The dependent fetched once, with the resolved value, and never warned.
     expect(callsFor(spy, "text_plugin")).toEqual([
       {
+        dashboard: "user-uuid",
+        tile: "uuid-1",
         source: "text_plugin",
         args: { station: "west-station" },
         requestId: "uuid-1",
+        allArgs: true,
       },
     ]);
     expect(warnings.seen).toEqual([]);
@@ -2344,5 +2439,735 @@ describe("plugin variable inputs preloaded before render", () => {
     await userEvent.click(screen.getByTestId("setRegionButton"));
     await waitFor(() => expect(callsFor(spy, "picker_b")).toHaveLength(2));
     expect(callsFor(spy, "picker_b")[1].args).toEqual({ region: "east" });
+  });
+
+  describe("an optional arg bound to an empty variable", () => {
+    const AREA = { projection: "EPSG:3857", geometries: [] };
+
+    const DrawArea = () => {
+      const { setVariableInputValues } = useContext(VariableInputsContext);
+      return (
+        <button
+          type="button"
+          onClick={() =>
+            setVariableInputValues((previous) => ({ ...previous, Area: AREA }))
+          }
+        >
+          Draw area
+        </button>
+      );
+    };
+
+    const answerWithArea = () =>
+      jest
+        .spyOn(appAPI, "getVisualizationData")
+        .mockImplementation(({ args }) =>
+          Promise.resolve({
+            success: true,
+            viz_type: "text",
+            data: { text: `Area ${JSON.stringify(args.area)}` },
+          }),
+        );
+
+    it("runs the tile while the variable is empty, and again once it has a value", async () => {
+      const spy = answerWithArea();
+      const warnings = watchForEmptyVariableWarnings();
+
+      renderDashboard(
+        [
+          gridItem(1, "network_chart", {
+            network: "Willamette",
+            area: "${Area}",
+          }),
+        ],
+        <DrawArea />,
+      );
+      expect(await screen.findByText('Area ""')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Draw area" }));
+      expect(
+        await screen.findByText(`Area ${JSON.stringify(AREA)}`),
+      ).toBeInTheDocument();
+      warnings.stop();
+
+      expect(callsFor(spy, "network_chart").map(({ args }) => args)).toEqual([
+        { network: "Willamette", area: "" },
+        { network: "Willamette", area: AREA },
+      ]);
+      expect(warnings.seen).toEqual([]);
+    });
+
+    it("still warns for a plugin that does not declare the arg optional", async () => {
+      const spy = answerWithArea();
+
+      renderDashboard([
+        gridItem(1, "strict_chart", { network: "Willamette", area: "${Area}" }),
+      ]);
+
+      expect(
+        await screen.findByText("Area variable is empty"),
+      ).toBeInTheDocument();
+      expect(callsFor(spy, "strict_chart")).toEqual([]);
+    });
+  });
+});
+
+describe("a dynamic map layer whose arguments name the map's own extent variable", () => {
+  // End to end through Base: the Map grid item's args are substituted there,
+  // and getVisualization hands the layer's plugin args on raw, so the fetcher
+  // sees the same tokens whatever the extent is, masks that variable out of
+  // its zoom key, and a change to the extent refetches without zooming.
+  //
+  // A plain string stands in for the extent here. What the map publishes is
+  // an object, which Base's substitution of the whole layers array cannot
+  // put inside a nested string arg; that is outside what this pins.
+  const rawPluginArgs = { bbox: "${Map Extent}", network: "${Network}" };
+  const argsString = JSON.stringify({
+    baseMap: null,
+    layers: [
+      {
+        configuration: {
+          type: "VectorLayer",
+          props: {
+            name: "Gauges",
+            layerId: "gauges-1",
+            zoomToLayerOnChange: true,
+            pluginSource: { source: "teacup", args: rawPluginArgs },
+            source: {
+              type: "GeoJSON",
+              props: {},
+              geojson: {
+                type: "FeatureCollection",
+                features: [],
+                crs: { type: "name", properties: { name: "EPSG:4326" } },
+              },
+            },
+          },
+        },
+      },
+    ],
+    layerControl: false,
+    map_extent: { extent: "-10686671.12,4721671.57,5", variable: "Map Extent" },
+    mapConfig: {},
+  });
+  const noDateFormats = {};
+
+  // The variable inputs this grid item sees, changed only by the test. The
+  // map's own extent publishes go nowhere, so every change is the test's.
+  let setValues;
+  const ScopedVariableInputs = ({ children }) => {
+    const [values, setScopedValues] = useState({
+      "Map Extent": "0,0,1,1",
+      Network: "a",
+    });
+    setValues = setScopedValues;
+    const context = useMemo(
+      () => ({
+        variableInputValues: values,
+        variableInputDateFormats: noDateFormats,
+        variableInputSliderMeta: {},
+        setVariableInputValues: () => {},
+      }),
+      [values],
+    );
+    return (
+      <VariableInputsContext.Provider value={context}>
+        {children}
+      </VariableInputsContext.Provider>
+    );
+  };
+  ScopedVariableInputs.propTypes = { children: PropTypes.node };
+
+  it("refetches on an extent change without zooming, and zooms on any other", async () => {
+    // A sized map, so a zoom owed is asked for at once rather than deferred.
+    // It draws no frames: jsdom's canvas cannot render a sized map's layers.
+    jest.spyOn(Map.prototype, "getSize").mockReturnValue([800, 600]);
+    jest.spyOn(Map.prototype, "render").mockImplementation(() => {});
+    jest.spyOn(Map.prototype, "renderSync").mockImplementation(() => {});
+    const getFeatures = jest
+      .spyOn(appAPI, "getVisualizationFeatures")
+      .mockResolvedValue({
+        success: true,
+        data: {
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              properties: { id: 1 },
+              geometry: { type: "Point", coordinates: [-122, 44] },
+            },
+          ],
+        },
+      });
+    const swapSpy = jest.spyOn(mapUtilities, "swapVectorLayerFeatures");
+    const zoomSpy = jest
+      .spyOn(layerExtent, "zoomToLayer")
+      .mockResolvedValue(true);
+    const fetcherSpy = jest.spyOn(runtimeLayerFetcher, "default");
+    const lastFetcherCall = () => fetcherSpy.mock.calls.at(-1)[0];
+
+    render(
+      createLoadedComponent({
+        children: (
+          <ScopedVariableInputs>
+            <GridItemContext.Provider
+              value={{
+                gridItemSource: "Map",
+                gridItemArgsString: argsString,
+                gridItemMetadataString: JSON.stringify({ refreshRate: 0 }),
+                gridItemUUID: "zoom-on-change-uuid",
+                shouldLoad: true,
+              }}
+            >
+              <BaseVisualization />
+            </GridItemContext.Provider>
+          </ScopedVariableInputs>
+        ),
+      }),
+    );
+
+    await waitFor(() => expect(zoomSpy).toHaveBeenCalledTimes(1));
+    expect(getFeatures).toHaveBeenLastCalledWith(
+      expect.objectContaining({ args: { bbox: "0,0,1,1", network: "a" } }),
+    );
+    expect(lastFetcherCall().mapExtentVariable).toBe("Map Extent");
+    expect(
+      lastFetcherCall().layers[0].configuration.props.pluginSource.args,
+    ).toEqual(rawPluginArgs);
+
+    // The map publishes its extent after a fit settles; here, by hand.
+    const swapsBefore = swapSpy.mock.calls.length;
+    act(() => setValues({ "Map Extent": "2,2,3,3", Network: "a" }));
+    await waitFor(() =>
+      expect(getFeatures).toHaveBeenLastCalledWith(
+        expect.objectContaining({ args: { bbox: "2,2,3,3", network: "a" } }),
+      ),
+    );
+    await waitFor(() =>
+      expect(swapSpy.mock.calls.length).toBeGreaterThan(swapsBefore),
+    );
+    // Base handed the fetcher the same raw tokens, so nothing zooms.
+    expect(
+      lastFetcherCall().layers[0].configuration.props.pluginSource.args,
+    ).toEqual(rawPluginArgs);
+    expect(zoomSpy).toHaveBeenCalledTimes(1);
+
+    // Any other bound variable still zooms.
+    act(() => setValues({ "Map Extent": "2,2,3,3", Network: "b" }));
+    await waitFor(() => expect(zoomSpy).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("a static map layer whose source names a variable input", () => {
+  // End to end through Base: getVisualization hands the map the layer's raw
+  // source beside the resolved one, the map visualization stamps it, and
+  // MapComponent reports the layer it builds, which is what zooms.
+  const argsString = JSON.stringify({
+    baseMap: null,
+    layers: [
+      {
+        configuration: {
+          type: "VectorLayer",
+          props: {
+            name: "Basins",
+            zoomToLayerOnChange: true,
+            source: {
+              type: "GeoJSON",
+              props: {},
+              geojson: "https://example.test/${Network}.geojson",
+            },
+          },
+        },
+      },
+    ],
+    layerControl: false,
+    map_extent: { extent: "-10686671.12,4721671.57,5" },
+    mapConfig: {},
+  });
+
+  let setValues;
+  const ScopedVariableInputs = ({ children }) => {
+    const [values, setScopedValues] = useState({ Network: "a" });
+    setValues = setScopedValues;
+    const context = useMemo(
+      () => ({
+        variableInputValues: values,
+        variableInputDateFormats: {},
+        variableInputSliderMeta: {},
+        setVariableInputValues: () => {},
+      }),
+      [values],
+    );
+    return (
+      <VariableInputsContext.Provider value={context}>
+        {children}
+      </VariableInputsContext.Provider>
+    );
+  };
+  ScopedVariableInputs.propTypes = { children: PropTypes.node };
+
+  it("zooms on load, and to the rebuilt layer when the variable changes", async () => {
+    // A sized map that draws no frames, as in the dynamic layer test above.
+    jest.spyOn(Map.prototype, "getSize").mockReturnValue([800, 600]);
+    jest.spyOn(Map.prototype, "render").mockImplementation(() => {});
+    jest.spyOn(Map.prototype, "renderSync").mockImplementation(() => {});
+    const zoomSpy = jest
+      .spyOn(layerExtent, "zoomToLayer")
+      .mockResolvedValue(true);
+    const fittedUrl = (call) => call[1].getSource().getUrl();
+
+    render(
+      createLoadedComponent({
+        children: (
+          <ScopedVariableInputs>
+            <GridItemContext.Provider
+              value={{
+                gridItemSource: "Map",
+                gridItemArgsString: argsString,
+                gridItemMetadataString: JSON.stringify({ refreshRate: 0 }),
+                gridItemUUID: "static-zoom-on-change-uuid",
+                shouldLoad: true,
+              }}
+            >
+              <BaseVisualization />
+            </GridItemContext.Provider>
+          </ScopedVariableInputs>
+        ),
+      }),
+    );
+
+    await waitFor(() => expect(zoomSpy).toHaveBeenCalledTimes(1));
+    expect(zoomSpy.mock.calls[0][1].get("name")).toBe("Basins");
+    expect(fittedUrl(zoomSpy.mock.calls[0])).toBe(
+      "https://example.test/a.geojson",
+    );
+
+    act(() => setValues({ Network: "b" }));
+    await waitFor(() => expect(zoomSpy).toHaveBeenCalledTimes(2));
+    expect(fittedUrl(zoomSpy.mock.calls[1])).toBe(
+      "https://example.test/b.geojson",
+    );
+  });
+});
+
+describe("a tile's data request", () => {
+  const DATA_URL = "http://api.test/apps/tethysdash/visualizations/get/";
+
+  // Answers every data request with `answer` and keeps each body it was sent.
+  const captureDataRequests = (answer) => {
+    const bodies = [];
+    server.use(
+      rest.post(DATA_URL, async (req, res, ctx) => {
+        bodies.push(await req.json());
+        return answer(req, res, ctx);
+      }),
+    );
+    return bodies;
+  };
+
+  const plotAnswer = (req, res, ctx) =>
+    res(
+      ctx.status(200),
+      ctx.json({ success: true, data: { text: "Plotted" }, viz_type: "text" }),
+    );
+
+  const stationValues = {
+    variableInputValues: { Station: "ABC" },
+    variableInputDateFormats: {},
+    variableInputSliderMeta: {},
+    setVariableInputValues: () => {},
+  };
+
+  const renderTile = ({ argsString, metadataString = "{}" }) =>
+    render(
+      createLoadedComponent({
+        children: (
+          <VariableInputsContext.Provider value={stationValues}>
+            <GridItemContext.Provider
+              value={{
+                gridItemSource: "station_plot",
+                gridItemArgsString: argsString,
+                gridItemMetadataString: metadataString,
+                gridItemUUID: "tile-uuid",
+                shouldLoad: true,
+              }}
+            >
+              <BaseVisualization />
+            </GridItemContext.Provider>
+          </VariableInputsContext.Provider>
+        ),
+      }),
+    );
+
+  it("names the dashboard and the tile, and carries the resolved args", async () => {
+    const bodies = captureDataRequests(plotAnswer);
+
+    renderTile({ argsString: JSON.stringify({ station: "${Station}" }) });
+
+    expect(await screen.findByText("Plotted")).toBeInTheDocument();
+    expect(bodies).toEqual([
+      {
+        dashboard: "user-uuid",
+        tile: "tile-uuid",
+        source: "station_plot",
+        args: { station: "ABC" },
+        requestId: "tile-uuid",
+        allArgs: true,
+      },
+    ]);
+  });
+
+  it("from a layer popup names the popup tile, under the same dashboard", async () => {
+    const bodies = captureDataRequests(plotAnswer);
+    const popupTile = {
+      i: "1",
+      x: 0,
+      y: 0,
+      w: 4,
+      h: 4,
+      uuid: "popup-tile-uuid",
+      source: "station_plot",
+      args_string: JSON.stringify({ station: "${feature.station_id}" }),
+      metadata_string: "{}",
+    };
+
+    render(
+      createLoadedComponent({
+        children: (
+          <PopupModalChrome
+            feature={{
+              layerName: "Stations",
+              attributes: { station_id: "XYZ" },
+            }}
+            popupConfig={{ gridItems: [popupTile] }}
+          />
+        ),
+      }),
+    );
+
+    expect(await screen.findByText("Plotted")).toBeInTheDocument();
+    expect(bodies).toEqual([
+      {
+        dashboard: "user-uuid",
+        tile: "popup-tile-uuid",
+        source: "station_plot",
+        args: { station: "XYZ" },
+        requestId: "popup-tile-uuid",
+        // A popup's tiles are never in edit mode, but its caller may edit
+        // the dashboard, so the request carries every arg and says so.
+        allArgs: true,
+      },
+    ]);
+  });
+
+  it.each([
+    "Dashboard not found.",
+    "This dashboard has changed. Reload it to see the latest version.",
+    "This tile needs a secret that hasn't been set up yet.",
+  ])("shows the refusal %p in the tile", async (message) => {
+    captureDataRequests((req, res, ctx) =>
+      res(
+        ctx.status(200),
+        ctx.json({ success: false, data: { error: message }, viz_type: null }),
+      ),
+    );
+
+    renderTile({ argsString: JSON.stringify({ station: "${Station}" }) });
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "the server's 413",
+      (req, res, ctx) =>
+        res(
+          ctx.status(413),
+          ctx.json({
+            success: false,
+            data: {
+              error:
+                "The values sent are too large. A request must be smaller than 2.5 MB.",
+            },
+            viz_type: null,
+          }),
+        ),
+      "The values sent are too large. A request must be smaller than 2.5 MB.",
+    ],
+    [
+      "a proxy's bare 413",
+      (req, res, ctx) =>
+        res(
+          ctx.status(413),
+          ctx.set("Content-Type", "text/html"),
+          ctx.body("<html><h1>413 Request Entity Too Large</h1></html>"),
+        ),
+      "The values sent are too large.",
+    ],
+    [
+      "a 405",
+      (req, res, ctx) =>
+        res(
+          ctx.status(405),
+          ctx.set("Content-Type", "text/html"),
+          ctx.body("<html><h1>405 Not Allowed</h1></html>"),
+        ),
+      "This page is out of date. Reload it to see the latest version.",
+    ],
+  ])("shows %s in the tile", async (_, answer, message) => {
+    captureDataRequests(answer);
+
+    renderTile({ argsString: JSON.stringify({ station: "${Station}" }) });
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+});
+
+describe("a tile's secrets", () => {
+  const DATA_URL = "http://api.test/apps/tethysdash/visualizations/get/";
+  const SECRET = "typed-tile-s3cret";
+
+  const captureDataRequests = () => {
+    const bodies = [];
+    server.use(
+      rest.post(DATA_URL, async (req, res, ctx) => {
+        bodies.push(await req.json());
+        return res(
+          ctx.status(200),
+          ctx.json({
+            success: true,
+            data: { text: "Shown" },
+            viz_type: "text",
+          }),
+        );
+      }),
+    );
+    return bodies;
+  };
+
+  // Enters a secret for the tile, as its editor's secret field does.
+  const EnterSecret = () => {
+    const { setPendingSecret } = useContext(LayoutContext);
+    return (
+      <button
+        onClick={() =>
+          setPendingSecret({
+            tile: "tile-uuid",
+            layer: "",
+            arg: "api_key",
+            source: "secret_plot",
+            value: SECRET,
+          })
+        }
+      >
+        Enter secret
+      </button>
+    );
+  };
+
+  // The plugin as the dashboard's visualization list declares it, its
+  // api_key a secret.
+  const secretPlotList = [
+    {
+      label: "Test",
+      options: [
+        {
+          source: "secret_plot",
+          value: "Secret Plot",
+          label: "Secret Plot",
+          args: { station: "text", api_key: "secret" },
+          type: "text",
+        },
+      ],
+    },
+  ];
+  // The dashboard as someone who may only view it loads it.
+  const viewersDashboard = {
+    ...mockedDashboards.dashboards[0],
+    userPermission: "viewer",
+  };
+
+  const renderTile = (options) =>
+    render(
+      createLoadedComponent({
+        options: { visualizations: secretPlotList, ...options },
+        children: (
+          <>
+            <EnterSecret />
+            <GridItemContext.Provider
+              value={{
+                gridItemSource: "secret_plot",
+                gridItemArgsString: JSON.stringify({
+                  station: "A",
+                  api_key: "",
+                }),
+                gridItemMetadataString: "{}",
+                gridItemUUID: "tile-uuid",
+                shouldLoad: true,
+              }}
+            >
+              <BaseVisualization />
+            </GridItemContext.Provider>
+          </>
+        ),
+      }),
+    );
+
+  it("an editor's request sends the secret entered for the tile, and entering one refetches it", async () => {
+    const bodies = captureDataRequests();
+    renderTile({ inEditing: true });
+    expect(await screen.findByText("Shown")).toBeInTheDocument();
+    // Every arg, for a caller who may edit, but no blank secret.
+    expect(bodies.map((body) => body.args)).toEqual([{ station: "A" }]);
+
+    await userEvent.click(screen.getByText("Enter secret"));
+
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toEqual({
+      dashboard: "user-uuid",
+      tile: "tile-uuid",
+      source: "secret_plot",
+      args: { station: "A", api_key: SECRET },
+      requestId: "tile-uuid",
+      allArgs: true,
+    });
+  });
+
+  it("after a save the tile runs with the secret stored", async () => {
+    const bodies = captureDataRequests();
+    server.use(
+      rest.post(
+        "http://api.test/apps/tethysdash/dashboards/update/",
+        async (req, res, ctx) => {
+          const { id, ...saved } = await req.json();
+          return res(
+            ctx.status(200),
+            ctx.json({
+              success: true,
+              updated_dashboard: {
+                ...userDashboard,
+                ...saved,
+                id,
+                storedSecrets: [
+                  { tile: "tile-uuid", layer: "", arg: "api_key" },
+                ],
+              },
+            }),
+          );
+        },
+      ),
+    );
+    const Save = () => {
+      const { saveLayoutContext } = useContext(LayoutContext);
+      return (
+        <button onClick={() => saveLayoutContext({ tabs: userDashboard.tabs })}>
+          Save dashboard
+        </button>
+      );
+    };
+    render(
+      createLoadedComponent({
+        children: (
+          <>
+            <EnterSecret />
+            <Save />
+            <GridItemContext.Provider
+              value={{
+                gridItemSource: "secret_plot",
+                gridItemArgsString: JSON.stringify({
+                  station: "A",
+                  api_key: "",
+                }),
+                gridItemMetadataString: "{}",
+                gridItemUUID: "tile-uuid",
+                shouldLoad: true,
+              }}
+            >
+              <BaseVisualization />
+            </GridItemContext.Provider>
+          </>
+        ),
+        options: { inEditing: true },
+      }),
+    );
+    expect(await screen.findByText("Shown")).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Enter secret"));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+
+    await userEvent.click(screen.getByText("Save dashboard"));
+
+    await waitFor(() => expect(bodies).toHaveLength(3));
+    expect(bodies.map((body) => body.args.api_key)).toEqual(["", SECRET, ""]);
+  });
+
+  it("a secret entered for another tile neither refetches this one nor reruns its fetch check", async () => {
+    const bodies = captureDataRequests();
+    const EnterOtherSecret = () => {
+      const { setPendingSecret } = useContext(LayoutContext);
+      return (
+        <button
+          onClick={() =>
+            setPendingSecret({
+              tile: "other-tile-uuid",
+              layer: "",
+              arg: "api_key",
+              source: "secret_plot",
+              value: SECRET,
+            })
+          }
+        >
+          Enter another tile's secret
+        </button>
+      );
+    };
+    render(
+      createLoadedComponent({
+        children: (
+          <>
+            <EnterOtherSecret />
+            <GridItemContext.Provider
+              value={{
+                gridItemSource: "secret_plot",
+                gridItemArgsString: JSON.stringify({
+                  station: "A",
+                  api_key: "",
+                }),
+                gridItemMetadataString: "{}",
+                gridItemUUID: "tile-uuid",
+                shouldLoad: true,
+              }}
+            >
+              <BaseVisualization />
+            </GridItemContext.Provider>
+          </>
+        ),
+        options: { inEditing: true },
+      }),
+    );
+    expect(await screen.findByText("Shown")).toBeInTheDocument();
+    const substitute = jest.spyOn(utilities, "updateObjectWithVariableInputs");
+    try {
+      await userEvent.click(screen.getByText("Enter another tile's secret"));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+      expect(substitute).not.toHaveBeenCalled();
+      expect(bodies).toHaveLength(1);
+      expect(screen.getByText("Shown")).toBeInTheDocument();
+    } finally {
+      substitute.mockRestore();
+    }
+  });
+
+  it("a viewer's request never sends a pending secret", async () => {
+    const bodies = captureDataRequests();
+    renderTile({ initialDashboard: viewersDashboard });
+    expect(await screen.findByText("Shown")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByText("Enter secret"));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    // Nothing but what a viewer's request can change: the station is not
+    // wired to a variable input, and the secret is the server's.
+    expect(bodies.map((body) => body.args)).toEqual([{}]);
   });
 });

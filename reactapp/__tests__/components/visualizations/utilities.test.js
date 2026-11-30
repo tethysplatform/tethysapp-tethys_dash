@@ -3,6 +3,8 @@
 // literal `${...}` strings appear throughout test names and assertions on
 // purpose, so disable the missing-backtick lint at the file level.
 import {
+  dataRequestArgs,
+  isDateArgType,
   getVisualization,
   getGridItem,
   updateObjectWithVariableInputs,
@@ -11,6 +13,7 @@ import {
   baseMapLayers,
   downloadJSONFile,
   checkForEmptyVariableInputs,
+  findGatingVariableInputNames,
   findUnresolvedFeatureTokens,
   findUnresolvedVariableInputTokens,
   clearImageVizCache,
@@ -24,6 +27,14 @@ import {
   getPublishedVariableInputValues,
   getVariableInputDateFormat,
   buildPreloadedRequestKey,
+  SECRET_ARG_TYPE,
+  secretArgNames,
+  secretArgsBySource,
+  secretPlaceKey,
+  pendingSecretArgs,
+  storedSecretArgs,
+  secretArgStatus,
+  getDependentVariableInputs,
   findReferencedVariableInputNames,
 } from "components/visualizations/utilities";
 import appAPI from "services/api/app";
@@ -52,7 +63,7 @@ beforeEach(() => {
 
 test("getVisualization bad response", async () => {
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -89,7 +100,7 @@ test("getVisualization bad response", async () => {
 
 test("getVisualization bad response with custom messaging", async () => {
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -130,7 +141,7 @@ test("getVisualization bad response with custom messaging", async () => {
 
 test("getVisualization bad type", async () => {
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -170,7 +181,7 @@ test("getVisualization bad type", async () => {
 test("getVisualization plotly", async () => {
   const plotData = { data: {}, layout: {} };
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -226,7 +237,7 @@ test("getVisualization plotly passes through subplot toggle opt-in keys", async 
     min_plot_width: 1200,
   };
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -264,7 +275,7 @@ test("getVisualization plotly passes through subplot toggle opt-in keys", async 
 
 test("getVisualization image", async () => {
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -306,7 +317,7 @@ test("getVisualization image", async () => {
 test("getVisualization image caches result, skips repeat request, refresh bypasses", async () => {
   let requestCount = 0;
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         requestCount += 1;
@@ -378,7 +389,7 @@ test("getVisualization image caches result, skips repeat request, refresh bypass
 test("getVisualization does not cache an image whose date arg is the 'latest' preset", async () => {
   let requestCount = 0;
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         requestCount += 1;
@@ -480,7 +491,7 @@ test("image cache evicts the least-recently-used entry past the limit", () => {
 
 test("getVisualization, empty variable and no custom messaging", async () => {
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -519,7 +530,7 @@ test("getVisualization, empty variable and no custom messaging", async () => {
 
 test("getVisualization, empty variable and custom messaging", async () => {
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -567,7 +578,7 @@ test("getVisualization table", async () => {
     subtitle: "Some Subtitle",
   };
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -613,7 +624,7 @@ test("getVisualization card", async () => {
     description: "Some Description",
   };
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -660,7 +671,7 @@ test("getVisualization map", async () => {
     legend: [],
   };
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -805,6 +816,86 @@ describe("getVisualization source=Map (popupConfig restoration, lines 126-130)",
     expect(layers[0]).toEqual(layer);
   });
 
+  test("restores a dynamic layer's raw plugin args, leaving static layers substituted", async () => {
+    // As Base.js calls it: the args substituted, the argsString raw. The
+    // runtime layer fetcher resolves a dynamic layer's plugin args itself, so
+    // they must reach it with their tokens, or the map's own extent variable
+    // could not be masked out of its zoom key.
+    const rawPopupConfig = { titleTemplate: "${feature.name}", mode: "modal" };
+    const rawPluginArgs = { network: "${Network}", bbox: "${Map Extent}" };
+    const rawArgs = {
+      layers: [
+        {
+          configuration: {
+            type: "VectorLayer",
+            props: {
+              name: "Gauges in ${Network}",
+              layerId: "dyn-1",
+              pluginSource: { source: "teacup", args: rawPluginArgs },
+            },
+          },
+          popupConfig: rawPopupConfig,
+        },
+        {
+          configuration: {
+            type: "VectorLayer",
+            props: {
+              name: "Basins",
+              source: {
+                type: "GeoJSON",
+                props: { url: "https://h/${Network}.geojson" },
+              },
+            },
+          },
+        },
+      ],
+      baseMap: "base",
+      map_extent: { extent: "0,0,1", variable: "Map Extent" },
+    };
+    const variableInputValues = {
+      Network: "McKenzie",
+      "Map Extent": "1,2,3,4",
+    };
+    const substituted = updateObjectWithVariableInputs({
+      args: rawArgs,
+      variableInputs: variableInputValues,
+    });
+
+    const mockSetVizData = jest.fn();
+    await baseCall({
+      setVizData: mockSetVizData,
+      itemData: { source: "Map", args: substituted },
+      argsString: JSON.stringify(rawArgs),
+      variableInputValues,
+    });
+
+    const { layers } = mockSetVizData.mock.calls[0][0];
+    const dynamicProps = layers[0].configuration.props;
+    expect(dynamicProps.pluginSource).toEqual({
+      source: "teacup",
+      args: rawPluginArgs,
+    });
+    // Only the plugin args are put back: the rest of the layer is resolved.
+    expect(dynamicProps.name).toBe("Gauges in McKenzie");
+    expect(dynamicProps.layerId).toBe("dyn-1");
+    expect(layers[0].popupConfig).toEqual(rawPopupConfig);
+    expect(layers[0]).not.toHaveProperty("rawSource");
+    // A static layer has no fetcher to resolve it, so it stays substituted,
+    // with its raw source alongside for the zoom stamp.
+    expect(layers[1]).toEqual({
+      ...substituted.layers[1],
+      rawSource: rawArgs.layers[1].configuration.props.source,
+    });
+    expect(layers[1].configuration.props.source.props.url).toBe(
+      "https://h/McKenzie.geojson",
+    );
+    expect(layers[1].rawSource.props.url).toBe("https://h/${Network}.geojson");
+    // The substituted args handed in are not modified.
+    expect(substituted.layers[0].configuration.props.pluginSource.args).toEqual(
+      { network: "McKenzie", bbox: "1,2,3,4" },
+    );
+  });
+
   test("carries the map-level args the Map visualization reads", async () => {
     const mockSetVizData = jest.fn();
     const mapDrawing = { options: ["Point"], limit: 1 };
@@ -875,7 +966,7 @@ test("getVisualization custom", async () => {
     props: {},
   };
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -918,7 +1009,7 @@ test("getVisualization custom", async () => {
 
 test("getVisualization text", async () => {
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -957,7 +1048,7 @@ test("getVisualization text", async () => {
 
 test("getVisualization variable input", async () => {
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -1006,7 +1097,7 @@ test("getVisualization variable input", async () => {
 test("getVisualization Live Chat", async () => {
   const date = Date.now();
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -1072,7 +1163,7 @@ test("getVisualization imageCollection", async () => {
     columns: 2,
   };
   server.use(
-    rest.get(
+    rest.post(
       "http://api.test/apps/tethysdash/visualizations/get/",
       (req, res, ctx) => {
         return res(
@@ -1195,6 +1286,123 @@ test("updateObjectWithVariableInputs", async () => {
     // Restore original Date
     global.Date = originalDate;
   }
+});
+
+describe("updateObjectWithVariableInputs inside an object or list arg", () => {
+  const drawnArea = {
+    projection: "EPSG:3857",
+    geometries: [
+      {
+        type: "Polygon",
+        coordinates: [
+          [
+            [0, 0],
+            [1, 0],
+            [1, 1],
+            [0, 0],
+          ],
+        ],
+      },
+    ],
+  };
+
+  test("a drawn area named in a popup tile's args_string leaves the map's layers intact", () => {
+    const popupTile = {
+      i: "1",
+      source: "usace_nwd_network_chart",
+      args_string: JSON.stringify({ network: "${Network}", area: "${area}" }),
+    };
+    const args = {
+      layers: [{ name: "Gauges", popupConfig: { gridItems: [popupTile] } }],
+    };
+
+    const result = updateObjectWithVariableInputs({
+      args,
+      variableInputs: { area: drawnArea, Network: "willamette" },
+    });
+
+    // Each token is replaced as text, as before. The map restores its popup
+    // configs from the raw args (getVisualization), so this text is never
+    // read; it only must not break the layers around it.
+    expect(result).toStrictEqual({
+      layers: [
+        {
+          name: "Gauges",
+          popupConfig: {
+            gridItems: [
+              {
+                ...popupTile,
+                args_string: `{"network":"willamette","area":"${JSON.stringify(drawnArea)}"}`,
+              },
+            ],
+          },
+        },
+      ],
+    });
+  });
+
+  test("an object value deep in an arg arrives as its JSON text", () => {
+    const result = updateObjectWithVariableInputs({
+      args: { layers: [{ source: { props: { area: "${area}" } } }] },
+      variableInputs: { area: drawnArea },
+    });
+
+    expect(result.layers[0].source.props.area).toBe(JSON.stringify(drawnArea));
+  });
+
+  test("a quote or backslash in a value stays part of the value", () => {
+    const value = 'Say "hi" \\ bye';
+    const result = updateObjectWithVariableInputs({
+      args: { layers: [{ title: "${Name} layer" }] },
+      variableInputs: { Name: value },
+    });
+
+    expect(result.layers[0].title).toBe(`${value} layer`);
+  });
+
+  test("keys, numbers and feature tokens are replaced as before", () => {
+    const result = updateObjectWithVariableInputs({
+      args: {
+        mapping: { "${Field}": "${Count}", label: "${feature.name}" },
+        list: ["${Missing}", 3, null, true],
+      },
+      variableInputs: { Field: "flow", Count: 5 },
+    });
+
+    expect(result).toStrictEqual({
+      mapping: { flow: "5", label: "${feature.name}" },
+      list: ["", 3, null, true],
+    });
+  });
+
+  test("a slice is taken one string at a time too, quotes and keys included", () => {
+    const quote = 'He said "hi" \\ "bye"';
+    const result = updateObjectWithVariableInputs({
+      args: {
+        mapping: {
+          "${Field:0:4}": "say ${Quote: -5}",
+          title: "${feature.name:0:4}",
+        },
+        list: ["${Quote:8:4}"],
+      },
+      variableInputs: { Field: "flowrate", Quote: quote },
+    });
+
+    expect(result).toStrictEqual({
+      mapping: { flow: 'say "bye"', title: "${feature.name:0:4}" },
+      list: ['"hi"'],
+    });
+  });
+});
+
+test("getDependentVariableInputs finds each name once, in a string or in an object", () => {
+  expect(getDependentVariableInputs("${A} then ${B} then ${A}")).toEqual([
+    "A",
+    "B",
+  ]);
+  expect(
+    getDependentVariableInputs({ list: ["${A}"], nested: { at: "${C}" } }),
+  ).toEqual(["A", "C"]);
 });
 
 describe("updateObjectWithVariableInputs date arg resolution", () => {
@@ -1721,6 +1929,196 @@ test("checkForEmptyVariableInputs", async () => {
   });
 
   expect(emptyVariableWarnings).toStrictEqual(null);
+});
+
+describe("optional args and the empty-variable gate", () => {
+  describe("findGatingVariableInputNames", () => {
+    test("a variable used only as an optional arg's whole value does not gate", () => {
+      const args = { network: "${Network}", area: "${Area}" };
+
+      expect(findGatingVariableInputNames(args, ["area"])).toEqual(["Network"]);
+    });
+
+    test("the same variable in a required arg still gates", () => {
+      const args = { area: "${Area}", title: "Stations in ${Area}" };
+
+      expect(findGatingVariableInputNames(args, ["area"])).toEqual(["Area"]);
+    });
+
+    test.each([
+      ["a template", "inside ${Area}"],
+      ["an object holding the token", { shape: "${Area}" }],
+      ["a list holding the token", ["${Area}"]],
+    ])("an optional arg holding %s still gates", (_label, value) => {
+      expect(findGatingVariableInputNames({ area: value }, ["area"])).toEqual([
+        "Area",
+      ]);
+    });
+
+    test("an optional ${feature.*} token is never exempt", () => {
+      expect(
+        findGatingVariableInputNames({ area: "${feature.huc}" }, ["area"]),
+      ).toEqual(["feature.huc"]);
+    });
+
+    test("an optional arg holding no token contributes nothing", () => {
+      expect(
+        findGatingVariableInputNames({ area: "", network: "x" }, ["area"]),
+      ).toEqual([]);
+    });
+
+    test("a slice gates by its variable's name, and is exempt as an optional arg's whole value", () => {
+      const args = {
+        area: "${Area:0:3}",
+        title: "${Site: -2} at ${Site}",
+        network: "${Network:1}",
+      };
+
+      expect(findGatingVariableInputNames(args, ["area"])).toEqual([
+        "Site",
+        "Network",
+      ]);
+    });
+
+    test("a token that is a variable's own name is not read as a slice", () => {
+      expect(
+        findGatingVariableInputNames({ ratio: "${Ratio:4}" }, ["area"], {
+          "Ratio:4": "x",
+        }),
+      ).toEqual(["Ratio:4"]);
+    });
+
+    test.each([[[]], [undefined]])(
+      "with no optional args (%p) it matches the plain scan",
+      (optionalArgs) => {
+        const args = {
+          area: "${Area}",
+          layers: [{ popupConfig: { title: "${Popup Only}" } }],
+        };
+
+        expect(findGatingVariableInputNames(args, optionalArgs)).toEqual(
+          findUnresolvedVariableInputTokens(args),
+        );
+      },
+    );
+  });
+
+  describe("checkForEmptyVariableInputs", () => {
+    const check = ({ args, metadata = {}, values = {}, optionalArgs }) =>
+      checkForEmptyVariableInputs({
+        metadataString: JSON.stringify(metadata),
+        argsString: JSON.stringify(args),
+        variableInputValues: values,
+        optionalArgs,
+      });
+
+    test("an empty optional-only variable gives no warning and no custom message", () => {
+      expect(
+        check({
+          args: { network: "${Network}", area: "${Area}" },
+          metadata: { customMessaging: { Area: "Draw an area" } },
+          values: { Network: "Willamette" },
+          optionalArgs: ["area"],
+        }),
+      ).toBeNull();
+    });
+
+    test("On Any Empty Variable shows only when a gating variable is empty", () => {
+      const metadata = { customMessaging: { anyEmptyVariable: "Pick both" } };
+      const args = { network: "${Network}", area: "${Area}" };
+
+      expect(
+        check({
+          args,
+          metadata,
+          values: { Network: "Willamette" },
+          optionalArgs: ["area"],
+        }),
+      ).toBeNull();
+      expect(check({ args, metadata, optionalArgs: ["area"] })).toEqual([
+        "Pick both",
+      ]);
+    });
+
+    test("a variable in both an optional and a required arg still warns", () => {
+      expect(
+        check({
+          args: { area: "${Area}", title: "Stations in ${Area}" },
+          optionalArgs: ["area"],
+        }),
+      ).toEqual(["Area variable is empty"]);
+    });
+
+    test("a plugin without optional args warns as before", () => {
+      expect(check({ args: { area: "${Area}" } })).toEqual([
+        "Area variable is empty",
+      ]);
+    });
+  });
+
+  describe("getVisualization", () => {
+    const DATA_URL = "http://api.test/apps/tethysdash/visualizations/get/";
+
+    const run = async ({ allArgs, optionalArgs }) => {
+      const bodies = [];
+      server.use(
+        rest.post(DATA_URL, async (req, res, ctx) => {
+          bodies.push(await req.json());
+          return res(
+            ctx.status(200),
+            ctx.json({ success: true, viz_type: "text", data: { text: "t" } }),
+          );
+        }),
+      );
+      const setVizType = jest.fn();
+      await getVisualization({
+        setVizType,
+        setVizData: jest.fn(),
+        sourceType: "text",
+        sourceArgs: { network: "text", area: "text" },
+        itemData: {
+          source: "network_chart",
+          args: { network: "Willamette", area: "" },
+          requestId: "request-id",
+        },
+        dashboardUUID: "dash-uuid",
+        tileUUID: "tile-uuid",
+        metadataString: "{}",
+        argsString: JSON.stringify({
+          network: "${Network}",
+          area: "${Area}",
+        }),
+        variableInputValues: { Network: "Willamette" },
+        allArgs,
+        optionalArgs,
+      });
+      return { bodies, setVizType };
+    };
+
+    test.each([
+      ["an editor", true],
+      ["a viewer", false],
+    ])(
+      "%s's request goes out with the empty optional arg blank",
+      async (_label, allArgs) => {
+        const { bodies, setVizType } = await run({
+          allArgs,
+          optionalArgs: ["area"],
+        });
+
+        expect(bodies).toHaveLength(1);
+        expect(bodies[0].args).toEqual({ network: "Willamette", area: "" });
+        expect(setVizType).not.toHaveBeenCalledWith("vizWarning");
+      },
+    );
+
+    test("without the optional list the tile warns and sends nothing", async () => {
+      const { bodies, setVizType } = await run({ allArgs: true });
+
+      expect(bodies).toEqual([]);
+      expect(setVizType).toHaveBeenCalledWith("vizWarning");
+    });
+  });
 });
 
 describe("checkForEmptyVariableInputs treats 0 and false as set", () => {
@@ -3078,6 +3476,12 @@ describe("findReferencedVariableInputNames", () => {
     ).toEqual(["Site", "Ratio:4", "Date"]);
   });
 
+  it("reads every token as a possible slice when given no values", () => {
+    expect(
+      findReferencedVariableInputNames({ a: "${Site:0:3} ${Ratio:4}" }),
+    ).toEqual(["Site", "Ratio"]);
+  });
+
   it("keys a preload on the sliced input's value", () => {
     const key = (values) =>
       buildPreloadedRequestKey({
@@ -3104,5 +3508,456 @@ describe("findUnresolvedFeatureTokens with transforms", () => {
         title: "${feature.name:0:3} ${Site:0:3} ${feature.id}",
       }),
     ).toEqual(["feature.name:0:3", "feature.id"]);
+  });
+});
+
+describe("getVisualization's data request", () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  const run = () => {
+    const setVizType = jest.fn();
+    const setVizData = jest.fn();
+    return getVisualization({
+      setVizType,
+      setVizData,
+      sourceType: "text",
+      sourceArgs: { station: "text" },
+      itemData: { source: "station_text", args: {}, requestId: "tile-uuid" },
+      dashboardUUID: "dash-uuid",
+      tileUUID: "tile-uuid",
+      argsString: JSON.stringify({ station: "${Station}" }),
+      metadataString: "{}",
+      variableInputValues: { Station: "ABC" },
+      dashboardView: true,
+    }).then(() => ({ setVizType, setVizData }));
+  };
+
+  it("names the dashboard and the tile, and sends the resolved args only", async () => {
+    const spy = jest.spyOn(appAPI, "getVisualizationData").mockResolvedValue({
+      success: true,
+      viz_type: "text",
+      data: { text: "" },
+    });
+
+    await run();
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0][0]).toEqual({
+      dashboard: "dash-uuid",
+      tile: "tile-uuid",
+      source: "station_text",
+      args: { station: "ABC" },
+      requestId: "tile-uuid",
+    });
+  });
+
+  it("shows the server's refusal as the tile's error", async () => {
+    jest.spyOn(appAPI, "getVisualizationData").mockResolvedValue({
+      success: false,
+      viz_type: null,
+      data: {
+        error:
+          "This dashboard has changed. Reload it to see the latest version.",
+      },
+    });
+
+    const { setVizType, setVizData } = await run();
+
+    expect(setVizType).toHaveBeenLastCalledWith("vizError");
+    expect(setVizData).toHaveBeenLastCalledWith({
+      error: "This dashboard has changed. Reload it to see the latest version.",
+    });
+  });
+});
+
+/* eslint-disable no-template-curly-in-string */
+describe("dataRequestArgs", () => {
+  const rawArgs = {
+    station: "${Station}",
+    title: "Flow at ${Station}",
+    filter: { ids: ["${Station}", "fixed"] },
+    start: "now-1D",
+    plot: "flow",
+    api_key: "",
+  };
+  const resolvedArgs = {
+    station: "USGS01",
+    title: "Flow at USGS01",
+    filter: { ids: ["USGS01", "fixed"] },
+    start: "2026-11-22T00:00:00-07:00",
+    plot: "flow",
+    api_key: "",
+  };
+  const argTypes = {
+    station: "text",
+    title: "text",
+    filter: "text",
+    start: "date",
+    plot: "text",
+    api_key: "secret",
+  };
+
+  test("for anyone else, a tile sends its wired args and its date args, and nothing else", () => {
+    expect(
+      dataRequestArgs({
+        rawArgs,
+        resolvedArgs,
+        argTypes,
+        kind: "tile",
+        allArgs: false,
+      }),
+    ).toEqual({
+      station: "USGS01",
+      title: "Flow at USGS01",
+      filter: { ids: ["USGS01", "fixed"] },
+      start: "2026-11-22T00:00:00-07:00",
+    });
+  });
+
+  test("a dynamic layer resolves no dates, so sends a date arg only when it is wired", () => {
+    expect(
+      Object.keys(
+        dataRequestArgs({
+          rawArgs,
+          resolvedArgs,
+          argTypes,
+          kind: "layer",
+          allArgs: false,
+        }),
+      ),
+    ).toEqual(["station", "title", "filter"]);
+  });
+
+  test("for a caller who may edit, every arg is sent, but never a blank secret, and a typed one is", () => {
+    expect(
+      dataRequestArgs({
+        rawArgs,
+        resolvedArgs,
+        argTypes,
+        kind: "tile",
+        allArgs: true,
+      }),
+    ).toEqual({
+      station: "USGS01",
+      title: "Flow at USGS01",
+      filter: { ids: ["USGS01", "fixed"] },
+      start: "2026-11-22T00:00:00-07:00",
+      plot: "flow",
+    });
+    expect(
+      dataRequestArgs({
+        rawArgs,
+        resolvedArgs: { ...resolvedArgs, api_key: "typed" },
+        argTypes,
+        kind: "tile",
+        allArgs: true,
+      }).api_key,
+    ).toBe("typed");
+  });
+
+  test("nothing is sent for no args, a secret left null, or an arg the saved args lack", () => {
+    expect(dataRequestArgs({ kind: "tile", allArgs: true })).toEqual({});
+    expect(
+      dataRequestArgs({
+        resolvedArgs: { api_key: null, plot: "flow" },
+        argTypes,
+        kind: "tile",
+        allArgs: true,
+      }),
+    ).toEqual({ plot: "flow" });
+    // Not in the saved args, so wired to nothing: the server runs it as saved.
+    expect(
+      dataRequestArgs({
+        resolvedArgs: { plot: "flow" },
+        argTypes,
+        kind: "tile",
+        allArgs: false,
+      }),
+    ).toEqual({});
+  });
+
+  test("every arg type containing date is a date", () => {
+    expect(
+      ["date", "date-hour", "date-range", "text", ["a"], undefined].map(
+        isDateArgType,
+      ),
+    ).toEqual([true, true, true, false, false, false]);
+  });
+});
+/* eslint-enable no-template-curly-in-string */
+
+describe("secret args", () => {
+  const SECRET = "typed-s3cret";
+
+  test("secretArgNames lists the args typed secret", () => {
+    expect(SECRET_ARG_TYPE).toBe("secret");
+    expect(
+      secretArgNames({ station: "text", api_key: "secret", token: "secret" }),
+    ).toEqual(["api_key", "token"]);
+    expect(secretArgNames({ layers: ["a", "b"] })).toEqual([]);
+    expect(secretArgNames(undefined)).toEqual([]);
+  });
+
+  test("secretArgsBySource maps each listed plugin to its secret args", () => {
+    const bySource = secretArgsBySource(
+      [
+        {
+          label: "Plugins",
+          options: [
+            { source: "secret_plugin", args: { a: "text", key: "secret" } },
+            { source: "plain_plugin", args: { a: "text" } },
+          ],
+        },
+      ],
+      [
+        {
+          label: "Layers",
+          options: [{ source: "layer", args: { t: "secret" } }],
+        },
+      ],
+      undefined,
+    );
+
+    expect([...bySource.keys()]).toEqual([
+      "secret_plugin",
+      "plain_plugin",
+      "layer",
+    ]);
+    expect([...bySource.get("secret_plugin")]).toEqual(["key"]);
+    expect(bySource.get("plain_plugin").size).toBe(0);
+    expect([...bySource.get("layer")]).toEqual(["t"]);
+    // A plugin that is not installed is not listed: nothing is known of it.
+    expect(bySource.has("missing_plugin")).toBe(false);
+  });
+
+  test("secretArgsBySource skips an option that names no plugin source", () => {
+    const bySource = secretArgsBySource([
+      {
+        label: "Default",
+        options: [
+          { value: "Text", label: "Text" },
+          { source: "secret_plugin", args: { key: "secret" } },
+        ],
+      },
+    ]);
+
+    expect([...bySource.keys()]).toEqual(["secret_plugin"]);
+  });
+
+  test("secretArgStatus reads a place named without a layer as the tile's own, and no place as unset", () => {
+    const isSecretStored = jest.fn(() => true);
+
+    expect(
+      secretArgStatus(
+        { isSecretStored },
+        { tile: "tile", arg: "key", source: "secret_plugin" },
+      ),
+    ).toBe("stored");
+    expect(isSecretStored).toHaveBeenCalledWith({
+      tile: "tile",
+      layer: "",
+      arg: "key",
+      source: "secret_plugin",
+    });
+    expect(secretArgStatus()).toBe("unset");
+  });
+
+  test("secretPlaceKey names a place by tile in any case, layer and arg", () => {
+    expect(secretPlaceKey({ tile: "Tile-A", arg: "api_key" })).toBe(
+      secretPlaceKey({ tile: "tile-a", layer: "", arg: "api_key" }),
+    );
+    expect(
+      secretPlaceKey({ tile: "tile-a", layer: "layer-1", arg: "token" }),
+    ).not.toBe(secretPlaceKey({ tile: "tile-a", layer: "", arg: "token" }));
+  });
+
+  test("pendingSecretArgs gives a place's pending sets for its plugin only", () => {
+    const pending = {
+      a: {
+        tile: "TILE",
+        layer: "",
+        arg: "api_key",
+        source: "plugin_a",
+        value: SECRET,
+      },
+      b: {
+        tile: "tile",
+        layer: "",
+        arg: "other",
+        source: "plugin_b",
+        value: "for-another-plugin",
+      },
+      c: {
+        tile: "tile",
+        layer: "",
+        arg: "cleared",
+        source: "plugin_a",
+        value: null,
+      },
+      d: {
+        tile: "tile",
+        layer: "layer-1",
+        arg: "token",
+        source: "plugin_a",
+        value: "for-a-layer",
+      },
+    };
+
+    expect(
+      pendingSecretArgs(pending, {
+        tile: "tile",
+        layer: "",
+        source: "plugin_a",
+      }),
+    ).toEqual({ api_key: SECRET });
+    expect(
+      pendingSecretArgs(pending, {
+        tile: "tile",
+        layer: "layer-1",
+        source: "plugin_a",
+      }),
+    ).toEqual({ token: "for-a-layer" });
+    expect(
+      pendingSecretArgs(undefined, { tile: "tile", source: "plugin_a" }),
+    ).toEqual({});
+  });
+
+  test("storedSecretArgs lists the args a place holds a stored secret for", () => {
+    const stored = [
+      { tile: "tile", layer: "", arg: "b_key" },
+      { tile: "TILE", layer: "", arg: "a_key" },
+      { tile: "tile", layer: "layer-1", arg: "token" },
+      { tile: "other", layer: "", arg: "c_key" },
+    ];
+    expect(storedSecretArgs(stored, { tile: "tile", layer: "" })).toEqual([
+      "a_key",
+      "b_key",
+    ]);
+    expect(
+      storedSecretArgs(stored, { tile: "tile", layer: "layer-1" }),
+    ).toEqual(["token"]);
+    expect(storedSecretArgs(undefined, { tile: "tile" })).toEqual([]);
+  });
+
+  describe("in a tile's data request", () => {
+    const DATA_URL = "http://api.test/apps/tethysdash/visualizations/get/";
+
+    const captureDataRequests = (vizType = "text", data = { text: "ok" }) => {
+      const bodies = [];
+      server.use(
+        rest.post(DATA_URL, async (req, res, ctx) => {
+          bodies.push(await req.json());
+          return res(
+            ctx.status(200),
+            ctx.json({ success: true, viz_type: vizType, data }),
+          );
+        }),
+      );
+      return bodies;
+    };
+
+    const request = (overrides) => {
+      const itemData = { source: "secret_plugin", requestId: "request-id" };
+      return {
+        itemData,
+        params: {
+          setVizType: jest.fn(),
+          setVizData: jest.fn(),
+          sourceType: "text",
+          sourceArgs: { station: "text", api_key: "secret" },
+          itemData,
+          dashboardUUID: "dash-uuid",
+          tileUUID: "tile-uuid",
+          metadataString: "{}",
+          argsString: JSON.stringify({ station: "A", api_key: "" }),
+          variableInputValues: {},
+          ...overrides,
+        },
+      };
+    };
+
+    test("an editor's request sends the secret entered for the tile, which the tile's args never hold", async () => {
+      const bodies = captureDataRequests();
+      const { itemData, params } = request({
+        secretArgs: { api_key: SECRET },
+        allArgs: true,
+      });
+
+      await getVisualization(params);
+
+      expect(bodies).toEqual([
+        {
+          dashboard: "dash-uuid",
+          tile: "tile-uuid",
+          source: "secret_plugin",
+          args: { station: "A", api_key: SECRET },
+          requestId: "request-id",
+          allArgs: true,
+        },
+      ]);
+      expect(itemData.args).toEqual({ station: "A", api_key: "" });
+    });
+
+    test("a viewer's request sends only the wired and date args, and an editor's every arg, saying so", async () => {
+      const bodies = captureDataRequests();
+      const withWiring = (allArgs) =>
+        request({
+          sourceArgs: { station: "text", plot: "text", start: "date" },
+          argsString: JSON.stringify({
+            // eslint-disable-next-line no-template-curly-in-string
+            station: "${Station}",
+            plot: "flow",
+            start: "2026-11-01",
+          }),
+          variableInputValues: { Station: "USGS01" },
+          allArgs,
+        }).params;
+
+      await getVisualization(withWiring(false));
+      await getVisualization(withWiring(true));
+
+      expect(bodies.map((body) => Object.keys(body.args).sort())).toEqual([
+        ["start", "station"],
+        ["plot", "start", "station"],
+      ]);
+      expect(bodies[0].args.station).toBe("USGS01");
+      expect(bodies.map((body) => body.allArgs)).toEqual([undefined, true]);
+    });
+
+    test("a request with no secret entered leaves the secret arg out, which runs the stored one", async () => {
+      const bodies = captureDataRequests();
+
+      await getVisualization(request({ secretArgs: {}, allArgs: true }).params);
+      await getVisualization(request().params);
+
+      // For a caller who may edit every other arg goes; for anyone else only
+      // the wired ones, and the station is not wired.
+      expect(bodies.map((body) => body.args)).toEqual([{ station: "A" }, {}]);
+    });
+
+    test("a plugin that takes a secret never has its image cached", async () => {
+      clearImageVizCache();
+      const bodies = captureDataRequests("image", "image_path");
+      const imageRequest = (secretArgs) =>
+        request({ sourceType: "image", secretArgs }).params;
+
+      await getVisualization(imageRequest({ api_key: SECRET }));
+      await getVisualization(imageRequest({ api_key: "another-secret" }));
+      await getVisualization(imageRequest(undefined));
+
+      expect(bodies.map((body) => body.args.api_key)).toEqual([
+        SECRET,
+        "another-secret",
+        undefined,
+      ]);
+      expect(
+        getCachedImageViz(
+          buildImageVizCacheKey({
+            source: "secret_plugin",
+            args: { station: "A", api_key: "" },
+          }),
+        ),
+      ).toBeUndefined();
+    });
   });
 });

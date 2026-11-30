@@ -46,14 +46,22 @@ function valueContainsPreset(value) {
   return false;
 }
 
+/**
+ * Whether an arg type is a date the browser resolves: every type containing
+ * "date" ("date", "date-hour", "date-range"), as DataInput renders a date
+ * picker for each.
+ */
+export function isDateArgType(argType) {
+  return typeof argType === "string" && argType.includes("date");
+}
+
 export function argsContainPreset(args, sourceArgs = {}) {
   if (!args || typeof args !== "object") return false;
   // Only date-typed args can legitimately hold a preset sentinel. Scoping to
   // them avoids disabling the cache when an unrelated arg's value happens to
   // equal "latest". date-range endpoints are nested, so recurse into values.
   return Object.entries(args).some(([key, value]) => {
-    const argType = sourceArgs[key];
-    if (typeof argType !== "string" || !argType.includes("date")) return false;
+    if (!isDateArgType(sourceArgs[key])) return false;
     return valueContainsPreset(value);
   });
 }
@@ -193,11 +201,17 @@ export function buildPreloadedRequestKey({
  * Returns an array of warning messages when any variable inputs referenced by a
  * visualization's args have no value, or null if all inputs are populated.
  * Respects custom messaging configured in the grid item metadata.
+ *
+ * `optionalArgs` are the plugin's optional args (its metadata's
+ * `optional_args`). A variable used only as one of them, as its whole value,
+ * holds nothing back and shows no message: the plugin gets None for it and
+ * decides what to show (see findGatingVariableInputNames).
  */
 export function checkForEmptyVariableInputs({
   metadataString,
   argsString,
   variableInputValues,
+  optionalArgs = [],
 }) {
   const metadata = JSON.parse(metadataString);
   // Walk the parsed args, NOT the JSON string, so the recursion can skip the
@@ -208,8 +222,9 @@ export function checkForEmptyVariableInputs({
   // FeatureScopedVariableInputs provider, not in the host context — and could
   // not tell a map layer's label template from an ordinary arg at all.
   const parsedArgs = JSON.parse(argsString);
-  const allDependentVariableInputs = findReferencedVariableInputNames(
+  const allDependentVariableInputs = findGatingVariableInputNames(
     parsedArgs,
+    optionalArgs,
     variableInputValues,
   );
   // Skip feature-scoped keys: they're populated by the
@@ -279,11 +294,198 @@ export function getDependentVariableInputs(args) {
 }
 
 /**
+ * The arg type a plugin declares for a secret: a credential the author enters
+ * once and the server stores encrypted, outside the tile's args. The arg keeps
+ * its key in the saved args with the value "", which is all the browser is ever
+ * served for it, and a typed value travels only in a pending entry (see
+ * DashboardLoader) and in an editor's own requests.
+ */
+export const SECRET_ARG_TYPE = "secret";
+
+/** The names of the args an args declaration types as secret. */
+export function secretArgNames(argTypes) {
+  if (!argTypes || typeof argTypes !== "object") return [];
+  return Object.entries(argTypes)
+    .filter(([, argType]) => argType === SECRET_ARG_TYPE)
+    .map(([name]) => name);
+}
+
+/**
+ * The plugin sources the visualization lists declare, each with the names of
+ * its secret args: `AppContext`'s `visualizations` and `dynamicMapLayers`. A
+ * source missing from the map is a plugin that is not installed, of whose args
+ * nothing is known.
+ *
+ * @param {...Array} visualizationGroupLists Lists of `{label, options}` groups.
+ * @returns {Map<string, Set<string>>} Plugin source -> its secret arg names.
+ */
+export function secretArgsBySource(...visualizationGroupLists) {
+  const bySource = new Map();
+  for (const groups of visualizationGroupLists) {
+    for (const group of Array.isArray(groups) ? groups : []) {
+      for (const option of group?.options ?? []) {
+        if (typeof option?.source === "string") {
+          bySource.set(option.source, new Set(secretArgNames(option.args)));
+        }
+      }
+    }
+  }
+  return bySource;
+}
+
+/** A tile uuid as secrets are matched by it: in any case, null as "". */
+export function normalizeTileUuid(tile) {
+  return String(tile ?? "").toLowerCase();
+}
+
+/**
+ * The key a secret goes by in the pending map: the tile's uuid, in any case,
+ * the dynamic layer's `layerId` ("" for an arg of the tile itself), and the
+ * arg's name. JSON, so no uuid, layer id or arg name can run into another.
+ */
+export function secretPlaceKey({ tile, layer, arg }) {
+  return JSON.stringify([normalizeTileUuid(tile), layer || "", arg]);
+}
+
+/**
+ * The pending secret values an editor's request for one tile or dynamic layer
+ * adds to its args: each pending set entered there for its plugin `source`.
+ * A pending clear adds nothing, since a blank secret arg already means "the
+ * stored secret" to the server.
+ *
+ * @param {object} pendingSecrets The pending map (see DashboardLoader).
+ * @param {object} place `{tile, layer, source}`.
+ * @returns {object} `{argName: value}`, empty when none is pending.
+ */
+export function pendingSecretArgs(pendingSecrets, { tile, layer, source }) {
+  const args = {};
+  const wantedTile = normalizeTileUuid(tile);
+  for (const entry of Object.values(pendingSecrets ?? {})) {
+    if (
+      typeof entry?.value === "string" &&
+      entry.value !== "" &&
+      normalizeTileUuid(entry.tile) === wantedTile &&
+      (entry.layer || "") === (layer || "") &&
+      entry.source === source
+    ) {
+      args[entry.arg] = entry.value;
+    }
+  }
+  return args;
+}
+
+/**
+ * Where a secret arg stands in an editor: "unset", "pendingSet" (one entered
+ * and not saved yet), "pendingClear" (the stored one, to be cleared by the
+ * next save) or "stored". A pending entry counts only for the plugin it was
+ * entered for, and a stored secret only for the plugin it was stored for.
+ *
+ * @param {object} layout `pendingSecrets` and `isSecretStored`, from
+ *   LayoutContext.
+ * @param {object} place `{tile, layer, arg, source}`.
+ * @returns {string} The status.
+ */
+export function secretArgStatus(
+  { pendingSecrets, isSecretStored } = {},
+  { tile, layer = "", arg, source } = {},
+) {
+  const pending = pendingSecrets?.[secretPlaceKey({ tile, layer, arg })];
+  const pendingForPlugin = pending?.source === source ? pending : undefined;
+  const stored = !!isSecretStored?.({ tile, layer, arg, source });
+  if (typeof pendingForPlugin?.value === "string") return "pendingSet";
+  if (pendingForPlugin && stored) return "pendingClear";
+  if (stored) return "stored";
+  return "unset";
+}
+
+// Whether a saved value holds a `${...}` token anywhere: the variable-input
+// syntax the server's overlay of a viewer's request recognizes
+// (saved_settings.TOKEN).
+const HAS_TOKEN_RE = /\$\{[^}]+\}/;
+
+// A value that is exactly one `${name}`. updateObjectWithVariableInputs gives
+// such a value the variable's own type, or "" when the variable is empty, and
+// findGatingVariableInputNames exempts it in an optional arg for that reason.
+const EXACT_VARIABLE_INPUT_TOKEN_RE = /^\$\{([^}]+)\}$/;
+
+/**
+ * The args a data request for a tile or dynamic layer sends.
+ *
+ * For a caller who may edit the dashboard (`allArgs`), every arg: such a
+ * caller's request, sent with `allArgs`, runs as sent, work not saved yet
+ * included. Anyone else's request runs the saved value of every arg but those
+ * wired to a variable input and, on a tile, the date args the browser
+ * resolves (tethysapp/tethysdash/saved_settings.py), so only those are sent:
+ * an arg whose saved value holds a `${...}` token anywhere, and a tile's
+ * date-typed arg. A secret arg is never sent blank, as it always is in the
+ * args: the server holds its value. It goes only with a value an editor typed
+ * (pendingSecretArgs), which only an editor's args hold.
+ *
+ * @param {object} options
+ * @param {object} options.rawArgs The args as saved, tokens unresolved.
+ * @param {object} options.resolvedArgs The same args, variable inputs filled in.
+ * @param {object} [options.argTypes] The plugin's arg types, by name.
+ * @param {string} options.kind "tile", or "layer" for a dynamic layer, which
+ *   resolves no dates.
+ * @param {boolean} options.allArgs Whether the caller may edit the dashboard.
+ * @returns {object} The args to send.
+ */
+export function dataRequestArgs({
+  rawArgs,
+  resolvedArgs,
+  argTypes,
+  kind,
+  allArgs,
+}) {
+  const secrets = secretArgNames(argTypes);
+  const sent = {};
+  for (const [name, value] of Object.entries(resolvedArgs ?? {})) {
+    if (secrets.includes(name) && (value ?? "") === "") continue;
+    if (
+      allArgs ||
+      HAS_TOKEN_RE.test(JSON.stringify(rawArgs?.[name] ?? null)) ||
+      (kind === "tile" && isDateArgType(argTypes?.[name]))
+    ) {
+      sent[name] = value;
+    }
+  }
+  return sent;
+}
+
+/**
+ * The names of the args a tile or dynamic layer holds a stored secret for, as
+ * the dashboard's `storedSecrets` list them, sorted. Lets a request that
+ * relies on the stored secret tell when a save has stored or cleared one.
+ */
+export function storedSecretArgs(storedSecrets, { tile, layer }) {
+  const wantedTile = normalizeTileUuid(tile);
+  return (Array.isArray(storedSecrets) ? storedSecrets : [])
+    .filter(
+      (path) =>
+        normalizeTileUuid(path?.tile) === wantedTile &&
+        (path.layer || "") === (layer || ""),
+    )
+    .map((path) => path.arg)
+    .sort();
+}
+
+/**
  * Fetches visualization data from the backend and updates viz state via the
  * provided `setVizType` / `setVizData` callbacks. Handles all built-in source
  * types (Map, Text, Custom Image) locally before calling the API. Emits
  * `vizWarning` when required variable inputs are empty and `vizError` on API
  * failure.
+ *
+ * `secretArgs` are the pending secret values an editor's request adds (see
+ * pendingSecretArgs). They go into the request's args only: never into
+ * `itemData.args`, which the caller keeps, nor into the image cache, which
+ * no response of a plugin that declares a secret enters.
+ *
+ * `allArgs` says whether the caller may edit the dashboard: only then does
+ * the request send every arg, and say so (see dataRequestArgs).
+ *
+ * `optionalArgs` are the plugin's optional args, which an empty variable does
+ * not hold back (see checkForEmptyVariableInputs).
  */
 export async function getVisualization({
   setVizType,
@@ -291,6 +493,8 @@ export async function getVisualization({
   sourceType,
   sourceArgs,
   itemData,
+  dashboardUUID,
+  tileUUID,
   argsString,
   metadataString,
   variableInputValues,
@@ -299,12 +503,16 @@ export async function getVisualization({
   variableInputDateFormats = {},
   variableInputSliderMeta = {},
   refresh = false,
+  secretArgs = null,
+  allArgs,
+  optionalArgs = [],
 }) {
   const metadata = JSON.parse(metadataString);
   const emptyVariableWarnings = checkForEmptyVariableInputs({
     metadataString,
     argsString,
     variableInputValues,
+    optionalArgs,
   });
   if (emptyVariableWarnings) {
     setVizType("vizWarning");
@@ -321,10 +529,43 @@ export async function getVisualization({
     // the popup visualization's own getVisualization call. Without this, the
     // Map-level updateObjectWithVariableInputs formats dates as locale strings
     // (e.g. "01/15/2024") which new Date() cannot parse, producing null args.
+    //
+    // A dynamic layer's plugin args are restored the same way, so its tokens
+    // reach the runtime layer fetcher unresolved. The fetcher resolves them
+    // itself, and has to see them to mask the map's own extent variable out
+    // of the stamp that decides whether a paint zooms the map.
+    //
+    // Every other layer is built from its resolved source, so the raw source
+    // goes alongside it as `rawSource` instead, for the same stamp (see
+    // zoomOnChange.js).
     const rawLayers = JSON.parse(argsString).layers ?? [];
     const layers = (itemData.args.layers ?? []).map((layer, i) => {
       const rawPopupConfig = rawLayers[i]?.popupConfig;
-      return rawPopupConfig ? { ...layer, popupConfig: rawPopupConfig } : layer;
+      const rawPluginSource = rawLayers[i]?.configuration?.props?.pluginSource;
+      const rawSource = rawLayers[i]?.configuration?.props?.source;
+      let restored = rawPopupConfig
+        ? { ...layer, popupConfig: rawPopupConfig }
+        : layer;
+      if (rawSource && !rawPluginSource) {
+        restored = { ...restored, rawSource };
+      }
+      if (rawPluginSource) {
+        const props = restored.configuration.props;
+        restored = {
+          ...restored,
+          configuration: {
+            ...restored.configuration,
+            props: {
+              ...props,
+              pluginSource: {
+                ...props.pluginSource,
+                args: rawPluginSource.args,
+              },
+            },
+          },
+        };
+      }
+      return restored;
     });
     setVizData({
       baseMap: itemData.args.baseMap,
@@ -397,7 +638,13 @@ export async function getVisualization({
   // stored, so a hit is guaranteed to be an image. `refresh` (manual
   // refresh/retry) bypasses the cache and repopulates it below.
   const imageCacheKey = buildImageVizCacheKey(itemData);
-  const skipImageCache = argsContainPreset(itemData.args, sourceArgs);
+  // A plugin that takes a secret answers for the secret it ran with, which
+  // the cache key cannot see: a cached image could have come from another
+  // secret, or another dashboard's.
+  const skipImageCache =
+    argsContainPreset(itemData.args, sourceArgs) ||
+    secretArgNames(sourceArgs).length > 0;
+  const sendsSecrets = !!secretArgs && Object.keys(secretArgs).length > 0;
   if (!refresh && !skipImageCache) {
     const cachedImage = getCachedImageViz(imageCacheKey);
     if (cachedImage !== undefined) {
@@ -428,7 +675,8 @@ export async function getVisualization({
         }),
       )
     : undefined;
-  const usePreloaded = preloaded !== undefined && !refresh;
+  // A preloaded response ran with no pending secret.
+  const usePreloaded = preloaded !== undefined && !refresh && !sendsSecrets;
 
   // No loader flash for a response that is already here; one still on its
   // way shows the loader like any other fetch.
@@ -442,7 +690,23 @@ export async function getVisualization({
 
   const apiResponse = usePreloaded
     ? await preloaded.promise
-    : await appAPI.getVisualizationData(itemData);
+    : await appAPI.getVisualizationData({
+        dashboard: dashboardUUID,
+        tile: tileUUID,
+        source: itemData.source,
+        args: {
+          ...dataRequestArgs({
+            rawArgs: JSON.parse(argsString),
+            resolvedArgs: itemData.args,
+            argTypes: sourceArgs,
+            kind: "tile",
+            allArgs,
+          }),
+          ...(sendsSecrets ? secretArgs : {}),
+        },
+        requestId: itemData.requestId,
+        allArgs,
+      });
   if (apiResponse.success === true) {
     let responseData = JSON.parse(JSON.stringify(apiResponse.data));
     if (typeof apiResponse.data === "string") {
@@ -574,13 +838,32 @@ export function getGridItem(gridItems, gridItemI) {
   return result;
 }
 
+// Applies `replace` to every string in `value`, object keys included,
+// returning a copy.
+function replaceInlineThroughout(value, replace) {
+  if (typeof value === "string") return replace(value);
+  if (Array.isArray(value)) {
+    return value.map((item) => replaceInlineThroughout(item, replace));
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        replace(key),
+        replaceInlineThroughout(item, replace),
+      ]),
+    );
+  }
+  return value;
+}
+
 /**
  * Substitutes `${variableName}` template placeholders in `args` with the
  * corresponding values from `variableInputs`. Date-typed variable inputs are
  * formatted according to `variableInputDateFormats` before substitution.
  * An exact match like `"${foo}"` preserves the original value type; inline
- * matches within a longer string are stringified. Returns a new object with
- * all substitutions applied.
+ * matches within a longer string are stringified, and so is every match
+ * inside an object or list arg, an object value as its JSON. Returns a new
+ * object with all substitutions applied.
  */
 export function updateObjectWithVariableInputs({
   args,
@@ -621,67 +904,77 @@ export function updateObjectWithVariableInputs({
     }
   }
 
-  for (let gridItemsArg in argsCopy) {
-    let value = argsCopy[gridItemsArg];
+  // FeatureScopedVariableInputs marks the merged context with this
+  // sentinel. When absent we're at host scope, so unresolved
+  // `${feature.<key>}` tokens must be PRESERVED for the popup to resolve
+  // later. When present we're inside the popup scope and there is no
+  // further resolution layer, so unresolved feature.* tokens fall back
+  // to "" like any other missing variable.
+  const inFeatureScope =
+    variableInputsCopy.__tethysdash_feature_scope__ === true;
 
-    if (typeof value !== "string") {
-      value = JSON.stringify(value);
+  // A token may carry a transform, such as a bash-style slice
+  // `${name:offset:length}` (see variableTokens.js). A host-scope
+  // `${feature.*}` token is preserved whole, transform included, so the
+  // popup scope can resolve it later.
+  const resolveToken = (token) => {
+    const { name, transform } = parseVariableToken(
+      token,
+      isNameIn(variableInputsCopy),
+    );
+    const variableValue = variableInputsCopy[name];
+    if (
+      variableValue === undefined &&
+      name.startsWith("feature.") &&
+      !inFeatureScope
+    ) {
+      return { preserved: true };
     }
-
-    // FeatureScopedVariableInputs marks the merged context with this
-    // sentinel. When absent we're at host scope, so unresolved
-    // `${feature.<key>}` tokens must be PRESERVED for the popup to resolve
-    // later. When present we're inside the popup scope and there is no
-    // further resolution layer, so unresolved feature.* tokens fall back
-    // to "" like any other missing variable.
-    const inFeatureScope =
-      variableInputsCopy.__tethysdash_feature_scope__ === true;
-
-    // A token may carry a transform, such as a bash-style slice
-    // `${name:offset:length}` (see variableTokens.js). A host-scope
-    // `${feature.*}` token is preserved whole, transform included, so the
-    // popup scope can resolve it later.
-    const resolveToken = (token) => {
-      const { name, transform } = parseVariableToken(token, (candidate) =>
-        Object.prototype.hasOwnProperty.call(variableInputsCopy, candidate),
-      );
-      const variableValue = variableInputsCopy[name];
-      if (
-        variableValue === undefined &&
-        name.startsWith("feature.") &&
-        !inFeatureScope
-      ) {
-        return { preserved: true };
-      }
-      return {
-        preserved: false,
-        value: applyTransform(variableValue, transform),
-      };
+    return {
+      preserved: false,
+      value: applyTransform(variableValue, transform),
     };
+  };
 
-    // If value is exactly a variable input, preserve its type -- or the type
-    // its transform produces (a slice is text).
-    // Matches the full string "${variableName}" with no surrounding text.
-    const exactVarMatch = value.match(/^\$\{([^}]+)\}$/);
+  // Replaces each ${variableName} placeholder in a string with its value as
+  // text.
+  const replaceInline = (text) =>
+    text.replace(/\$\{([^}]+)\}/g, (match, token) => {
+      const resolved = resolveToken(token);
+      return resolved.preserved ? match : valueAsText(resolved.value);
+    });
+
+  for (let gridItemsArg in argsCopy) {
+    const value = argsCopy[gridItemsArg];
+
     let updatedValuesWithVariableInputs;
-    if (exactVarMatch) {
-      const resolved = resolveToken(exactVarMatch[1]);
-      // Nullish, not falsy: this branch exists to PRESERVE the value's type,
-      // so a numeric 0 or a false checkbox must survive rather than collapse
-      // to "".
-      updatedValuesWithVariableInputs = resolved.preserved
-        ? value
-        : (resolved.value ?? "");
-    } else {
-      // Value contains one or more inline ${variableName} placeholders mixed
-      // with other text. Replaces each placeholder with its string equivalent.
-      updatedValuesWithVariableInputs = value.replace(
-        /\$\{([^}]+)\}/g,
-        (match, token) => {
-          const resolved = resolveToken(token);
-          return resolved.preserved ? match : valueAsText(resolved.value);
-        },
+    if (typeof value !== "string") {
+      // An object or list is substituted one string at a time, keys included,
+      // and only then turned into JSON text, so each value is escaped where it
+      // lands. Spliced into the JSON text itself, an object value (a drawn
+      // area) or a quote broke the text, a popup tile's args_string included.
+      updatedValuesWithVariableInputs = JSON.stringify(
+        replaceInlineThroughout(value, replaceInline),
       );
+    } else {
+      // If value is exactly a variable input, preserve its type -- or the
+      // type its transform produces (a slice is text).
+      // Matches the full string "${variableName}" with no surrounding text.
+      const exactVarMatch = value.match(EXACT_VARIABLE_INPUT_TOKEN_RE);
+      if (!exactVarMatch) {
+        // Value contains one or more inline ${variableName} placeholders mixed
+        // with other text. Replaces each placeholder with its string
+        // equivalent.
+        updatedValuesWithVariableInputs = replaceInline(value);
+      } else {
+        const resolved = resolveToken(exactVarMatch[1]);
+        // Nullish, not falsy: this branch exists to PRESERVE the value's type,
+        // so a numeric 0 or a false checkbox must survive rather than collapse
+        // to "".
+        updatedValuesWithVariableInputs = resolved.preserved
+          ? value
+          : (resolved.value ?? "");
+      }
     }
 
     // Resolve relative ("now-1D") and absolute dates for any date-typed arg.
@@ -689,7 +982,7 @@ export function updateObjectWithVariableInputs({
     // (e.g. "date", "date-hour", "date-range"), so the resolver must cover them
     // all — not just exactly "date" — or relative dates leak to the API raw.
     const argType = sourceArgs[gridItemsArg];
-    if (typeof argType === "string" && argType.includes("date")) {
+    if (isDateArgType(argType)) {
       const dateFormat = variableInputDateFormats?.[gridItemsArg];
 
       if (argType === "date-range") {
@@ -740,6 +1033,13 @@ export function updateObjectWithVariableInputs({
 }
 
 const VARIABLE_INPUT_TOKEN_RE = /\$\{([^}]+)\}/g;
+
+// Whether a string is a name in `values`, for parseVariableToken: a token that
+// names a variable input in its own right is never read as a transform.
+function isNameIn(values) {
+  return (candidate) =>
+    Object.prototype.hasOwnProperty.call(values ?? {}, candidate);
+}
 
 // Object keys whose subtree is intentionally NOT scanned for unresolved
 // tokens. Shared by BOTH scanners below. Each entry maps the key to the path
@@ -910,19 +1210,63 @@ export function findUnresolvedVariableInputTokens(value) {
  * name in `variableInputValues` is kept whole. Deduplicated, in encounter
  * order.
  *
- * Every question of the form "does this item have the values it needs" must
- * ask through this, so the empty-input warning, the preload's runnable test
- * and the preload cache key agree on what a reference depends on.
+ * Every question of the form "does this item have the values it needs" asks
+ * through this (or through `findGatingVariableInputNames`, which is built on
+ * it), so the empty-input warning, the preload's runnable test and the
+ * preload cache key agree on what a reference depends on.
  */
 export function findReferencedVariableInputNames(value, variableInputValues) {
-  const values = variableInputValues ?? {};
+  const isName = isNameIn(variableInputValues);
   const names = findUnresolvedVariableInputTokens(value).map(
-    (token) =>
-      parseVariableToken(token, (candidate) =>
-        Object.prototype.hasOwnProperty.call(values, candidate),
-      ).name,
+    (token) => parseVariableToken(token, isName).name,
   );
   return [...new Set(names)];
+}
+
+/**
+ * The variable inputs whose emptiness holds a tile back: the names
+ * `findReferencedVariableInputNames` finds in `args`, less those used only as
+ * an optional arg's whole value.
+ *
+ * Only an optional arg whose whole value is one token, `${name}` or a
+ * transform of it such as `${name:0:3}`, exempts that name, since only then
+ * does an empty variable reach the plugin as "", which it reads as None. A
+ * template ("prefix ${name}") or an object or list holding the token still
+ * holds the tile back. `feature.*` references are never exempt here: each
+ * caller keeps its own handling of them.
+ *
+ * Shared by the tile's gate (checkForEmptyVariableInputs), the dashboard's
+ * variable-input preload, and the editor's Custom Messaging list, so the three
+ * agree on which variables can hold a tile back.
+ *
+ * @param {object} args - A tile's raw args, as saved.
+ * @param {string[]} optionalArgs - The plugin's optional arg names.
+ * @param {object} [variableInputValues] - The current values. A token that is
+ *   one of their names in its own right is never read as a transform.
+ * @returns {string[]} Variable input names, deduplicated, in encounter order.
+ */
+export function findGatingVariableInputNames(
+  args,
+  optionalArgs = [],
+  variableInputValues = {},
+) {
+  if (!optionalArgs?.length || !args || typeof args !== "object") {
+    return findReferencedVariableInputNames(args, variableInputValues);
+  }
+  const isName = isNameIn(variableInputValues);
+  const scanned = Object.fromEntries(
+    Object.entries(args).filter(([name, value]) => {
+      if (!optionalArgs.includes(name) || typeof value !== "string") {
+        return true;
+      }
+      const exact = value.match(EXACT_VARIABLE_INPUT_TOKEN_RE);
+      const exempt =
+        exact !== null &&
+        !parseVariableToken(exact[1], isName).name.startsWith("feature.");
+      return !exempt;
+    }),
+  );
+  return findReferencedVariableInputNames(scanned, variableInputValues);
 }
 
 export const nonDropDownVariableInputTypes = [

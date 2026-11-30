@@ -50,7 +50,8 @@ Properties:
     - **group**: (required) Used to group visualizations in the dashboard app.
     - **label**: (required) The display name for the visualization in the dashboard app.
     - **type**: (required) The type of visualization. Must be "plotly", "table", "image", "imageCollection", "card", "text", "variable_input", "map", "map_layer", or "custom". See the `Plugin Visualization Types <Plugin Visualization Types_>`_ section for details.
-    - **args**: Dictionary of function arguments as keys and data types as values. Used to dynamically create HTML inputs. Values can be `HTML Input Types <https://www.w3schools.com/html/html_form_input_types.asp>`_ or a list for dropdowns (e.g., `{"year": "number", "location": "text", "available_colors": ["red", "blue", "white"]}`). Simple args are set as attributes of the plugin class and can be used in the run method using self (e.g., `self.year`, `self.location`, `self.available_colors`). Date args are parsed to ``datetime`` objects, and dropdown args may declare nested ``sub_args``. See `Accessing Arguments in run()`_ for how each kind reaches ``run()``. Argument names must not contain ``.`` (the reserved nested-argument path delimiter).
+    - **args**: Dictionary of function arguments as keys and data types as values. Used to dynamically create HTML inputs. Values can be `HTML Input Types <https://www.w3schools.com/html/html_form_input_types.asp>`_ or a list for dropdowns (e.g., `{"year": "number", "location": "text", "available_colors": ["red", "blue", "white"]}`). Simple args are set as attributes of the plugin class and can be used in the run method using self (e.g., `self.year`, `self.location`, `self.available_colors`). Date args are parsed to ``datetime`` objects, and dropdown args may declare nested ``sub_args``. See `Accessing Arguments in run()`_ for how each kind reaches ``run()``. An arg typed ``"secret"`` holds a credential such as an API key; see `Secret Arguments`_. Argument names must not contain ``.`` (the reserved nested-argument path delimiter).
+    - **optional_args**: Tuple or list of argument names that may be left empty. Each must also be declared, with its type, in **args**. See `Optional Arguments`_.
     - **tags**: List of tags for search and discovery.
     - **description**: Description of the visualization.
     - **restricted**: Boolean to restrict access to the plugin. If true, the plugin will only be visible to users with permissions. Defaults to false.
@@ -121,11 +122,176 @@ helper methods::
 ``sub_args`` returns only the **immediate** children of a parent; descend one
 level at a time for deeper nesting (e.g. ``self.sub_args("transect_location.location")``).
 
+**Optional arguments** are ``None`` when they are left empty, so check for
+``None`` before using one. See `Optional Arguments`_.
+
 .. note::
     Argument names must not contain ``.`` — it is reserved as the
     nested-argument path delimiter. ``TethysDashPlugin`` raises a ``ValueError``
     at instantiation if a top-level argument name contains one. Sub-arg names
     declared inside dropdown options are subject to the same rule.
+
+================
+Secret Arguments
+================
+
+A plugin that needs a credential, such as an API key, a password or a
+database connection string, declares that argument with the type
+``"secret"``. The dashboard author enters its value once, in the dashboard
+item's settings or on a dynamic map layer's Source tab. TethysDash stores it
+encrypted, never shows it again and never sends it to a browser. When the
+plugin runs, it receives the plain value, read like a ``"text"`` argument::
+
+    import requests
+    from tethysapp.tethysdash.plugin_helpers import TethysDashPlugin
+
+    class StationReadings(TethysDashPlugin):
+        name = "station_readings"
+        args = {"station": "text", "api_key": "secret"}
+        group = "Example"
+        label = "Station Readings"
+        type = "table"
+        description = "The latest readings at a station."
+
+        # Where the key goes is fixed here, never taken from an argument.
+        API_URL = "https://api.example.org/v1/readings"
+
+        def run(self):
+            response = requests.get(
+                self.API_URL,
+                params={"station": self.station},
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                timeout=30,
+            )
+            response.raise_for_status()
+            return {
+                "title": f"Station {self.station}",
+                "data": response.json()["readings"],
+            }
+
+Only top-level arguments can be secret, not ``sub_args``. A declared secret is
+required: until one has been entered, the plugin is not run, and the dashboard
+item tells editors to enter it and viewers that it is not set up yet.
+
+Follow these rules for every secret argument:
+
+    - **Keep its destination fixed.** The address the secret is sent to must be
+      fixed in the plugin, as ``API_URL`` is above, or contained in the secret
+      itself, as in a database connection string. Never take it from a separate
+      argument. An editor can change any argument, and a viewer can change any
+      argument the author connects to a variable input, so either could point
+      the plugin, and the secret, at a server of their own.
+    - **Never return it.** A result containing the secret in any form, including
+      URL-encoded or JSON-escaped, is refused with "The plugin returned a secret,
+      so its result was not sent." That includes a URL that carries the key in
+      its query string, such as an image URL or a dynamic layer's GeoTIFF URL,
+      which the browser would fetch. In a dynamic map layer's scaffold, pass the
+      secret argument's value to ``set_plugin_source`` as ``""``.
+    - **Never log it.** TethysDash scrubs the secret from the error messages it
+      returns and the lines it logs itself, but not from a plugin's own
+      ``print`` or ``logging`` calls, nor from what libraries log. Send a key in
+      a request header rather than in a URL where the service allows, since
+      URLs end up in logs.
+    - **Send progress through** ``self.send_update``. Progress messages are
+      scrubbed of the secret before they are sent, including messages sent from
+      a thread the plugin starts itself, but only when they go through
+      ``send_update``. Never call ``send_websocket_message`` directly from such
+      a thread. See `Sending Progress Updates`_.
+
+Scrubbing is a safety net, not a substitute for these rules: it skips values
+shorter than four characters, and it cannot recognize a secret the plugin has
+transformed, for example by encoding it in base64.
+
+To test the plugin on its own (see `Testing`_), pass the secret as a keyword
+argument read from an environment variable, rather than writing it in code::
+
+    import os
+
+    StationReadings(station="A1", api_key=os.environ["EXAMPLE_API_KEY"]).run()
+
+==================
+Optional Arguments
+==================
+
+An argument the plugin can run without is declared in ``args`` with its type,
+like any other, and also named in ``optional_args``::
+
+    from tethysapp.tethysdash.plugin_helpers import TethysDashPlugin
+
+    class NetworkStations(TethysDashPlugin):
+        name = "network_stations"
+        args = {"network": ["Willamette", "All Sites"], "area": "text"}
+        optional_args = ("area",)
+        group = "Example"
+        label = "Network Stations"
+        type = "text"
+        description = "The stations in a river network, or in an area drawn on a map."
+
+        def run(self):
+            if self.area is None and self.network == "All Sites":
+                return {"text": "Draw an area on the map to query data"}
+            stations = find_stations(self.network, self.area)  # area may be None
+            return {"text": ", ".join(stations)}
+
+``("area",)`` needs its comma: ``("area")`` is the string ``"area"``.
+
+What changes for an optional argument:
+
+    - **The dashboard author can leave it blank.** Its input is labelled
+      "(optional)" in the dashboard item's settings, and the item saves
+      without a value for it.
+    - **An empty variable does not hold the item back.** When the argument's
+      whole value is one Variable Input, such as ``${Area}``, and that Variable
+      Input has no value, the plugin still runs. The dashboard shows no
+      "variable is empty" message for it, so the plugin decides what to show,
+      as ``run()`` does above. A value that only contains the Variable Input,
+      such as ``Stations in ${Area}``, still waits for it, as does a Variable
+      Input that another, required argument also uses.
+    - **An empty value reaches** ``run()`` **as** ``None``. That covers an
+      argument left blank, one whose Variable Input is empty, and one missing
+      from a dashboard item saved before the plugin declared it. Both
+      ``self.area`` and ``self.get_arg("area")`` are ``None``, and
+      ``self.get_arg("area", default)`` returns ``default``. A date argument is
+      ``None`` rather than a ``datetime``.
+
+Only top-level arguments can be optional, not ``sub_args``, and a secret
+argument cannot be optional. ``TethysDashPlugin`` raises a ``ValueError`` at
+instantiation if ``optional_args`` names an argument the plugin does not
+declare, names a secret argument, or is not a list or tuple of names (a single
+string included); ``None`` declares none. Optional arguments apply to
+dashboard items: a dynamic map layer's arguments are all required.
+
+A dropdown argument has no blank choice once a value is picked, so make an
+argument that is often left empty a ``"text"`` one, or have the author connect
+it to a Variable Input.
+
+Do not make an argument optional when ``None`` would widen what the plugin
+shows, for example a filter that limits results to one organization. A viewer
+can empty a Variable Input, and the plugin would then run without the filter.
+
+**Shapes drawn on a map.** A map whose **Map Drawing** settings name a **Variable Name** publishes the
+shapes drawn on it under that name (see :doc:`maps/create_map`). Connect it to
+a ``"text"`` argument as exactly ``${Area}``, with nothing around it, and the
+plugin receives the value as a dictionary::
+
+    {
+        "projection": "EPSG:3857",
+        "geometries": [
+            {
+                "type": "Polygon",
+                "coordinates": [[[-13765349.07, 5663107.98],
+                                 [-13753368.57, 5624094.55],
+                                 [-13704832.17, 5661264.83],
+                                 [-13765349.07, 5663107.98]]],
+            },
+        ],
+    }
+
+``geometries`` holds every shape on the map, as GeoJSON geometries in the
+map's projection, ``projection``. A drawn point is a ``Point``, a line a
+``LineString``, and a polygon or a rectangle a ``Polygon``. Before anything is
+drawn, and after the user clears the map, the variable has no value. Make the
+argument optional to run without an area, as ``NetworkStations`` does above.
 
 ==========================
 Plugin Visualization Types
@@ -1232,6 +1398,18 @@ The runtime validator (:py:func:`validate_feature_collection`) rejects:
   is automatically routed to the correct layer's per-layer indicator — no
   extra argument needed; the framework attaches the layer id from the request
   context.
+- A dashboard author can tick **zoomToLayerOnChange** on the layer's Layer tab
+  to have the map zoom to the layer's features when the dashboard opens and
+  whenever a variable input in the layer's arguments changes. A refresh that
+  re-requests the same arguments never moves the map, and neither does the
+  author editing the layer. The map's own extent variable is ignored, so a
+  zoom cannot trigger another zoom. When several layers have it ticked, the
+  last one to land wins. It is the author's setting: ``LayerConfigurationBuilder``
+  has no setter for it, and a plugin should not preset it.
+- An argument bound to a variable input as exactly ``${Variable Name}``
+  arrives in ``fetch_features`` with the variable's own type (a number,
+  boolean or list), the same way a regular visualization's ``run()``
+  arguments do. Text around the token makes the argument a string.
 
 **Plugin subclasses that override send_update**
 
@@ -1727,5 +1905,7 @@ In your plugin class, simply call `self.send_update` from within a class method.
             return {"result": "done"}
 
 The `percentage_complete` argument is optional and can be used to indicate progress as a percentage (0–100). You can call `send_update` as many times as needed during your process.
+
+Every message is scrubbed of the plugin's secret arguments before it is sent (see `Secret Arguments`_). If the plugin starts threads of its own, send progress from them through ``self.send_update`` as well: a thread does not inherit the request's context, and ``send_update`` is the only way to send there that still knows the plugin's secrets. Even so, keep progress text free of anything sensitive.
 
 This approach is recommended for all new plugins. If you are maintaining legacy plugins that do not subclass `TethysDashPlugin`, you may still use `send_websocket_message` directly, but new development should use `send_update` for clarity and maintainability.
