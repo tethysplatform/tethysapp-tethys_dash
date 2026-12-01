@@ -67,8 +67,11 @@ const CustomNavBar = styled(Navbar)`
    Bootstrap's modals and offcanvas (1040 and up). */
 const FloatingToolbar = styled.div`
   position: fixed;
-  right: 1rem;
-  bottom: max(1rem, calc(100vh - var(--ts-content-bottom) + 1rem));
+  right: calc(1rem + env(safe-area-inset-right, 0px));
+  bottom: max(
+    calc(1rem + env(safe-area-inset-bottom, 0px)),
+    calc(100vh - var(--ts-content-bottom) + 1rem)
+  );
   z-index: 1029;
   display: flex;
   flex-wrap: wrap;
@@ -76,11 +79,40 @@ const FloatingToolbar = styled.div`
   justify-content: flex-end;
   gap: 0.25rem;
   max-width: calc(100vw - 2rem);
-  padding: 0.375rem 0.25rem 0.375rem 0.625rem;
-  border-radius: 2rem;
+  padding: 0.375rem;
+  /* Half the 52px height: the ends stay round around the 40px buttons. */
+  border-radius: 1.625rem;
   background-color: var(--ts-toolbar-bg);
   color: var(--ts-toolbar-fg);
+
+  /* A phone: the full width, rows centered when the buttons wrap. */
+  @media (max-width: 575.98px) {
+    left: calc(1rem + env(safe-area-inset-left, 0px));
+    justify-content: center;
+  }
+
+  @media print {
+    display: none;
+  }
 `;
+
+/* Between groups of controls in the floating toolbar. The fixed bar has none. */
+const Divider = styled.span`
+  align-self: center;
+  width: 1px;
+  height: 1.5rem;
+  margin: 0 0.25rem;
+  background-color: color-mix(in srgb, var(--ts-toolbar-fg) 30%, transparent);
+
+  /* On a phone the buttons wrap, and a divider would end a row on its own. */
+  @media (max-width: 575.98px) {
+    display: none;
+  }
+`;
+
+function ToolbarDivider() {
+  return getHeaderMode() === "floating" ? <Divider aria-hidden="true" /> : null;
+}
 
 const TitleDiv = styled.div`
   justify-content: center;
@@ -106,6 +138,7 @@ function AppBar({ title, leading, children }) {
         data-header-mode="floating"
       >
         {leading}
+        {leading && <Divider aria-hidden="true" />}
         {children}
       </FloatingToolbar>
     );
@@ -696,6 +729,7 @@ export const DashboardHeader = () => {
                 >
                   <BsUpload size="1.5rem" />
                 </TooltipButton>
+                <ToolbarDivider />
               </>
             ) : (
               <TooltipButton
