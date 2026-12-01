@@ -274,26 +274,6 @@ export function findVisualizationBySource(data, targetSource) {
 }
 
 /**
- * Returns a deduplicated list of variable input names referenced in `args`
- * using the `${variableName}` template syntax. Accepts either a string or an
- * object (which is JSON-serialised before scanning).
- */
-export function getDependentVariableInputs(args) {
-  const regex = /\${(.*?)}/g; // Matches ${variableName} placeholders
-  const uniqueValues = new Set();
-
-  if (typeof args !== "string") {
-    args = JSON.stringify(args);
-  }
-
-  for (const match of args.matchAll(regex)) {
-    uniqueValues.add(match[1]); // Extract the variable name
-  }
-
-  return [...uniqueValues];
-}
-
-/**
  * The arg type a plugin declares for a secret: a credential the author enters
  * once and the server stores encrypted, outside the tile's args. The arg keeps
  * its key in the saved args with the value "", which is all the browser is ever
@@ -587,7 +567,11 @@ export async function getVisualization({
     const imageSource = itemData.args.image_source;
     const originalArgs = JSON.parse(argsString);
     const rawTemplate = originalArgs.image_source || "";
-    const depVars = getDependentVariableInputs(rawTemplate);
+    // Names, so a sliced `${Frame:0:3}` still finds the slider `Frame`.
+    const depVars = findReferencedVariableInputNames(
+      rawTemplate,
+      variableInputValues,
+    );
 
     // If the image URL depends on a slider variable, generate all URLs
     // and use ImageSequence for instant frame switching
@@ -874,6 +858,11 @@ export function updateObjectWithVariableInputs({
 }) {
   const argsCopy = JSON.parse(JSON.stringify(args));
   const variableInputsCopy = JSON.parse(JSON.stringify(variableInputs));
+  // Each date as its input formats it, kept where a plugin is sent ISO text
+  // instead: a transform works on this text, so `${Start:0:2}` is the month
+  // of an MM/dd/yyyy date in a plugin's args as it is in a Text tile, while a
+  // bare `${Start}` is still sent as ISO.
+  const formattedDates = {};
 
   if (variableInputDateFormats) {
     for (let [variableInputKey, variableInputValue] of Object.entries(
@@ -894,6 +883,10 @@ export function updateObjectWithVariableInputs({
         if (returnDatesAsLocalISO) {
           variableInputsCopy[variableInputKey] =
             convertDatesToLocalISO(updatedValue);
+          // parseDateMath gives a valid Date or null; null has no format.
+          if (updatedValue) {
+            formattedDates[variableInputKey] = format(updatedValue, dateFormat);
+          }
         } else {
           variableInputsCopy[variableInputKey] = format(
             updatedValue,
@@ -930,9 +923,13 @@ export function updateObjectWithVariableInputs({
     ) {
       return { preserved: true };
     }
+    const transformedValue =
+      transform && Object.prototype.hasOwnProperty.call(formattedDates, name)
+        ? formattedDates[name]
+        : variableValue;
     return {
       preserved: false,
-      value: applyTransform(variableValue, transform),
+      value: applyTransform(transformedValue, transform),
     };
   };
 

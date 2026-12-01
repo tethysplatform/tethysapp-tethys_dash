@@ -59,6 +59,7 @@ To connect variable inputs, perform the following:
 
             .. image:: ../images/variable_input_usage_text.png
                 :align: center
+
 Using Part of a Value
 ---------------------
 

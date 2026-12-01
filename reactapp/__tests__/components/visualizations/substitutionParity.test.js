@@ -115,6 +115,8 @@ describe("getVisualization sends what the tile call shape produces", () => {
     "a nested token takes only its own leaf",
     "a fixed date and time takes the browser's reading of it",
     "a date range resolves each endpoint by its own rule",
+    "an exact sliced token sends the slice, as text",
+    "a sliced date token slices the date as its input formats it",
   ])("%s", async (name) => {
     const fixtureCase = casesByName[name];
     const spy = jest

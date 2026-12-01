@@ -34,7 +34,6 @@ import {
   pendingSecretArgs,
   storedSecretArgs,
   secretArgStatus,
-  getDependentVariableInputs,
   findReferencedVariableInputNames,
 } from "components/visualizations/utilities";
 import appAPI from "services/api/app";
@@ -1395,16 +1394,6 @@ describe("updateObjectWithVariableInputs inside an object or list arg", () => {
   });
 });
 
-test("getDependentVariableInputs finds each name once, in a string or in an object", () => {
-  expect(getDependentVariableInputs("${A} then ${B} then ${A}")).toEqual([
-    "A",
-    "B",
-  ]);
-  expect(
-    getDependentVariableInputs({ list: ["${A}"], nested: { at: "${C}" } }),
-  ).toEqual(["A", "C"]);
-});
-
 describe("updateObjectWithVariableInputs date arg resolution", () => {
   // Mock Date so "now" math is deterministic and timezone-independent
   // assertions can be derived from the same parseDate/convertDatesToLocalISO
@@ -2536,6 +2525,37 @@ test("getVisualization Custom Image with slider metadata returns imageSequence",
   });
 });
 
+test("getVisualization Custom Image builds the sequence for a sliced slider token", async () => {
+  const mockSetVizType = jest.fn();
+  const mockSetVizData = jest.fn();
+
+  await getVisualization({
+    setVizType: mockSetVizType,
+    setVizData: mockSetVizData,
+    sourceType: "image",
+    itemData: {
+      source: "Custom Image",
+      args: { image_source: "https://example.com/f02.gif" },
+    },
+    metadataString: JSON.stringify({ refreshRate: 0 }),
+    argsString: JSON.stringify({
+      // eslint-disable-next-line
+      image_source: "https://example.com/${Frame:0:3}.gif",
+    }),
+    variableInputValues: { Frame: "f02-hour" },
+    variableInputSliderMeta: {
+      Frame: { values: ["f01-hour", "f02-hour"] },
+    },
+  });
+
+  expect(mockSetVizType).toHaveBeenCalledWith("imageSequence");
+  expect(mockSetVizData).toHaveBeenCalledWith(
+    expect.objectContaining({
+      urls: ["https://example.com/f01.gif", "https://example.com/f02.gif"],
+    }),
+  );
+});
+
 test("getVisualization Custom Image with slider metadata and custom error message", async () => {
   const mockSetVizType = jest.fn();
   const mockSetVizData = jest.fn();
@@ -3410,6 +3430,34 @@ describe("variable slices, ${name:offset:length}", () => {
       variableInputDateFormats: { Start: "MM/dd/yyyy" },
     });
     expect(result).toEqual({ month: "06", year: "Year 2023" });
+  });
+
+  it("slices the formatted date where a plugin is sent ISO, which a bare token still gets", () => {
+    const result = updateObjectWithVariableInputs({
+      args: {
+        month: "${Start:0:2}",
+        year: "Year ${Start: -4}",
+        start: "${Start}",
+      },
+      variableInputs: { Start: "06/15/2023" },
+      variableInputDateFormats: { Start: "MM/dd/yyyy" },
+      returnDatesAsLocalISO: true,
+    });
+    expect(result).toEqual({
+      month: "06",
+      year: "Year 2023",
+      start: convertDatesToLocalISO(parseDate("06/15/2023", "MM/dd/yyyy")),
+    });
+  });
+
+  it("slices a preset or an empty date as the text it is sent as", () => {
+    const result = updateObjectWithVariableInputs({
+      args: { preset: "${Latest:0:3}", empty: "[${Blank:0:2}]" },
+      variableInputs: { Latest: "latest", Blank: "" },
+      variableInputDateFormats: { Latest: "MM/dd/yyyy", Blank: "MM/dd/yyyy" },
+      returnDatesAsLocalISO: true,
+    });
+    expect(result).toEqual({ preset: "lat", empty: "[]" });
   });
 
   it("`${name:-N}` is not a slice and resolves like an unknown name", () => {

@@ -113,11 +113,14 @@ export function updateVariableInputs(
 
   // Rewrite every reference to an old name in one pass, keeping any transform
   // exactly as written: `${Old}` -> `${New}`, `${Old:0:4}` -> `${New:0:4}`.
+  // A token that is another input's name in its own right (`${Ratio:4}` with
+  // an input named `Ratio:4`) refers to that input, so it is left alone.
+  const isName = (candidate) =>
+    keyByOldName.has(candidate) ||
+    Object.prototype.hasOwnProperty.call(variableInputValues, candidate);
   const renameReferences = (value) =>
     value.replace(/\$\{([^}]+)\}/g, (match, token) => {
-      const { name, prefix, suffix } = parseVariableToken(token, (candidate) =>
-        keyByOldName.has(candidate),
-      );
+      const { name, prefix, suffix } = parseVariableToken(token, isName);
       if (!keyByOldName.has(name)) return match;
       const newName = newVariableInputNames[keyByOldName.get(name)];
       // The input no longer has this variable (its type changed): leave the

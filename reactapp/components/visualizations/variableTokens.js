@@ -1,7 +1,9 @@
 // Transforms written inside a `${...}` template token, after (or around) the
 // name it references. Everything that reads a token's name or computes its
 // value goes through this module, so adding a transform is one entry in
-// `TRANSFORMS` below plus its docs and tests -- no call site changes.
+// `TRANSFORMS` below plus its docs and tests -- no call site changes. The one
+// deliberate exception is `checkForVariable` (dateUtils.js), which keeps the
+// whole token so a sliced date is not looked up as a date.
 //
 // Today's only transform is bash's substring slice:
 //
