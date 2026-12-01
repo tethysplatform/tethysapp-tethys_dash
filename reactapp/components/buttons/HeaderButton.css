@@ -4,17 +4,22 @@
 
 .navbar .btn,
 .tethysdash-toolbar .btn {
-  background-color: rgba(255, 255, 255, 0.1);
+  background-color: var(--ts-toolbar-button-bg);
   border: none;
-  color: white;
+  color: var(--ts-toolbar-fg);
 }
 
 .navbar .btn:hover,
 .navbar .btn:focus,
 .tethysdash-toolbar .btn:hover,
 .tethysdash-toolbar .btn:focus {
-  background-color: rgba(0, 0, 0, 0.1) !important;
-  color: white;
+  background-color: var(--ts-toolbar-button-hover-bg) !important;
+  color: var(--ts-toolbar-fg);
   border: none;
   box-shadow: none;
+}
+
+/* The fixed bar's bg="primary" is Bootstrap's !important utility. */
+.tethysdash-appbar.bg-primary {
+  background-color: var(--ts-toolbar-bg) !important;
 }

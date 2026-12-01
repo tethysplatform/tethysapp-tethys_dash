@@ -161,6 +161,46 @@ The blocks are:
 
 In floating mode the app measures where its space starts and ends as the page scrolls, so full-viewport items, alerts, popups and the toolbar stay below the portal's header and above its footer. A portal's stylesheet can restyle the toolbar through its ``tethysdash-toolbar`` class (the fixed bar's is ``tethysdash-appbar``).
 
+Theming
+-------
+
+TethysDash's brand colors, link colors, font and toolbar come from CSS variables. A page hosting the app restyles it by setting them on ``:root``, for example in a stylesheet a portal or its web server adds to every page, with no rebuild of the frontend. Bootstrap's components (``bg-primary``, ``btn-primary``, links) follow them too.
+
+.. code-block:: css
+
+   :root {
+     --ts-color-primary: #112646;
+     --ts-color-primary-rgb: 17, 38, 70;
+     --ts-color-action: #b65300;
+     --ts-color-action-hover: #8f4100;
+     --ts-color-action-active: #7a3700;
+     --ts-color-link: #316f89;
+     --ts-color-link-rgb: 49, 111, 137;
+     --ts-font-family: "Source Sans Pro", sans-serif;
+   }
+
+Each token defaults to today's look; set only the ones to change. A host's ``:root`` rule takes precedence over the defaults whichever stylesheet loads first.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Token
+     - Styles
+   * - ``--ts-color-primary``, ``--ts-color-primary-rgb``, ``--ts-color-on-primary``
+     - The brand color (Bootstrap's primary), and text on it
+   * - ``--ts-color-action``, ``-hover``, ``-active``, ``--ts-color-on-action``
+     - Primary buttons
+   * - ``--ts-color-link``, ``--ts-color-link-rgb``, ``--ts-color-link-hover``, ``--ts-color-link-hover-rgb``
+     - Links
+   * - ``--ts-font-family``
+     - The app's text
+   * - ``--ts-radius``
+     - Corner radius of buttons, inputs and cards
+   * - ``--ts-toolbar-bg``, ``--ts-toolbar-fg``, ``--ts-toolbar-button-bg``, ``--ts-toolbar-button-hover-bg``
+     - The fixed bar and the floating toolbar. They default to the primary color.
+
+Colors Bootstrap uses with opacity come in two forms, a color and an ``r, g, b`` triplet; set both.
+
 Upgrading
 ---------
 

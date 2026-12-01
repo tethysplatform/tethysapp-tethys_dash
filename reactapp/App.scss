@@ -1,6 +1,68 @@
 @import "custom-bootstrap";
 
+/* Theme tokens. A page hosting the app restyles it by setting these on :root,
+   for example in a stylesheet a portal adds to every page; no rebuild needed.
+   The defaults are today's look ($primary in custom-bootstrap.scss and the
+   shades Bootstrap derives from it). They are declared under :where(:root),
+   which has no specificity, so a host's plain :root rule wins whichever
+   stylesheet loads last. Colors used by Bootstrap's opacity utilities come in
+   two forms, a color and an "r, g, b" triplet: set both. */
+:where(:root) {
+  /* Brand: the app's bars and toolbar, Bootstrap's primary. */
+  --ts-color-primary: #1e6b8b;
+  --ts-color-primary-rgb: 30, 107, 139;
+  --ts-color-on-primary: #fff;
+
+  /* Primary buttons (.btn-primary). */
+  --ts-color-action: var(--ts-color-primary);
+  --ts-color-action-hover: #1a5b76;
+  --ts-color-action-active: #185670;
+  --ts-color-on-action: #fff;
+
+  /* Links. */
+  --ts-color-link: var(--ts-color-primary);
+  --ts-color-link-rgb: var(--ts-color-primary-rgb);
+  --ts-color-link-hover: #18566f;
+  --ts-color-link-hover-rgb: 24, 86, 111;
+
+  --ts-font-family: var(--bs-font-sans-serif);
+  --ts-radius: 0.375rem;
+
+  /* The fixed bar and the floating toolbar, and the buttons on them. */
+  --ts-toolbar-bg: var(--ts-color-primary);
+  --ts-toolbar-fg: var(--ts-color-on-primary);
+  --ts-toolbar-button-bg: rgba(255, 255, 255, 0.1);
+  --ts-toolbar-button-hover-bg: rgba(0, 0, 0, 0.1);
+}
+
+/* .btn-primary carries compiled colors rather than reading --bs-primary. */
+.btn-primary {
+  --bs-btn-color: var(--ts-color-on-action);
+  --bs-btn-bg: var(--ts-color-action);
+  --bs-btn-border-color: var(--ts-color-action);
+  --bs-btn-hover-color: var(--ts-color-on-action);
+  --bs-btn-hover-bg: var(--ts-color-action-hover);
+  --bs-btn-hover-border-color: var(--ts-color-action-hover);
+  --bs-btn-active-color: var(--ts-color-on-action);
+  --bs-btn-active-bg: var(--ts-color-action-active);
+  --bs-btn-active-border-color: var(--ts-color-action-active);
+  --bs-btn-disabled-color: var(--ts-color-on-action);
+  --bs-btn-disabled-bg: var(--ts-color-action);
+  --bs-btn-disabled-border-color: var(--ts-color-action);
+}
+
 :root {
+  /* Bootstrap reads these at runtime, so pointing them at the tokens themes its
+     components without recompiling it. */
+  --bs-primary: var(--ts-color-primary);
+  --bs-primary-rgb: var(--ts-color-primary-rgb);
+  --bs-link-color: var(--ts-color-link);
+  --bs-link-color-rgb: var(--ts-color-link-rgb);
+  --bs-link-hover-color: var(--ts-color-link-hover);
+  --bs-link-hover-color-rgb: var(--ts-color-link-hover-rgb);
+  --bs-body-font-family: var(--ts-font-family);
+  --bs-border-radius: var(--ts-radius);
+
   /* The app's bar and the content area it leaves. These are the fixed-mode
      values; floating mode (`#root[data-header="floating"]`) measures them instead.
      See components/layout/headerMode.js. */

@@ -78,6 +78,8 @@ const FloatingToolbar = styled.div`
   max-width: calc(100vw - 2rem);
   padding: 0.375rem 0.25rem 0.375rem 0.625rem;
   border-radius: 2rem;
+  background-color: var(--ts-toolbar-bg);
+  color: var(--ts-toolbar-fg);
 `;
 
 const TitleDiv = styled.div`
@@ -89,7 +91,8 @@ const TitleDiv = styled.div`
    the middle. In floating mode, a toolbar over the dashboard with no title,
    leaving the whole of #root to the dashboard; the title names the toolbar for
    assistive technology instead. `tethysdash-appbar` and `tethysdash-toolbar`
-   are stable hooks for a portal's stylesheet. */
+   are stable hooks for a portal's stylesheet; their colors come from the
+   --ts-toolbar-* theme tokens in App.scss. */
 function AppBar({ title, leading, children }) {
   const floating = getHeaderMode() === "floating";
   useFloatingHeader(floating);
@@ -99,7 +102,7 @@ function AppBar({ title, leading, children }) {
       <FloatingToolbar
         role="toolbar"
         aria-label={title}
-        className="tethysdash-toolbar bg-primary shadow"
+        className="tethysdash-toolbar shadow"
         data-header-mode="floating"
       >
         {leading}
@@ -138,7 +141,7 @@ const WhiteTitle = styled.h1`
   top: 0;
   transform: translateX(-50%);
   white-space: nowrap;
-  color: white;
+  color: var(--ts-toolbar-fg);
   -webkit-user-select: none;
   -moz-user-select: none;
   -ms-user-select: none;
