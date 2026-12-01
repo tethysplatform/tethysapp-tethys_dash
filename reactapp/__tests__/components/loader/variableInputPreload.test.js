@@ -369,6 +369,38 @@ it("waits for an optional variable that another plugin variable input publishes"
   expect(result.values).toEqual({ Area: "basin", Gauge: "basin" });
 });
 
+it("treats an optional arg holding only a slice like one holding the token", async () => {
+  const spy = mockPlugins({
+    picker_b: viResponse({ variable_name: "Area", initial_value: "basin" }),
+    picker_optional: (request) =>
+      viResponse({
+        variable_name: "Gauge",
+        initial_value: request.args.region,
+      }),
+  });
+
+  const result = await preloadPluginVariableInputs({
+    tabs: [
+      {
+        id: 1,
+        gridItems: [
+          gridItem("picker_optional", { region: "${Area:0:3}" }),
+          gridItem("picker_b", {}),
+        ],
+      },
+    ],
+    visualizations,
+  });
+
+  expect(
+    spy.mock.calls.map(([request]) => [request.source, request.args]),
+  ).toEqual([
+    ["picker_b", {}],
+    ["picker_optional", { region: "bas" }],
+  ]);
+  expect(result.values).toEqual({ Area: "basin", Gauge: "bas" });
+});
+
 it("leaves a failing plugin to its tile and keeps going", async () => {
   // One plugin reports a failure and another throws.
   mockPlugins({
@@ -530,4 +562,40 @@ it("writes nothing once abandoned", async () => {
   });
   expect(result.values).toEqual({});
   expect(result.owners).toEqual({});
+});
+
+it("runs a plugin variable input whose args slice another input", async () => {
+  const spy = mockPlugins({
+    picker_a: viResponse({ variable_name: "Region", initial_value: "west" }),
+    picker_b: viResponse({ variable_name: "Station", initial_value: "s1" }),
+  });
+
+  const result = await preloadPluginVariableInputs({
+    tabs: [
+      {
+        id: 1,
+        gridItems: [
+          gridItem("picker_b", { station: "${Region:0:2}" }),
+          gridItem("picker_a", { region: "${Basin: -3}" }),
+        ],
+      },
+    ],
+    visualizations,
+    variableInputValues: { Basin: "willamette" },
+  });
+
+  expect(spy.mock.calls.map(([itemData]) => itemData.args)).toEqual([
+    { region: "tte" },
+    { station: "we" },
+  ]);
+  expect(result.values).toEqual({ Region: "west", Station: "s1" });
+  // The tile finds the request under its raw, sliced args.
+  expect(
+    takeFor(
+      "picker_b",
+      "picker_b",
+      { station: "${Region:0:2}" },
+      { Region: "west" },
+    ).settled,
+  ).toBe(true);
 });

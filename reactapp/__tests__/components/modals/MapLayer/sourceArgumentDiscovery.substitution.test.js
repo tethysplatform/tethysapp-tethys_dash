@@ -9,7 +9,7 @@ import { s3UrlToHttps } from "components/map/ModuleLoader";
 // there would mean resetting modules, which hands the hook a second React.
 jest.mock("components/visualizations/utilities", () => ({
   updateObjectWithVariableInputs: jest.fn(),
-  getDependentVariableInputs: () => ["Storm"],
+  findReferencedVariableInputNames: () => ["Storm"],
 }));
 jest.mock("components/map/zarrReader", () => ({
   listArrays: jest.fn(),

@@ -13,7 +13,7 @@ import {
   baseMapLayers,
   downloadJSONFile,
   checkForEmptyVariableInputs,
-  findGatingVariableInputTokens,
+  findGatingVariableInputNames,
   findUnresolvedFeatureTokens,
   findUnresolvedVariableInputTokens,
   clearImageVizCache,
@@ -34,7 +34,7 @@ import {
   pendingSecretArgs,
   storedSecretArgs,
   secretArgStatus,
-  getDependentVariableInputs,
+  findReferencedVariableInputNames,
 } from "components/visualizations/utilities";
 import appAPI from "services/api/app";
 import {
@@ -1373,16 +1373,25 @@ describe("updateObjectWithVariableInputs inside an object or list arg", () => {
       list: ["", 3, null, true],
     });
   });
-});
 
-test("getDependentVariableInputs finds each name once, in a string or in an object", () => {
-  expect(getDependentVariableInputs("${A} then ${B} then ${A}")).toEqual([
-    "A",
-    "B",
-  ]);
-  expect(
-    getDependentVariableInputs({ list: ["${A}"], nested: { at: "${C}" } }),
-  ).toEqual(["A", "C"]);
+  test("a slice is taken one string at a time too, quotes and keys included", () => {
+    const quote = 'He said "hi" \\ "bye"';
+    const result = updateObjectWithVariableInputs({
+      args: {
+        mapping: {
+          "${Field:0:4}": "say ${Quote: -5}",
+          title: "${feature.name:0:4}",
+        },
+        list: ["${Quote:8:4}"],
+      },
+      variableInputs: { Field: "flowrate", Quote: quote },
+    });
+
+    expect(result).toStrictEqual({
+      mapping: { flow: 'say "bye"', title: "${feature.name:0:4}" },
+      list: ['"hi"'],
+    });
+  });
 });
 
 describe("updateObjectWithVariableInputs date arg resolution", () => {
@@ -1912,19 +1921,17 @@ test("checkForEmptyVariableInputs", async () => {
 });
 
 describe("optional args and the empty-variable gate", () => {
-  describe("findGatingVariableInputTokens", () => {
+  describe("findGatingVariableInputNames", () => {
     test("a variable used only as an optional arg's whole value does not gate", () => {
       const args = { network: "${Network}", area: "${Area}" };
 
-      expect(findGatingVariableInputTokens(args, ["area"])).toEqual([
-        "Network",
-      ]);
+      expect(findGatingVariableInputNames(args, ["area"])).toEqual(["Network"]);
     });
 
     test("the same variable in a required arg still gates", () => {
       const args = { area: "${Area}", title: "Stations in ${Area}" };
 
-      expect(findGatingVariableInputTokens(args, ["area"])).toEqual(["Area"]);
+      expect(findGatingVariableInputNames(args, ["area"])).toEqual(["Area"]);
     });
 
     test.each([
@@ -1932,21 +1939,42 @@ describe("optional args and the empty-variable gate", () => {
       ["an object holding the token", { shape: "${Area}" }],
       ["a list holding the token", ["${Area}"]],
     ])("an optional arg holding %s still gates", (_label, value) => {
-      expect(findGatingVariableInputTokens({ area: value }, ["area"])).toEqual([
+      expect(findGatingVariableInputNames({ area: value }, ["area"])).toEqual([
         "Area",
       ]);
     });
 
     test("an optional ${feature.*} token is never exempt", () => {
       expect(
-        findGatingVariableInputTokens({ area: "${feature.huc}" }, ["area"]),
+        findGatingVariableInputNames({ area: "${feature.huc}" }, ["area"]),
       ).toEqual(["feature.huc"]);
     });
 
     test("an optional arg holding no token contributes nothing", () => {
       expect(
-        findGatingVariableInputTokens({ area: "", network: "x" }, ["area"]),
+        findGatingVariableInputNames({ area: "", network: "x" }, ["area"]),
       ).toEqual([]);
+    });
+
+    test("a slice gates by its variable's name, and is exempt as an optional arg's whole value", () => {
+      const args = {
+        area: "${Area:0:3}",
+        title: "${Site: -2} at ${Site}",
+        network: "${Network:1}",
+      };
+
+      expect(findGatingVariableInputNames(args, ["area"])).toEqual([
+        "Site",
+        "Network",
+      ]);
+    });
+
+    test("a token that is a variable's own name is not read as a slice", () => {
+      expect(
+        findGatingVariableInputNames({ ratio: "${Ratio:4}" }, ["area"], {
+          "Ratio:4": "x",
+        }),
+      ).toEqual(["Ratio:4"]);
     });
 
     test.each([[[]], [undefined]])(
@@ -1957,7 +1985,7 @@ describe("optional args and the empty-variable gate", () => {
           layers: [{ popupConfig: { title: "${Popup Only}" } }],
         };
 
-        expect(findGatingVariableInputTokens(args, optionalArgs)).toEqual(
+        expect(findGatingVariableInputNames(args, optionalArgs)).toEqual(
           findUnresolvedVariableInputTokens(args),
         );
       },
@@ -2495,6 +2523,37 @@ test("getVisualization Custom Image with slider metadata returns imageSequence",
     alt: "custom_image",
     imageError: undefined,
   });
+});
+
+test("getVisualization Custom Image builds the sequence for a sliced slider token", async () => {
+  const mockSetVizType = jest.fn();
+  const mockSetVizData = jest.fn();
+
+  await getVisualization({
+    setVizType: mockSetVizType,
+    setVizData: mockSetVizData,
+    sourceType: "image",
+    itemData: {
+      source: "Custom Image",
+      args: { image_source: "https://example.com/f02.gif" },
+    },
+    metadataString: JSON.stringify({ refreshRate: 0 }),
+    argsString: JSON.stringify({
+      // eslint-disable-next-line
+      image_source: "https://example.com/${Frame:0:3}.gif",
+    }),
+    variableInputValues: { Frame: "f02-hour" },
+    variableInputSliderMeta: {
+      Frame: { values: ["f01-hour", "f02-hour"] },
+    },
+  });
+
+  expect(mockSetVizType).toHaveBeenCalledWith("imageSequence");
+  expect(mockSetVizData).toHaveBeenCalledWith(
+    expect.objectContaining({
+      urls: ["https://example.com/f01.gif", "https://example.com/f02.gif"],
+    }),
+  );
 });
 
 test("getVisualization Custom Image with slider metadata and custom error message", async () => {
@@ -3338,6 +3397,165 @@ describe("preloaded visualization cache", () => {
     });
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy.mock.calls[0][0].args).toEqual({ region: "east" });
+  });
+});
+
+describe("variable slices, ${name:offset:length}", () => {
+  it("slices inline references, bash-style", () => {
+    const result = updateObjectWithVariableInputs({
+      args: {
+        text: "Station ${Site:0:3}, suffix ${Site:3}, tail ${Site: -2}",
+        middle: "${Word:2:-2}",
+      },
+      variableInputs: { Site: "123abc", Word: "forecasting" },
+    });
+    expect(result).toEqual({
+      text: "Station 123, suffix abc, tail bc",
+      middle: "recasti",
+    });
+  });
+
+  it("an exactly-sliced reference is text, while a bare one keeps its type", () => {
+    const result = updateObjectWithVariableInputs({
+      args: { sliced: "${Year:0:2}", bare: "${Year}" },
+      variableInputs: { Year: 2026 },
+    });
+    expect(result).toEqual({ sliced: "20", bare: 2026 });
+  });
+
+  it("slices a date input's formatted text, e.g. to its month", () => {
+    const result = updateObjectWithVariableInputs({
+      args: { month: "${Start:0:2}", year: "Year ${Start: -4}" },
+      variableInputs: { Start: "06/15/2023" },
+      variableInputDateFormats: { Start: "MM/dd/yyyy" },
+    });
+    expect(result).toEqual({ month: "06", year: "Year 2023" });
+  });
+
+  it("slices the formatted date where a plugin is sent ISO, which a bare token still gets", () => {
+    const result = updateObjectWithVariableInputs({
+      args: {
+        month: "${Start:0:2}",
+        year: "Year ${Start: -4}",
+        start: "${Start}",
+      },
+      variableInputs: { Start: "06/15/2023" },
+      variableInputDateFormats: { Start: "MM/dd/yyyy" },
+      returnDatesAsLocalISO: true,
+    });
+    expect(result).toEqual({
+      month: "06",
+      year: "Year 2023",
+      start: convertDatesToLocalISO(parseDate("06/15/2023", "MM/dd/yyyy")),
+    });
+  });
+
+  it("slices a preset or an empty date as the text it is sent as", () => {
+    const result = updateObjectWithVariableInputs({
+      args: { preset: "${Latest:0:3}", empty: "[${Blank:0:2}]" },
+      variableInputs: { Latest: "latest", Blank: "" },
+      variableInputDateFormats: { Latest: "MM/dd/yyyy", Blank: "MM/dd/yyyy" },
+      returnDatesAsLocalISO: true,
+    });
+    expect(result).toEqual({ preset: "lat", empty: "[]" });
+  });
+
+  it("`${name:-N}` is not a slice and resolves like an unknown name", () => {
+    const result = updateObjectWithVariableInputs({
+      args: { text: "[${Site:-3}]" },
+      variableInputs: { Site: "123abc" },
+    });
+    expect(result.text).toBe("[]");
+  });
+
+  it("a variable whose own name looks like a slice is read whole", () => {
+    const result = updateObjectWithVariableInputs({
+      args: { text: "${Ratio:4}" },
+      variableInputs: { Ratio: "abcdefg", "Ratio:4": "exact" },
+    });
+    expect(result.text).toBe("exact");
+  });
+
+  it("keeps a sliced feature token for the popup at host scope", () => {
+    const result = updateObjectWithVariableInputs({
+      args: { title: "${feature.name:0:4} at ${Site:0:3}" },
+      variableInputs: { Site: "123abc" },
+    });
+    expect(result.title).toBe("${feature.name:0:4} at 123");
+  });
+
+  it("slices a feature token inside the popup scope", () => {
+    const result = updateObjectWithVariableInputs({
+      args: { title: "${feature.name:0:4}" },
+      variableInputs: {
+        "feature.name": "forecasting",
+        __tethysdash_feature_scope__: true,
+      },
+    });
+    expect(result.title).toBe("fore");
+  });
+
+  it("an empty-input check on a sliced reference checks the base input", () => {
+    const argsString = JSON.stringify({ text: "${Site:0:3}" });
+    expect(
+      checkForEmptyVariableInputs({
+        metadataString: "{}",
+        argsString,
+        variableInputValues: { Site: "123abc" },
+      }),
+    ).toBeNull();
+    expect(
+      checkForEmptyVariableInputs({
+        metadataString: "{}",
+        argsString,
+        variableInputValues: { Site: "" },
+      }),
+    ).toEqual(["Site variable is empty"]);
+  });
+});
+
+describe("findReferencedVariableInputNames", () => {
+  it("strips slices and dedupes, keeping a name that is itself a token", () => {
+    expect(
+      findReferencedVariableInputNames(
+        { a: "${Site:0:3} ${Site} ${Ratio:4} ${Date: -4}" },
+        { "Ratio:4": "x" },
+      ),
+    ).toEqual(["Site", "Ratio:4", "Date"]);
+  });
+
+  it("reads every token as a possible slice when given no values", () => {
+    expect(
+      findReferencedVariableInputNames({ a: "${Site:0:3} ${Ratio:4}" }),
+    ).toEqual(["Site", "Ratio"]);
+  });
+
+  it("keys a preload on the sliced input's value", () => {
+    const key = (values) =>
+      buildPreloadedRequestKey({
+        source: "s",
+        args: { a: "${Site:0:3}" },
+        variableInputValues: values,
+      });
+    expect(key({ Site: "123abc" })).not.toBe(key({ Site: "456def" }));
+  });
+
+  it("substitutes an inline null as empty text", () => {
+    const result = updateObjectWithVariableInputs({
+      args: { text: "[${Gone}]" },
+      variableInputs: { Gone: null },
+    });
+    expect(result.text).toBe("[]");
+  });
+});
+
+describe("findUnresolvedFeatureTokens with transforms", () => {
+  it("decides by the parsed name, keeping the token whole", () => {
+    expect(
+      findUnresolvedFeatureTokens({
+        title: "${feature.name:0:3} ${Site:0:3} ${feature.id}",
+      }),
+    ).toEqual(["feature.name:0:3", "feature.id"]);
   });
 });
 

@@ -1941,6 +1941,137 @@ test("saving a grouped map falls back to the single-tab write when updateTabs is
   );
 });
 
+describe("updateVariableInputs renames sliced references", () => {
+  test("keeps each slice and renames every occurrence", () => {
+    const oldArgs = {
+      variable_name: "Site",
+      variable_options_source: "text",
+      initial_value: "123abc",
+    };
+    const newArgs = { ...oldArgs, variable_name: "Station" };
+    const gridItems = [
+      {
+        args_string: JSON.stringify(newArgs),
+        source: "Variable Input",
+        metadata_string: "{}",
+      },
+      {
+        args_string: JSON.stringify({
+          // eslint-disable-next-line no-template-curly-in-string
+          text: "${Site} ${Site:0:3} ${Site: -2} ${Sites} ${Site:-1}",
+        }),
+        source: "Text",
+        metadata_string: "{}",
+      },
+    ];
+
+    const result = updateVariableInputs(
+      oldArgs,
+      newArgs,
+      gridItems,
+      { Site: "123abc" },
+      jest.fn(),
+    );
+
+    // `${Sites}` names another input and `${Site:-1}` is not a slice, so
+    // neither is touched.
+    expect(JSON.parse(result[1].args_string).text).toBe(
+      // eslint-disable-next-line no-template-curly-in-string
+      "${Station} ${Station:0:3} ${Station: -2} ${Sites} ${Site:-1}",
+    );
+  });
+});
+
+test("updateVariableInputs leaves a reference to a variable the input dropped", () => {
+  const oldArgs = {
+    variable_name: "Range",
+    variable_options_source: "date-range",
+    "variable_options_source.metadata": { startDateVariable: "Start" },
+  };
+  const newArgs = { variable_name: "Range", variable_options_source: "text" };
+  const gridItems = [
+    {
+      // eslint-disable-next-line no-template-curly-in-string
+      args_string: JSON.stringify({ text: "${Start:0:2}" }),
+      source: "Text",
+      metadata_string: "{}",
+    },
+  ];
+
+  const result = updateVariableInputs(
+    oldArgs,
+    newArgs,
+    gridItems,
+    {},
+    jest.fn(),
+  );
+
+  // eslint-disable-next-line no-template-curly-in-string
+  expect(JSON.parse(result[0].args_string).text).toBe("${Start:0:2}");
+});
+
+test("updateVariableInputs renames a name two keys share by its first key", () => {
+  const oldArgs = {
+    variable_name: "Range",
+    variable_options_source: "date-range",
+    "variable_options_source.metadata": { startDateVariable: "Range" },
+  };
+  const newArgs = {
+    variable_name: "Window",
+    variable_options_source: "date-range",
+    "variable_options_source.metadata": { startDateVariable: "Begin" },
+  };
+  const gridItems = [
+    {
+      // eslint-disable-next-line no-template-curly-in-string
+      args_string: JSON.stringify({ text: "${Range:0:2}" }),
+      source: "Text",
+      metadata_string: "{}",
+    },
+  ];
+
+  const result = updateVariableInputs(
+    oldArgs,
+    newArgs,
+    gridItems,
+    {},
+    jest.fn(),
+  );
+
+  // `default` (the input's own name) comes first, so it decides the rename.
+  // eslint-disable-next-line no-template-curly-in-string
+  expect(JSON.parse(result[0].args_string).text).toBe("${Window:0:2}");
+});
+
+test("updateVariableInputs leaves a reference to another input whose name looks like a slice", () => {
+  const oldArgs = { variable_name: "Ratio", variable_options_source: "text" };
+  const newArgs = { ...oldArgs, variable_name: "Scale" };
+  const gridItems = [
+    {
+      args_string: JSON.stringify({
+        // eslint-disable-next-line no-template-curly-in-string
+        text: "${Ratio:4} ${Ratio:0:2} ${Ratio}",
+      }),
+      source: "Text",
+      metadata_string: "{}",
+    },
+  ];
+
+  const result = updateVariableInputs(
+    oldArgs,
+    newArgs,
+    gridItems,
+    { Ratio: "abcdef", "Ratio:4": "x" },
+    jest.fn(),
+  );
+
+  // `${Ratio:4}` is the input named `Ratio:4`, not a slice of Ratio.
+  expect(JSON.parse(result[0].args_string).text).toBe(
+    // eslint-disable-next-line no-template-curly-in-string
+    "${Ratio:4} ${Scale:0:2} ${Scale}",
+  );
+});
+
 test("a tile with a secret arg saves it blank, with the secret entered left pending", async () => {
   const SECRET = "typed-tile-s3cret";
   const argsString = JSON.stringify({ station: "A", api_key: "" });

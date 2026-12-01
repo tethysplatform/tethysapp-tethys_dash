@@ -1,9 +1,9 @@
 import appAPI from "services/api/app";
 import {
   dataRequestArgs,
-  findGatingVariableInputTokens,
+  findGatingVariableInputNames,
   findSelectOptionByValue,
-  findUnresolvedVariableInputTokens,
+  findReferencedVariableInputNames,
   hasVariableInputValue,
   updateObjectWithVariableInputs,
   normalizeVariableInputValue,
@@ -53,21 +53,22 @@ export function collectPluginVariableInputs(tabs, visualizations) {
   return pluginVariableInputs;
 }
 
-// Runnable once every `${...}` its args reference holds a value, less those
-// used only as an optional arg's whole value. Uses the gate's own token list
+// Runnable once every variable its args reference holds a value, less those
+// used only as an optional arg's whole value. Uses the gate's own name list
 // and emptiness test, so "runnable" means "getVisualization would not warn
-// that a variable is empty". A `feature.*` token still blocks it: no feature
-// is in scope before the dashboard renders.
+// that a variable is empty". A `feature.*` reference still blocks it: no
+// feature is in scope before the dashboard renders. Names, not raw tokens:
+// `${Site:0:3}` waits on Site.
 function isRunnable({ args, optionalArgs }, values) {
-  return findGatingVariableInputTokens(args, optionalArgs).every((token) =>
-    hasVariableInputValue(values[token]),
+  return findGatingVariableInputNames(args, optionalArgs, values).every(
+    (name) => hasVariableInputValue(values[name]),
   );
 }
 
-// Every `${...}` its args reference holds a value, optional ones included.
+// Every variable its args reference holds a value, optional ones included.
 function hasEveryValue({ args }, values) {
-  return findUnresolvedVariableInputTokens(args).every((token) =>
-    hasVariableInputValue(values[token]),
+  return findReferencedVariableInputNames(args, values).every((name) =>
+    hasVariableInputValue(values[name]),
   );
 }
 

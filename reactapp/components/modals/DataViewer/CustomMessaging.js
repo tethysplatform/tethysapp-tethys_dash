@@ -1,21 +1,28 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useContext } from "react";
 import styled from "styled-components";
 import PropTypes from "prop-types";
 import NormalInput from "components/inputs/NormalInput";
-import { findGatingVariableInputTokens } from "components/visualizations/utilities";
+import { VariableInputsContext } from "components/contexts/Contexts";
+import { findGatingVariableInputNames } from "components/visualizations/utilities";
 import { argsAsSaved } from "components/modals/utilities";
 
 /**
  * The variables a tile can show an empty-variable message for: those that
  * can hold it back on the dashboard, read from the args as they will be
  * saved. That leaves out variables used only as an optional arg, `feature.*`
- * tokens, and variables inside a popup layout or a map layer's labels, none
- * of which ever shows a message.
+ * references, and variables inside a popup layout or a map layer's labels,
+ * none of which ever shows a message. Listed by the name the gate looks a
+ * message up by, so `${Site:0:3}` is listed as `Site`.
  */
-function messageableVariableInputs(vizInputsValues, optionalArgs) {
-  return findGatingVariableInputTokens(
+function messageableVariableInputs(
+  vizInputsValues,
+  optionalArgs,
+  variableInputValues,
+) {
+  return findGatingVariableInputNames(
     argsAsSaved(vizInputsValues),
     optionalArgs,
+    variableInputValues,
   ).filter((name) => !name.startsWith("feature."));
 }
 
@@ -48,9 +55,17 @@ const CustomMessaging = ({
   const [customMessaging, setCustomMessaging] = useState(
     initialCustomMessaging ?? {},
   );
+  const variableInputValues = useContext(
+    VariableInputsContext,
+  )?.variableInputValues;
   const dependentVariableInputs = useMemo(
-    () => messageableVariableInputs(vizInputsValues, optionalArgs),
-    [vizInputsValues, optionalArgs],
+    () =>
+      messageableVariableInputs(
+        vizInputsValues,
+        optionalArgs,
+        variableInputValues,
+      ),
+    [vizInputsValues, optionalArgs, variableInputValues],
   );
 
   useEffect(() => {

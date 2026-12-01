@@ -1,5 +1,6 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import CustomMessaging from "components/modals/DataViewer/CustomMessaging";
+import { VariableInputsContext } from "components/contexts/Contexts";
 import PropTypes from "prop-types";
 
 global.ResizeObserver = require("resize-observer-polyfill");
@@ -206,6 +207,35 @@ describe("which variables get a message", () => {
     );
 
     expect(listed()).toEqual(["On Empty Network Variable -"]);
+  });
+
+  it("lists a sliced variable by the name the gate looks its message up by", () => {
+    render(
+      <TestingComponent
+        onChange={jest.fn()}
+        vizInputsValues={{ text: "${Site:0:3} near ${Site: -2}" }}
+      />,
+    );
+
+    expect(listed()).toEqual(["On Empty Site Variable -"]);
+  });
+
+  it("keeps whole a token that names a variable input in its own right", () => {
+    render(
+      <VariableInputsContext.Provider
+        value={{ variableInputValues: { "Ratio:4": "x" } }}
+      >
+        <TestingComponent
+          onChange={jest.fn()}
+          vizInputsValues={{ text: "${Ratio:4} and ${Depth:4}" }}
+        />
+      </VariableInputsContext.Provider>,
+    );
+
+    expect(listed()).toEqual([
+      "On Empty Ratio:4 Variable -",
+      "On Empty Depth Variable -",
+    ]);
   });
 
   it("keeps a saved message for a variable it no longer lists", () => {
