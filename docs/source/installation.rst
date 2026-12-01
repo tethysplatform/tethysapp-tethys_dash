@@ -132,6 +132,35 @@ To enable this, configure a Redis server and update the Tethys Portal configurat
 
 For setup details, see the `Tethys Platform Django Channels documentation <https://docs.tethysplatform.org/en/stable/installation/production/manual/configuration/advanced/django_channels_layer.html>`_.
 
+Portal Header and Footer
+------------------------
+
+By default TethysDash owns the whole window: its controls sit in a bar pinned to the top of the page. A portal with its own branded header and footer can wrap the app in them instead, with no change to the app and no rebuild of the frontend.
+
+Put a ``tethysdash/index.html`` in a template directory that Tethys searches before the app's own, for example one listed in ``ADDITIONAL_TEMPLATE_DIRS`` in ``portal_config.yml``, and extend ``tethysdash/base.html``:
+
+.. code-block:: django
+
+   {% extends "tethysdash/base.html" %}
+   {% load static %}
+
+   {% block head_extra %}
+     <link rel="stylesheet" href="{% static 'my_theme/css/branding.css' %}" />
+   {% endblock %}
+
+   {% block header_mode %}floating{% endblock %}
+   {% block page_header %}{% include "my_theme/header.html" %}{% endblock %}
+   {% block page_footer %}{% include "my_theme/footer.html" %}{% endblock %}
+
+The blocks are:
+
+- ``header_mode``: ``fixed`` (the default) or ``floating``. Floating drops the bar: the app's buttons float as a toolbar at the bottom right of the dashboard, and all of the app's space between ``page_header`` and ``page_footer`` is dashboard.
+- ``page_header`` and ``page_footer``: markup placed before and after the app.
+- ``head_extra`` and ``scripts_extra``: extra tags at the end of ``<head>`` and ``<body>``.
+- ``title``, ``html_attrs`` and ``body_attrs``: the page title and the attributes of ``<html>`` and ``<body>``.
+
+In floating mode the app measures where its space starts and ends as the page scrolls, so full-viewport items, alerts, popups and the toolbar stay below the portal's header and above its footer. A portal's stylesheet can restyle the toolbar through its ``tethysdash-toolbar`` class (the fixed bar's is ``tethysdash-appbar``).
+
 Upgrading
 ---------
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
+import { readContentTop } from "components/layout/headerMode";
 import PropTypes from "prop-types";
 import ReactDOM from "react-dom";
 import styled from "styled-components";
@@ -214,14 +215,10 @@ const ModalBody = styled.div`
   padding: 0.75rem;
 `;
 
+/* Where the content area starts: the header height when the bar is fixed, the
+   top of #root when the controls float (0 once it has scrolled off). */
 export function readHeaderHeight() {
-  if (typeof window === "undefined") return 0;
-  const parsed = parseFloat(
-    getComputedStyle(document.documentElement).getPropertyValue(
-      "--ts-header-height",
-    ),
-  );
-  return Number.isFinite(parsed) ? parsed : 0;
+  return readContentTop();
 }
 
 /* The vertical percentages measure the content area below the fixed header,

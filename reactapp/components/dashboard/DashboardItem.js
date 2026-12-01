@@ -95,10 +95,12 @@ const StyledDiv = styled.div`
     props.$fillViewport &&
     css`
       position: fixed;
-      top: calc(${props.$fillOffset});
+      top: max(0px, calc(${props.$fillOffset}));
       left: 0;
       width: 100vw;
-      height: calc(100vh - (${props.$fillOffset}));
+      height: calc(
+        var(--ts-content-bottom) - max(0px, calc(${props.$fillOffset}))
+      );
     `}
 `;
 
@@ -507,12 +509,14 @@ const DashboardItem = () => {
      resized by the exit from edit mode and captured mid-resize by the dashboard
      thumbnail. */
   const fillViewportActive = fillViewportRequested && isFirstFillItem;
-  // Offset below the header, plus the tab bar when it is shown — which is
-  // whenever more than one tab exists, in both view and edit mode.
+  // Offset below the app's bar, plus the tab bar when it is shown — which is
+  // whenever more than one tab exists, in both view and edit mode. The bar's
+  // bottom edge is --ts-content-top: the header height when the bar is fixed,
+  // measured as the page scrolls when it floats (components/layout/headerMode.js).
   const fillOffset =
     tabs.length > 1
-      ? "var(--ts-header-height) + var(--ts-tab-bar-height)"
-      : "var(--ts-header-height)";
+      ? "var(--ts-content-top) + var(--ts-tab-bar-height)"
+      : "var(--ts-content-top)";
 
   async function deleteGridItem(e) {
     if (await confirm("Are you sure you want to delete the item?")) {

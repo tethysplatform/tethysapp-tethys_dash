@@ -1,7 +1,12 @@
 @import "custom-bootstrap";
 
 :root {
+  /* The app's bar and the content area it leaves. These are the fixed-mode
+     values; floating mode (`#root[data-header="floating"]`) measures them instead.
+     See components/layout/headerMode.js. */
   --ts-header-height: 56px;
+  --ts-content-top: var(--ts-header-height);
+  --ts-content-bottom: 100vh;
   /* Height of the dashboard tab bar when it is showing, i.e. when a dashboard
      has more than one tab. Consumed by DashboardTabs (which sets it on the tab
      buttons), and by anything that has to sit clear of the bar: DashboardItem's
@@ -18,6 +23,12 @@ body,
 body {
   /* offset for fixed header */
   padding-top: var(--ts-header-height);
+}
+
+/* Floating controls: there is no bar to clear, and the page around #root (a
+   portal's header and footer) is laid out as usual. */
+body:has(> #root[data-header="floating"]) {
+  padding-top: 0;
 }
 
 .no-caret {

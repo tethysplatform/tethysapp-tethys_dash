@@ -29,6 +29,7 @@ import { discoverGroupSeeds } from "components/map/viewGroup";
 import { getTethysPortalBase } from "services/utilities";
 import captureThumbnail from "components/layout/captureThumbnail";
 import ExportImageButton from "components/layout/ExportImageButton";
+import { getHeaderMode, useFloatingHeader } from "components/layout/headerMode";
 
 import {
   BsX,
@@ -59,9 +60,76 @@ const CustomNavBar = styled(Navbar)`
   min-height: var(--ts-header-height);
 `;
 
+/* The controls when they float over the dashboard (headerMode.js): a pill at the
+   bottom right of the content area, kept above a portal's footer while one is
+   on screen. Above the grid, fill-viewport items and the alerts (1028); below
+   Bootstrap's modals and offcanvas (1040 and up). */
+const FloatingToolbar = styled.div`
+  position: fixed;
+  right: 1rem;
+  bottom: max(1rem, calc(100vh - var(--ts-content-bottom) + 1rem));
+  z-index: 1029;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  max-width: calc(100vw - 2rem);
+  padding: 0.375rem 0.25rem 0.375rem 0.625rem;
+  border-radius: 2rem;
+`;
+
 const TitleDiv = styled.div`
   justify-content: center;
 `;
+
+/* The app's controls, for the landing page and a dashboard alike. In the
+   default fixed mode, a bar pinned to the top of the window with the title in
+   the middle. In floating mode, a toolbar over the dashboard with no title,
+   leaving the whole of #root to the dashboard; the title names the toolbar for
+   assistive technology instead. `tethysdash-appbar` and `tethysdash-toolbar`
+   are stable hooks for a portal's stylesheet. */
+function AppBar({ title, leading, children }) {
+  const floating = getHeaderMode() === "floating";
+  useFloatingHeader(floating);
+
+  if (floating) {
+    return (
+      <FloatingToolbar
+        role="toolbar"
+        aria-label={title}
+        className="tethysdash-toolbar bg-primary shadow"
+        data-header-mode="floating"
+      >
+        {leading}
+        {children}
+      </FloatingToolbar>
+    );
+  }
+
+  const heading = <WhiteTitle>{title}</WhiteTitle>;
+  return (
+    <CustomNavBar
+      fixed="top"
+      bg="primary"
+      variant="dark"
+      className="shadow tethysdash-appbar"
+      data-header-mode="fixed"
+    >
+      <Container as="header" fluid className="px-4">
+        {leading}
+        {leading ? heading : <TitleDiv>{heading}</TitleDiv>}
+        <div>{children}</div>
+      </Container>
+    </CustomNavBar>
+  );
+}
+
+AppBar.propTypes = {
+  title: PropTypes.node,
+  leading: PropTypes.node,
+  children: PropTypes.node,
+};
 
 const WhiteTitle = styled.h1`
   position: absolute;
@@ -161,88 +229,81 @@ export const LandingPageHeader = () => {
 
   return (
     <>
-      <CustomNavBar fixed="top" bg="primary" variant="dark" className="shadow">
-        <Container as="header" fluid className="px-4">
-          <TitleDiv>
-            <WhiteTitle>Available Dashboards</WhiteTitle>
-          </TitleDiv>
-          <div>
-            {user?.username ? (
-              <>
-                {allowedToManageVisualizations && (
-                  <TooltipButton
-                    onClick={() => setShowVisualizationPermissionsModal(true)}
-                    tooltipPlacement="bottom"
-                    tooltipText="Manage Visualization Permissions"
-                    aria-label="manageVisualizationPermissionsButton"
-                  >
-                    <img
-                      src={`${staticBasePath}visualization_settings.png`}
-                      alt="Visualization Settings"
-                      style={{ height: "1.5rem" }}
-                    />
-                  </TooltipButton>
-                )}
-                <TooltipButton
-                  onClick={() => setShowPermissionGroupsModal(true)}
-                  tooltipPlacement="bottom"
-                  tooltipText="Manage Groups"
-                  aria-label="manageGroupsButton"
-                >
-                  <HiUserGroup size="1.5rem" />
-                </TooltipButton>
-                <TooltipButton
-                  onClick={() => setShowImportModal(true)}
-                  tooltipPlacement="bottom"
-                  tooltipText="Import Dashboard"
-                  aria-label="importDashboardButton"
-                >
-                  <BsUpload size="1.5rem" />
-                </TooltipButton>
-                <TooltipButton
-                  onClick={() => setShowInfoModal(true)}
-                  tooltipPlacement="bottom"
-                  tooltipText="App Info"
-                  aria-label="appInfoButton"
-                >
-                  <BsInfo size="1.5rem" />
-                </TooltipButton>
-              </>
-            ) : (
+      <AppBar title="Available Dashboards">
+        {user?.username ? (
+          <>
+            {allowedToManageVisualizations && (
               <TooltipButton
-                onClick={() => {
-                  window.location.assign(
-                    `${TETHYS_PORTAL_BASE}/accounts/login?next=${window.location.pathname}`,
-                  );
-                }}
+                onClick={() => setShowVisualizationPermissionsModal(true)}
                 tooltipPlacement="bottom"
-                tooltipText="Login"
-                aria-label={"dashboardLoginButton"}
+                tooltipText="Manage Visualization Permissions"
+                aria-label="manageVisualizationPermissionsButton"
               >
-                <BsFillPersonFill size="1.5rem" />
-              </TooltipButton>
-            )}
-            {user.isStaff && (
-              <TooltipButton
-                href={tethysApp.settingsUrl}
-                tooltipPlacement="bottom"
-                tooltipText="App Settings"
-                aria-label={"appSettingButton"}
-              >
-                <BsGear size="1.5rem" />
+                <img
+                  src={`${staticBasePath}visualization_settings.png`}
+                  alt="Visualization Settings"
+                  style={{ height: "1.5rem" }}
+                />
               </TooltipButton>
             )}
             <TooltipButton
-              href={tethysApp.exitUrl}
+              onClick={() => setShowPermissionGroupsModal(true)}
               tooltipPlacement="bottom"
-              tooltipText="Exit TethysDash"
-              aria-label={"appExitButton"}
+              tooltipText="Manage Groups"
+              aria-label="manageGroupsButton"
             >
-              <BsX size="1.5rem" />
+              <HiUserGroup size="1.5rem" />
             </TooltipButton>
-          </div>
-        </Container>
-      </CustomNavBar>
+            <TooltipButton
+              onClick={() => setShowImportModal(true)}
+              tooltipPlacement="bottom"
+              tooltipText="Import Dashboard"
+              aria-label="importDashboardButton"
+            >
+              <BsUpload size="1.5rem" />
+            </TooltipButton>
+            <TooltipButton
+              onClick={() => setShowInfoModal(true)}
+              tooltipPlacement="bottom"
+              tooltipText="App Info"
+              aria-label="appInfoButton"
+            >
+              <BsInfo size="1.5rem" />
+            </TooltipButton>
+          </>
+        ) : (
+          <TooltipButton
+            onClick={() => {
+              window.location.assign(
+                `${TETHYS_PORTAL_BASE}/accounts/login?next=${window.location.pathname}`,
+              );
+            }}
+            tooltipPlacement="bottom"
+            tooltipText="Login"
+            aria-label={"dashboardLoginButton"}
+          >
+            <BsFillPersonFill size="1.5rem" />
+          </TooltipButton>
+        )}
+        {user.isStaff && (
+          <TooltipButton
+            href={tethysApp.settingsUrl}
+            tooltipPlacement="bottom"
+            tooltipText="App Settings"
+            aria-label={"appSettingButton"}
+          >
+            <BsGear size="1.5rem" />
+          </TooltipButton>
+        )}
+        <TooltipButton
+          href={tethysApp.exitUrl}
+          tooltipPlacement="bottom"
+          tooltipText="Exit TethysDash"
+          aria-label={"appExitButton"}
+        >
+          <BsX size="1.5rem" />
+        </TooltipButton>
+      </AppBar>
       {showInfoModal && (
         <AppInfoModal
           showModal={showInfoModal}
@@ -523,8 +584,9 @@ export const DashboardHeader = () => {
 
   return (
     <>
-      <CustomNavBar fixed="top" bg="primary" variant="dark" className="shadow">
-        <Container as="header" fluid className="px-4">
+      <AppBar
+        title={name}
+        leading={
           <TooltipButton
             onClick={() => {
               navigate("/");
@@ -537,135 +599,133 @@ export const DashboardHeader = () => {
           >
             <BsGrid3X3Gap size="1.5rem" />
           </TooltipButton>
-          <WhiteTitle>{name}</WhiteTitle>
-          <div>
-            {editable && (
+        }
+      >
+        {editable && (
+          <>
+            {isEditing ? (
               <>
-                {isEditing ? (
-                  <>
-                    {isSaving && (
-                      <StyledSpinner
-                        data-testid="header-loading"
-                        animation="border"
-                        variant="info"
-                      />
-                    )}
-                    <TooltipButton
-                      tooltipPlacement="bottom"
-                      tooltipText="Cancel Changes"
-                      onClick={onCancel}
-                      aria-label="cancelButton"
-                      className="cancelChangesButton"
-                      disabled={isSaving}
-                    >
-                      <CiUndo size="1.5rem" strokeWidth={1.5} />
-                    </TooltipButton>
-                    <TooltipButton
-                      onClick={onSave}
-                      tooltipPlacement="bottom"
-                      tooltipText="Save Changes"
-                      aria-label="saveButton"
-                      className="saveChangesButton"
-                      disabled={isSaving}
-                    >
-                      <BsFloppy size="1.5rem" />
-                    </TooltipButton>
-                    <TooltipButton
-                      tooltipPlacement="bottom"
-                      tooltipText="Add Dashboard Item"
-                      onClick={onAddGridItem}
-                      aria-label="addGridItemButton"
-                      className="addGridItemsButton"
-                      disabled={isSaving}
-                    >
-                      <FaPlus size="1.5rem" />
-                    </TooltipButton>
-                    <TooltipButton
-                      tooltipPlacement="bottom"
-                      tooltipText="Add Tab"
-                      onClick={addTab}
-                      aria-label="addTabButton"
-                      className="addTabButton"
-                      disabled={isSaving}
-                    >
-                      <BsWindowPlus size="1.5rem" />
-                    </TooltipButton>
-                    <TooltipButton
-                      tooltipPlacement="bottom"
-                      tooltipText={
-                        disabledEditingMovement
-                          ? "Unlock Movement"
-                          : "Lock Movement"
-                      }
-                      onClick={() =>
-                        setDisabledEditingMovement(!disabledEditingMovement)
-                      }
-                      aria-label="Disable Movement Button"
-                      className="lockUnlocKMovementButton"
-                      disabled={isSaving}
-                    >
-                      <LockedIcon locked={disabledEditingMovement} />
-                    </TooltipButton>
-                    <TooltipButton
-                      onClick={() => setShowImportModal(true)}
-                      tooltipPlacement="bottom"
-                      tooltipText="Import Dashboard Item"
-                      aria-label="importDashboardItemButton"
-                      className="importDashboardItemButton"
-                    >
-                      <BsUpload size="1.5rem" />
-                    </TooltipButton>
-                  </>
-                ) : (
-                  <TooltipButton
-                    tooltipPlacement="bottom"
-                    tooltipText="Edit Dashboard"
-                    onClick={onEdit}
-                    aria-label={"editButton"}
-                    className={"editDashboardButton"}
-                  >
-                    <BsPencilSquare size="1.5rem" />
-                  </TooltipButton>
+                {isSaving && (
+                  <StyledSpinner
+                    data-testid="header-loading"
+                    animation="border"
+                    variant="info"
+                  />
                 )}
                 <TooltipButton
-                  onClick={() => setShowInfoModal(true)}
                   tooltipPlacement="bottom"
-                  tooltipText="App Info"
-                  aria-label="appInfoButton"
+                  tooltipText="Cancel Changes"
+                  onClick={onCancel}
+                  aria-label="cancelButton"
+                  className="cancelChangesButton"
+                  disabled={isSaving}
                 >
-                  <BsInfo size="1.5rem" />
+                  <CiUndo size="1.5rem" strokeWidth={1.5} />
+                </TooltipButton>
+                <TooltipButton
+                  onClick={onSave}
+                  tooltipPlacement="bottom"
+                  tooltipText="Save Changes"
+                  aria-label="saveButton"
+                  className="saveChangesButton"
+                  disabled={isSaving}
+                >
+                  <BsFloppy size="1.5rem" />
+                </TooltipButton>
+                <TooltipButton
+                  tooltipPlacement="bottom"
+                  tooltipText="Add Dashboard Item"
+                  onClick={onAddGridItem}
+                  aria-label="addGridItemButton"
+                  className="addGridItemsButton"
+                  disabled={isSaving}
+                >
+                  <FaPlus size="1.5rem" />
+                </TooltipButton>
+                <TooltipButton
+                  tooltipPlacement="bottom"
+                  tooltipText="Add Tab"
+                  onClick={addTab}
+                  aria-label="addTabButton"
+                  className="addTabButton"
+                  disabled={isSaving}
+                >
+                  <BsWindowPlus size="1.5rem" />
+                </TooltipButton>
+                <TooltipButton
+                  tooltipPlacement="bottom"
+                  tooltipText={
+                    disabledEditingMovement
+                      ? "Unlock Movement"
+                      : "Lock Movement"
+                  }
+                  onClick={() =>
+                    setDisabledEditingMovement(!disabledEditingMovement)
+                  }
+                  aria-label="Disable Movement Button"
+                  className="lockUnlocKMovementButton"
+                  disabled={isSaving}
+                >
+                  <LockedIcon locked={disabledEditingMovement} />
+                </TooltipButton>
+                <TooltipButton
+                  onClick={() => setShowImportModal(true)}
+                  tooltipPlacement="bottom"
+                  tooltipText="Import Dashboard Item"
+                  aria-label="importDashboardItemButton"
+                  className="importDashboardItemButton"
+                >
+                  <BsUpload size="1.5rem" />
                 </TooltipButton>
               </>
-            )}
-            {!user?.username && (
+            ) : (
               <TooltipButton
-                onClick={() => {
-                  window.location.assign(
-                    `${TETHYS_PORTAL_BASE}/accounts/login?next=${window.location.pathname}`,
-                  );
-                }}
                 tooltipPlacement="bottom"
-                tooltipText="Login"
-                aria-label={"dashboardLoginButton"}
-                disabled={isSaving}
+                tooltipText="Edit Dashboard"
+                onClick={onEdit}
+                aria-label={"editButton"}
+                className={"editDashboardButton"}
               >
-                <BsFillPersonFill size="1.5rem" />
+                <BsPencilSquare size="1.5rem" />
               </TooltipButton>
             )}
-            <ExportImageButton disabled={isSaving} />
             <TooltipButton
-              onClick={showNav}
+              onClick={() => setShowInfoModal(true)}
               tooltipPlacement="bottom"
-              tooltipText="Dashboard Settings"
-              aria-label="dashboardSettingButton"
-              className={"dashboardSettingButton"}
-              disabled={isSaving}
+              tooltipText="App Info"
+              aria-label="appInfoButton"
             >
-              <BsGear size="1.5rem" />
+              <BsInfo size="1.5rem" />
             </TooltipButton>
-          </div>
-        </Container>
-      </CustomNavBar>
+          </>
+        )}
+        {!user?.username && (
+          <TooltipButton
+            onClick={() => {
+              window.location.assign(
+                `${TETHYS_PORTAL_BASE}/accounts/login?next=${window.location.pathname}`,
+              );
+            }}
+            tooltipPlacement="bottom"
+            tooltipText="Login"
+            aria-label={"dashboardLoginButton"}
+            disabled={isSaving}
+          >
+            <BsFillPersonFill size="1.5rem" />
+          </TooltipButton>
+        )}
+        <ExportImageButton disabled={isSaving} />
+        <TooltipButton
+          onClick={showNav}
+          tooltipPlacement="bottom"
+          tooltipText="Dashboard Settings"
+          aria-label="dashboardSettingButton"
+          className={"dashboardSettingButton"}
+          disabled={isSaving}
+        >
+          <BsGear size="1.5rem" />
+        </TooltipButton>
+      </AppBar>
       {showEditCanvas && (
         <DashboardEditorCanvas
           showCanvas={showEditCanvas}

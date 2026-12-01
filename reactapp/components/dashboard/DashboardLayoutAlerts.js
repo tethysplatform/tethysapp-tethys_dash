@@ -17,8 +17,8 @@ import Alert from "react-bootstrap/Alert";
  */
 export const getAlertTopOffset = (hasTabBar) =>
   hasTabBar
-    ? "calc(var(--ts-header-height) + var(--ts-tab-bar-height) + 1rem)"
-    : "calc(var(--ts-header-height) + 1rem)";
+    ? "max(1rem, calc(var(--ts-content-top) + var(--ts-tab-bar-height) + 1rem))"
+    : "max(1rem, calc(var(--ts-content-top) + 1rem))";
 
 const StyledAbsDiv = styled.div`
   /* Fixed rather than absolute so the offset from the header and tab bar — both

@@ -2416,3 +2416,95 @@ describe("DashboardHeader thumbnail capture outcomes", () => {
     }
   });
 });
+
+describe("header mode", () => {
+  let hostRoot = null;
+
+  afterEach(() => {
+    hostRoot?.remove();
+    hostRoot = null;
+  });
+
+  const floatControls = () => {
+    hostRoot = document.createElement("div");
+    hostRoot.id = "root";
+    hostRoot.dataset.header = "floating";
+    document.body.appendChild(hostRoot);
+  };
+
+  const renderLandingHeader = () =>
+    render(
+      createLoadedComponent({
+        children: (
+          <MemoryRouter initialEntries={["/"]}>
+            <LandingPageHeader />
+          </MemoryRouter>
+        ),
+      }),
+    );
+
+  const renderDashboardHeader = () =>
+    render(
+      createLoadedComponent({
+        children: (
+          <MemoryRouter initialEntries={["/dashboard/user/editable"]}>
+            <LayoutAlertContextProvider>
+              <DashboardHeader />
+            </LayoutAlertContextProvider>
+          </MemoryRouter>
+        ),
+      }),
+    );
+
+  test("pins the bar to the top by default", async () => {
+    renderLandingHeader();
+    await screen.findByText("Available Dashboards");
+
+    const bar = screen.getByRole("navigation");
+    expect(bar).toHaveClass("tethysdash-appbar");
+    expect(bar).toHaveClass("fixed-top");
+    expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+    expect(
+      document.documentElement.style.getPropertyValue("--ts-content-top"),
+    ).toBe("");
+  });
+
+  test("floats the landing page's controls with no bar or title", async () => {
+    floatControls();
+
+    const { unmount } = renderLandingHeader();
+    const toolbar = await screen.findByRole("toolbar", {
+      name: "Available Dashboards",
+    });
+
+    expect(toolbar).toHaveClass("tethysdash-toolbar");
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+    expect(screen.queryByText("Available Dashboards")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("appExitButton")).toBeInTheDocument();
+    expect(screen.getByLabelText("appInfoButton")).toBeInTheDocument();
+    expect(
+      document.documentElement.style.getPropertyValue("--ts-header-height"),
+    ).toBe("0px");
+
+    unmount();
+    expect(
+      document.documentElement.style.getPropertyValue("--ts-header-height"),
+    ).toBe("");
+  });
+
+  test("floats a dashboard's controls, edit mode included", async () => {
+    floatControls();
+
+    renderDashboardHeader();
+    const toolbar = await screen.findByRole("toolbar");
+
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("dashboardExitButton")).toBeInTheDocument();
+    expect(screen.getByLabelText("dashboardSettingButton")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByLabelText("editButton"));
+    expect(await screen.findByLabelText("saveButton")).toBeInTheDocument();
+    expect(screen.getByLabelText("addGridItemButton")).toBeInTheDocument();
+    expect(toolbar).toContainElement(screen.getByLabelText("saveButton"));
+  });
+});

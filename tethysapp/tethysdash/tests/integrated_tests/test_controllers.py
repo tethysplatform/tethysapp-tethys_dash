@@ -264,6 +264,53 @@ def test_home_gives_a_signed_out_visitor_a_csrf_token(client, mock_app):
 
 
 @pytest.mark.django_db
+def test_home_shell_pins_the_app_bar_by_default(client, mock_app):
+    _render_app_shell(mock_app)
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert '<div id="root" data-header="fixed"></div>' in page
+    assert '<body style="margin: 0;">' in page
+
+
+def _portal_override(tmp_path, settings, body):
+    """Put a portal's own tethysdash/index.html ahead of the app's, as Tethys's
+    ADDITIONAL_TEMPLATE_DIRS does."""
+    override = tmp_path / "tethysdash"
+    override.mkdir()
+    (override / "index.html").write_text(body)
+    templates = [dict(engine) for engine in settings.TEMPLATES]
+    templates[0]["DIRS"] = [str(tmp_path), *templates[0].get("DIRS", [])]
+    settings.TEMPLATES = templates
+
+
+@pytest.mark.django_db
+def test_portal_wraps_the_app_in_its_own_header_and_footer(
+    client, mock_app, tmp_path, settings
+):
+    _portal_override(
+        tmp_path,
+        settings,
+        '{% extends "tethysdash/base.html" %}'
+        "{% block header_mode %}floating{% endblock %}"
+        '{% block page_header %}<header id="portal-header"></header>{% endblock %}'
+        '{% block page_footer %}<footer id="portal-footer"></footer>{% endblock %}',
+    )
+    _render_app_shell(mock_app)
+
+    response = client.get(reverse("tethysdash:home"))
+    page = response.content.decode()
+
+    header = page.index('<header id="portal-header">')
+    root = page.index('<div id="root" data-header="floating"></div>')
+    footer = page.index('<footer id="portal-footer">')
+    assert header < root < footer
+    # The override keeps what the shell is for: the token and the bundle.
+    assert _embedded_csrf_token(response)
+    assert "<script src=" in page
+
+
+@pytest.mark.django_db
 @override_settings(CSRF_COOKIE_NAME="portal_csrf")
 def test_home_names_the_portals_csrf_cookie(client, mock_app):
     _render_app_shell(mock_app)
