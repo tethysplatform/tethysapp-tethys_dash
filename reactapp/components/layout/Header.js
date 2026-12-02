@@ -33,6 +33,7 @@ import { getHeaderMode, useFloatingHeader } from "components/layout/headerMode";
 
 import {
   BsX,
+  BsBoxArrowRight,
   BsGear,
   BsGrid3X3Gap,
   BsInfo,
@@ -295,14 +296,29 @@ export const LandingPageHeader = () => {
             <BsGear size="1.5rem" />
           </TooltipButton>
         )}
-        <TooltipButton
-          href={tethysApp.exitUrl}
-          tooltipPlacement="bottom"
-          tooltipText="Exit TethysDash"
-          aria-label={"appExitButton"}
-        >
-          <BsX size="1.5rem" />
-        </TooltipButton>
+        {/* When TethysDash is the portal's only app, Exit would lead back here
+            and the portal shows no header to sign out from, so it offers that. */}
+        {tethysApp.exitUrl !== tethysApp.rootUrl ? (
+          <TooltipButton
+            href={tethysApp.exitUrl}
+            tooltipPlacement="bottom"
+            tooltipText="Exit TethysDash"
+            aria-label={"appExitButton"}
+          >
+            <BsX size="1.5rem" />
+          </TooltipButton>
+        ) : (
+          user?.username && (
+            <TooltipButton
+              href={`${TETHYS_PORTAL_BASE}/accounts/logout/`}
+              tooltipPlacement="bottom"
+              tooltipText="Log Out"
+              aria-label={"appLogoutButton"}
+            >
+              <BsBoxArrowRight size="1.5rem" />
+            </TooltipButton>
+          )
+        )}
       </AppBar>
       {showInfoModal && (
         <AppInfoModal

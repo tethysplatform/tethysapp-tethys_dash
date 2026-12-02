@@ -78,6 +78,69 @@ test("LandingPageHeader, staff user", async () => {
   expect(screen.getByLabelText("appInfoButton")).toBeInTheDocument();
 });
 
+describe("LandingPageHeader, TethysDash as the portal's only app", () => {
+  // In single-app mode Tethys sends the app's own root as its exit URL.
+  beforeEach(() => {
+    server.use(
+      rest.get("http://api.test/api/apps/tethysdash/", (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json({
+            title: "TethysDash",
+            exitUrl: "/",
+            rootUrl: "/",
+            settingsUrl: "/admin/tethys_apps/tethysapp/999/change/",
+          }),
+        ),
+      ),
+    );
+  });
+
+  test("a signed-in user can log out instead of exiting", async () => {
+    render(
+      createLoadedComponent({
+        children: (
+          <MemoryRouter initialEntries={["/"]}>
+            <LandingPageHeader />
+          </MemoryRouter>
+        ),
+      }),
+    );
+
+    const logout = await screen.findByLabelText("appLogoutButton");
+    expect(logout).toHaveAttribute(
+      "href",
+      expect.stringMatching(/\/accounts\/logout\/$/),
+    );
+    expect(screen.queryByLabelText("appExitButton")).not.toBeInTheDocument();
+  });
+
+  test("an anonymous user gets neither", async () => {
+    render(
+      createLoadedComponent({
+        children: (
+          <MemoryRouter initialEntries={["/"]}>
+            <LandingPageHeader />
+          </MemoryRouter>
+        ),
+        options: {
+          user: { username: null, isAuthenticated: true, isStaff: false },
+        },
+      }),
+    );
+
+    await userEvent.click(
+      await screen.findByText("Proceed Without Signing in"),
+    );
+
+    expect(
+      await screen.findByLabelText("dashboardLoginButton"),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("appExitButton")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("appLogoutButton")).not.toBeInTheDocument();
+  });
+});
+
 test("LandingPageHeader, non staff user", async () => {
   render(
     createLoadedComponent({
