@@ -949,7 +949,8 @@ const MapVisualization = ({
       // map rebuilds the vector layers, so one drawn from a URL or a feature
       // service fetches its features again. Saved style and GeoJSON files come
       // from the page's download cache: a saved file never changes. Plugin
-      // layers refetch on their own, in the fetcher.
+      // layers refetch on their own, in the fetcher. The ESRI image and WMS
+      // layers the map keeps are asked for a new image (refreshServiceLayers).
       const refreshed = refreshCount !== currentRefreshCount.current;
       if (layersChanged || baseMapChanged || refreshed) {
         const previousBaseMap = currentBaseMap.current;
