@@ -5629,7 +5629,10 @@ describe("a dynamic layer's secret arg", () => {
   };
 
   const switchToPlainLayer = async () => {
-    selectEvent.openMenu(screen.getByLabelText("Source Type Input"));
+    // Waits: renderEditor returns once the dashboard has loaded, a render
+    // before OpenWithPending mounts the editor, so a test that starts here
+    // found no editor at all on a slow runner.
+    selectEvent.openMenu(await screen.findByLabelText("Source Type Input"));
     fireEvent.click(await screen.findByText("Plain Layer"));
     await waitFor(() =>
       expect(screen.queryByLabelText("Token Input")).not.toBeInTheDocument(),
