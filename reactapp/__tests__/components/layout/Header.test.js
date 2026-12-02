@@ -1292,10 +1292,10 @@ test("staticBasePath construction without prefix", async () => {
   );
 
   await screen.findByLabelText("manageVisualizationPermissionsButton");
-  const img = screen.getByAltText("Visualization Settings");
+  const img = screen.getByRole("img", { name: "Visualization Settings" });
 
   // Should be /static/tethysdash/images/visualization_settings.png (no prefix)
-  expect(img.src).toContain(
+  expect(img.style.getPropertyValue("--icon")).toContain(
     "/static/tethysdash/images/visualization_settings.png",
   );
 
@@ -1321,11 +1321,13 @@ test("staticBasePath construction with prefix", async () => {
   );
 
   await screen.findByLabelText("manageVisualizationPermissionsButton");
-  const img = screen.getByAltText("Visualization Settings");
+  const img = screen.getByRole("img", { name: "Visualization Settings" });
 
   // Since the module was already loaded, the staticBasePath is already computed
   // This test verifies the image is rendered with the existing path
-  expect(img.src).toContain("visualization_settings.png");
+  expect(img.style.getPropertyValue("--icon")).toContain(
+    "visualization_settings.png",
+  );
 
   // Restore original environment variable
   process.env.TETHYS_PREFIX_URL = originalPrefixUrl;
@@ -2553,6 +2555,24 @@ describe("header mode", () => {
     expect(
       document.documentElement.style.getPropertyValue("--ts-header-height"),
     ).toBe("");
+  });
+
+  test("labels the bar's buttons below and the toolbar's above", async () => {
+    const { unmount } = renderLandingHeader();
+    await userEvent.hover(await screen.findByLabelText("appInfoButton"));
+    expect(await screen.findByRole("tooltip")).toHaveAttribute(
+      "id",
+      "tooltip-bottom",
+    );
+    unmount();
+
+    floatControls();
+    renderLandingHeader();
+    await userEvent.hover(await screen.findByLabelText("appInfoButton"));
+    expect(await screen.findByRole("tooltip")).toHaveAttribute(
+      "id",
+      "tooltip-top",
+    );
   });
 
   test("floats a dashboard's controls, edit mode included", async () => {

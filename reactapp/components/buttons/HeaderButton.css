@@ -70,11 +70,15 @@
   --bs-btn-disabled-bg: var(--ts-toolbar-fg);
 }
 
-/* The visualization permissions icon is a dark raster image, not an icon
-   glyph that follows currentColor; draw it in the light foreground the
-   toolbar's other icons use. */
-.tethysdash-toolbar .btn img {
-  filter: brightness(0) invert(1);
+/* A raster icon drawn in the button's text color, like the glyph icons: the
+   image (--icon) only gives the shape. */
+.maskedIcon {
+  display: inline-block;
+  width: 1.5rem;
+  height: 1.5rem;
+  background-color: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
 }
 
 /* The save spinner is .text-info, an !important utility. */

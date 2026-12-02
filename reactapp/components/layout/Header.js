@@ -114,6 +114,12 @@ function ToolbarDivider() {
   return getHeaderMode() === "floating" ? <Divider aria-hidden="true" /> : null;
 }
 
+/* The floating toolbar sits at the bottom of the window, so its buttons'
+   labels open above it rather than off the bottom edge. */
+function tooltipPlacement() {
+  return getHeaderMode() === "floating" ? "top" : "bottom";
+}
+
 const TitleDiv = styled.div`
   justify-content: center;
 `;
@@ -204,6 +210,7 @@ function LockedIcon({ locked }) {
 }
 
 export const LandingPageHeader = () => {
+  const tipAt = tooltipPlacement();
   const { tethysApp, user, userAppPermissions } = useContext(AppContext);
   const {
     showingPublicUserModal,
@@ -272,20 +279,23 @@ export const LandingPageHeader = () => {
             {allowedToManageVisualizations && (
               <TooltipButton
                 onClick={() => setShowVisualizationPermissionsModal(true)}
-                tooltipPlacement="bottom"
+                tooltipPlacement={tipAt}
                 tooltipText="Manage Visualization Permissions"
                 aria-label="manageVisualizationPermissionsButton"
               >
-                <img
-                  src={`${staticBasePath}visualization_settings.png`}
-                  alt="Visualization Settings"
-                  style={{ height: "1.5rem" }}
+                <span
+                  role="img"
+                  aria-label="Visualization Settings"
+                  className="maskedIcon"
+                  style={{
+                    "--icon": `url(${staticBasePath}visualization_settings.png)`,
+                  }}
                 />
               </TooltipButton>
             )}
             <TooltipButton
               onClick={() => setShowPermissionGroupsModal(true)}
-              tooltipPlacement="bottom"
+              tooltipPlacement={tipAt}
               tooltipText="Manage Groups"
               aria-label="manageGroupsButton"
             >
@@ -293,7 +303,7 @@ export const LandingPageHeader = () => {
             </TooltipButton>
             <TooltipButton
               onClick={() => setShowImportModal(true)}
-              tooltipPlacement="bottom"
+              tooltipPlacement={tipAt}
               tooltipText="Import Dashboard"
               aria-label="importDashboardButton"
             >
@@ -301,7 +311,7 @@ export const LandingPageHeader = () => {
             </TooltipButton>
             <TooltipButton
               onClick={() => setShowInfoModal(true)}
-              tooltipPlacement="bottom"
+              tooltipPlacement={tipAt}
               tooltipText="App Info"
               aria-label="appInfoButton"
             >
@@ -315,7 +325,7 @@ export const LandingPageHeader = () => {
                 `${TETHYS_PORTAL_BASE}/accounts/login?next=${window.location.pathname}`,
               );
             }}
-            tooltipPlacement="bottom"
+            tooltipPlacement={tipAt}
             tooltipText="Login"
             aria-label={"dashboardLoginButton"}
           >
@@ -325,7 +335,7 @@ export const LandingPageHeader = () => {
         {user.isStaff && (
           <TooltipButton
             href={tethysApp.settingsUrl}
-            tooltipPlacement="bottom"
+            tooltipPlacement={tipAt}
             tooltipText="App Settings"
             aria-label={"appSettingButton"}
           >
@@ -337,7 +347,7 @@ export const LandingPageHeader = () => {
         {tethysApp.exitUrl !== tethysApp.rootUrl ? (
           <TooltipButton
             href={tethysApp.exitUrl}
-            tooltipPlacement="bottom"
+            tooltipPlacement={tipAt}
             tooltipText="Exit TethysDash"
             aria-label={"appExitButton"}
           >
@@ -347,7 +357,7 @@ export const LandingPageHeader = () => {
           user?.username && (
             <TooltipButton
               href={`${TETHYS_PORTAL_BASE}/accounts/logout/`}
-              tooltipPlacement="bottom"
+              tooltipPlacement={tipAt}
               tooltipText="Log Out"
               aria-label={"appLogoutButton"}
             >
@@ -385,6 +395,7 @@ export const LandingPageHeader = () => {
 };
 
 export const DashboardHeader = () => {
+  const tipAt = tooltipPlacement();
   const [showEditCanvas, setShowEditCanvas] = useState(false);
   const {
     showingPublicUserModal,
@@ -643,7 +654,7 @@ export const DashboardHeader = () => {
             onClick={() => {
               navigate("/");
             }}
-            tooltipPlacement="bottom"
+            tooltipPlacement={tipAt}
             tooltipText="Return to Landing Page"
             aria-label="dashboardExitButton"
             className="dashboardExitButton"
@@ -665,7 +676,7 @@ export const DashboardHeader = () => {
                   />
                 )}
                 <TooltipButton
-                  tooltipPlacement="bottom"
+                  tooltipPlacement={tipAt}
                   tooltipText="Cancel Changes"
                   onClick={onCancel}
                   aria-label="cancelButton"
@@ -676,7 +687,7 @@ export const DashboardHeader = () => {
                 </TooltipButton>
                 <TooltipButton
                   onClick={onSave}
-                  tooltipPlacement="bottom"
+                  tooltipPlacement={tipAt}
                   tooltipText="Save Changes"
                   aria-label="saveButton"
                   className="saveChangesButton"
@@ -685,7 +696,7 @@ export const DashboardHeader = () => {
                   <BsFloppy size="1.5rem" />
                 </TooltipButton>
                 <TooltipButton
-                  tooltipPlacement="bottom"
+                  tooltipPlacement={tipAt}
                   tooltipText="Add Dashboard Item"
                   onClick={onAddGridItem}
                   aria-label="addGridItemButton"
@@ -695,7 +706,7 @@ export const DashboardHeader = () => {
                   <FaPlus size="1.5rem" />
                 </TooltipButton>
                 <TooltipButton
-                  tooltipPlacement="bottom"
+                  tooltipPlacement={tipAt}
                   tooltipText="Add Tab"
                   onClick={addTab}
                   aria-label="addTabButton"
@@ -705,7 +716,7 @@ export const DashboardHeader = () => {
                   <BsWindowPlus size="1.5rem" />
                 </TooltipButton>
                 <TooltipButton
-                  tooltipPlacement="bottom"
+                  tooltipPlacement={tipAt}
                   tooltipText={
                     disabledEditingMovement
                       ? "Unlock Movement"
@@ -722,7 +733,7 @@ export const DashboardHeader = () => {
                 </TooltipButton>
                 <TooltipButton
                   onClick={() => setShowImportModal(true)}
-                  tooltipPlacement="bottom"
+                  tooltipPlacement={tipAt}
                   tooltipText="Import Dashboard Item"
                   aria-label="importDashboardItemButton"
                   className="importDashboardItemButton"
@@ -733,7 +744,7 @@ export const DashboardHeader = () => {
               </>
             ) : (
               <TooltipButton
-                tooltipPlacement="bottom"
+                tooltipPlacement={tipAt}
                 tooltipText="Edit Dashboard"
                 onClick={onEdit}
                 aria-label={"editButton"}
@@ -744,7 +755,7 @@ export const DashboardHeader = () => {
             )}
             <TooltipButton
               onClick={() => setShowInfoModal(true)}
-              tooltipPlacement="bottom"
+              tooltipPlacement={tipAt}
               tooltipText="App Info"
               aria-label="appInfoButton"
             >
@@ -759,7 +770,7 @@ export const DashboardHeader = () => {
                 `${TETHYS_PORTAL_BASE}/accounts/login?next=${window.location.pathname}`,
               );
             }}
-            tooltipPlacement="bottom"
+            tooltipPlacement={tipAt}
             tooltipText="Login"
             aria-label={"dashboardLoginButton"}
             disabled={isSaving}
@@ -770,7 +781,7 @@ export const DashboardHeader = () => {
         <ExportImageButton disabled={isSaving} />
         <TooltipButton
           onClick={showNav}
-          tooltipPlacement="bottom"
+          tooltipPlacement={tipAt}
           tooltipText="Dashboard Settings"
           aria-label="dashboardSettingButton"
           className={"dashboardSettingButton"}
