@@ -20,7 +20,7 @@ const Hint = styled.p`
 // in that pane, and the pane scrolls, so a menu drawn inside it was clipped at
 // its bottom edge and the last options could not be reached.
 const MENU_PORTAL_PROPS = {
-  menuPortalTarget: typeof document === "undefined" ? null : document.body,
+  menuPortalTarget: document.body,
   menuPlacement: "auto",
   styles: { menuPortal: (base) => ({ ...base, zIndex: 1060 }) },
 };
