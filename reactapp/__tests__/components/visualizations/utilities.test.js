@@ -933,6 +933,27 @@ describe("getVisualization source=Map (popupConfig restoration, lines 126-130)",
     });
   });
 
+  test.each([
+    ["missing, as on a map made since the checkbox went", undefined, true],
+    ["saved unticked", false, false],
+    ["saved ticked", true, true],
+  ])("layerControl %s resolves to %s", async (_, saved, expected) => {
+    const mockSetVizData = jest.fn();
+    await baseCall({
+      setVizData: mockSetVizData,
+      itemData: {
+        source: "Map",
+        args: {
+          layers: [],
+          baseMap: "base",
+          ...(saved === undefined ? {} : { layerControl: saved }),
+        },
+      },
+      argsString: JSON.stringify({ layers: [] }),
+    });
+    expect(mockSetVizData.mock.calls[0][0].layerControl).toBe(expected);
+  });
+
   test("produces empty layers when itemData.args.layers is undefined (line 128 ?? branch)", async () => {
     const mockSetVizData = jest.fn();
     await baseCall({

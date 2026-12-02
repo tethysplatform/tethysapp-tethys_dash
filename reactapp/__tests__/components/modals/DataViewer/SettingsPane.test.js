@@ -17,6 +17,7 @@ const TestingComponent = ({
   vizInputsValues = {},
   currentSettings = {},
   vizType,
+  vizData,
 }) => {
   const [settings, setSettings] = useState(currentSettings);
   const visualizationRef = useRef(visualizationRefElement);
@@ -30,6 +31,7 @@ const TestingComponent = ({
         visualizationRef={visualizationRef}
         vizInputsValues={vizInputsValues}
         vizType={vizType}
+        vizData={vizData}
       />
       <p data-testid="settings">{JSON.stringify(settings)}</p>
     </>
@@ -67,6 +69,39 @@ test("Settings Pane", async () => {
       "Visualization must be loaded to change additional settings.",
     ),
   ).toBeInTheDocument();
+});
+
+test("a map gets Map Controls, from its plugin's placements, and no load warning", async () => {
+  render(
+    createLoadedComponent({
+      children: (
+        <TestingComponent
+          vizType="map"
+          // An OpenLayers map, not an element: no tagName, no plotly class.
+          visualizationRefElement={{}}
+          vizData={{
+            layerControl: false,
+            mapControls: { legend: "top-right" },
+          }}
+        />
+      ),
+      options: { inDataViewerMode: true },
+    }),
+  );
+
+  expect(
+    await screen.findByLabelText("Map Controls Settings"),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Top right")).toBeInTheDocument();
+  expect(screen.getByText("Hidden")).toBeInTheDocument();
+  expect(
+    screen.queryByText(
+      "Visualization must be loaded to change additional settings.",
+    ),
+  ).not.toBeInTheDocument();
+
+  await selectEvent.select(screen.getByLabelText("layers"), ["Top left"]);
+  await expectSettings('"mapControls":{"layers":"top-left"}');
 });
 
 test("Settings Pane with visualizationRef Element", async () => {
@@ -837,6 +872,7 @@ TestingComponent.propTypes = {
   currentSettings: PropTypes.object,
   vizInputsValues: PropTypes.arrayOf(PropTypes.object),
   vizType: PropTypes.string,
+  vizData: PropTypes.object,
 };
 
 test("Hide Scrollbar is offered for a Text visualization and toggles the setting", async () => {
