@@ -189,8 +189,6 @@ export function withProxiedImages(config, proxiedUrl) {
 
   const isArcGIS = source.type === "ESRI Image and Map Service";
   const sourceProps = { ...source.props };
-  // Copied so the loader's in-place TIME conversion leaves the live config alone.
-  if (sourceProps.params) sourceProps.params = { ...sourceProps.params };
   sourceProps.imageLoadFunction = (image, src) => {
     const url = isArcGIS ? rewriteArcGISExportUrlForAntimeridian(src) : src;
     image.getImage().src = proxiedUrl(url);
@@ -466,7 +464,8 @@ async function ensureAuthoredProjection(config) {
     what: `This ${config.type} source`,
   });
   // OpenLayers looks a projection up by exact string, so it is handed the code
-  // as registered rather than as typed.
+  // as registered rather than as typed. Written on loadModule's copy, never on
+  // the saved config.
   if (registered !== authored) config.props.projection = registered;
   return true;
 }
@@ -1750,6 +1749,14 @@ const loadDecorationLayer = async (config, mapProjection, getMapProjection) => {
 };
 
 const loadModule = async (config, mapProjection, getMapProjection) => {
+  // Everything below rewrites a copy. This config is the caller's saved layer
+  // config, and the map compares the next one against it to decide which
+  // layers to keep, so a rewrite in place makes the layer look changed on every
+  // update and it is rebuilt every time: a static image on any edit, and an
+  // ESRI layer with a TIME on every refresh, whose new source then asked for
+  // the image the page had already loaded instead of a new one.
+  config = { ...config, props: { ...config.props } };
+
   // Before anything is constructed, and before the type-specific branches:
   // every source type accepts a `projection`, and an unregistered one is worse
   // than useless at every one of them. GeoTIFF resolves its own below, because
@@ -1785,34 +1792,26 @@ const loadModule = async (config, mapProjection, getMapProjection) => {
     }
     config = geotiffSourceToOL(config);
   }
-  // Parsed into a copy: this config is the caller's saved layer config, and
-  // Map.js compares the next one against it to decide which layers to keep.
-  // Rewriting it in place made every static image look changed on the next
-  // update, so editing one rebuilt them all.
   if (
     config.type === "Static Image" &&
-    typeof config.props?.imageExtent === "string"
+    typeof config.props.imageExtent === "string"
   ) {
-    config = {
-      ...config,
-      props: {
-        ...config.props,
-        imageExtent: config.props.imageExtent
-          .split(",")
-          .map((v) => parseFloat(v.trim())),
-      },
-    };
+    config.props.imageExtent = config.props.imageExtent
+      .split(",")
+      .map((v) => parseFloat(v.trim()));
   }
 
-  if (config.type.includes("ESRI")) {
-    if (config.props?.params?.TIME) {
-      config.props.params.TIME = config.props.params.TIME.split(",")
+  // `params` is an object of its own, so it is copied too.
+  if (config.type.includes("ESRI") && config.props.params?.TIME) {
+    config.props.params = {
+      ...config.props.params,
+      TIME: config.props.params.TIME.split(",")
         .map((dateStr) => {
           const d = new Date(dateStr.trim());
           return isNaN(d) ? dateStr.trim() : d.getTime();
         })
-        .join(",");
-    }
+        .join(","),
+    };
   }
 
   const { type, props } = config;
@@ -1894,8 +1893,6 @@ const loadModule = async (config, mapProjection, getMapProjection) => {
 // callback here left the shapefile loader with no way to reread the view, which
 // is the whole point of it.
 const resolveProps = async (props, mapProjection, getMapProjection) => {
-  if (!props) return {};
-
   const resolvedProps = {};
 
   for (const key of Object.keys(props)) {
