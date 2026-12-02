@@ -668,6 +668,7 @@ test("getVisualization map", async () => {
     layers: [],
     mapConfig: {},
     legend: [],
+    mapControls: { legend: "top-right" },
   };
   server.use(
     rest.post(
@@ -707,6 +708,8 @@ test("getVisualization map", async () => {
     layers: [],
     mapConfig: {},
     map_extent: "",
+    // The plugin's placements, carried as defaults the grid item overrides.
+    mapControls: { legend: "top-right" },
   });
 });
 

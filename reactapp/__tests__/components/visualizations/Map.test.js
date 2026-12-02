@@ -24,6 +24,7 @@ import {
   waitFor,
   fireEvent,
   act,
+  within,
 } from "@testing-library/react";
 import createLoadedComponent from "__tests__/utilities/customRender";
 import PropTypes from "prop-types";
@@ -57,6 +58,83 @@ import { fromUrl } from "geotiff";
 // lifetime by design, so each test must start from an empty one.
 beforeEach(() => {
   clearClientSourceCaches();
+});
+
+describe("control placement", () => {
+  const legendLayer = {
+    configuration: {
+      type: "VectorLayer",
+      props: {
+        name: "Basins",
+        source: { type: "GeoJSON", props: { data: exampleGeoJSON } },
+      },
+    },
+    legend: {
+      title: "Basins",
+      items: [{ label: "Basin", color: "#ff0000", symbol: "square" }],
+    },
+  };
+
+  const renderPlaced = (mapProps) =>
+    render(
+      createLoadedComponent({
+        children: (
+          <MapContextProvider>
+            <TestingComponent
+              mapProps={{
+                mapConfig: {},
+                viewConfig: {},
+                layers: [legendLayer],
+                baseMap: null,
+                ...mapProps,
+              }}
+            />
+          </MapContextProvider>
+        ),
+      }),
+    );
+
+  const corner = (name) => within(screen.getByTestId(`map-controls-${name}`));
+
+  test("the dashboard's metadata wins over the plugin's placements", async () => {
+    renderPlaced({
+      layerControl: true,
+      pluginMapControls: { layers: "top-left", legend: "top-right" },
+      mapControls: { layers: "bottom-left" },
+    });
+    await screen.findByLabelText("Layers Control");
+    // Layers from the metadata; the legend, which the metadata leaves alone,
+    // from the plugin.
+    expect(
+      corner("bottom-left").getByLabelText("Layers Control"),
+    ).toBeInTheDocument();
+    expect(
+      await corner("top-right").findByLabelText("Map Legend"),
+    ).toBeInTheDocument();
+  });
+
+  test("Hidden in the metadata hides what the plugin and layerControl would show", async () => {
+    renderPlaced({
+      layerControl: true,
+      pluginMapControls: { layers: "top-left" },
+      mapControls: { layers: "hidden", legend: "hidden" },
+    });
+    await screen.findByLabelText("Map Div");
+    await screen.findByTestId("map-control-layout");
+    expect(screen.queryByLabelText("Layers Control")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Map Legend")).not.toBeInTheDocument();
+  });
+
+  test("with no placements given, layerControl alone decides as before", async () => {
+    renderPlaced({ layerControl: true });
+    await screen.findByLabelText("Layers Control");
+    expect(
+      corner("bottom-right").getByLabelText("Layers Control"),
+    ).toBeInTheDocument();
+    expect(
+      await corner("bottom-left").findByLabelText("Map Legend"),
+    ).toBeInTheDocument();
+  });
 });
 
 test("Map default and update layers", async () => {

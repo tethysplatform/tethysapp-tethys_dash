@@ -761,6 +761,9 @@ export async function getVisualization({
         layers: responseData.layers,
         baseMap: responseData.baseMap,
         layerControl: responseData.layerControl,
+        // The plugin's preferred control placements; the grid item's own
+        // `mapControls` metadata overrides them.
+        mapControls: responseData.mapControls,
       });
     } else if (apiResponse.viz_type === "custom") {
       setVizType("custom");
