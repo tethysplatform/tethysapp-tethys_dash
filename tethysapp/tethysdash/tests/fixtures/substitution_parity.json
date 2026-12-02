@@ -226,7 +226,7 @@
       "saved_args": { "pair": ["${a", "b}"] },
       "arg_types": { "pair": "text" },
       "variables": {},
-      "sent_args": { "pair": [""] },
+      "sent_args": { "pair": ["${a", "b}"] },
       "expected_error": "mismatch"
     },
     {
@@ -564,6 +564,142 @@
       "dynamic": [{ "path": ["at"], "compare": "wall_clock" }],
       "request_args": { "at": "not a date" },
       "expected_error": "mismatch"
+    },
+    {
+      "name": "an exact sliced token sends the slice, as text",
+      "kind": "tile",
+      "viewer_sent_keys": ["code", "tail", "year"],
+      "saved_args": {
+        "code": "${Label:0:5}",
+        "tail": "${Label: -1}",
+        "year": "${Year:0:2}"
+      },
+      "arg_types": {
+        "code": "text",
+        "tail": "text",
+        "year": "number"
+      },
+      "variables": {
+        "Label": "Gauge 7",
+        "Year": 2026
+      },
+      "sent_args": {
+        "code": "Gauge",
+        "tail": "7",
+        "year": "20"
+      },
+      "expected_run_args": {
+        "code": "Gauge",
+        "tail": "7",
+        "year": "20"
+      }
+    },
+    {
+      "name": "an inline slice keeps the template's literal text, and an inline null is empty",
+      "kind": "tile",
+      "viewer_sent_keys": ["title", "url"],
+      "saved_args": {
+        "url": "https://data.example.org/api?site=${Site:0:3}&format=json",
+        "title": "Site ${Label: -1} (${Gone})"
+      },
+      "arg_types": {
+        "url": "text",
+        "title": "text"
+      },
+      "variables": {
+        "Site": "123abc",
+        "Label": "Gauge 7",
+        "Gone": null
+      },
+      "sent_args": {
+        "url": "https://data.example.org/api?site=123&format=json",
+        "title": "Site 7 ()"
+      },
+      "expected_run_args": {
+        "url": "https://data.example.org/api?site=123&format=json",
+        "title": "Site 7 ()"
+      }
+    },
+    {
+      "name": "an inline slice still refuses a changed literal",
+      "kind": "tile",
+      "viewer_sent_keys": ["url"],
+      "saved_args": {
+        "url": "https://data.example.org/api?site=${Site:0:3}"
+      },
+      "arg_types": {
+        "url": "text"
+      },
+      "variables": {
+        "Site": "123abc"
+      },
+      "sent_args": {
+        "url": "https://data.example.org/api?site=123"
+      },
+      "request_args": {
+        "url": "https://evil.example.org/api?site=123"
+      },
+      "expected_error": "mismatch"
+    },
+    {
+      "name": "a sliced token in an object arg takes only its own leaf",
+      "kind": "tile",
+      "viewer_sent_keys": ["query"],
+      "saved_args": {
+        "query": {
+          "site": "${Site:0:3}",
+          "label": "Site ${Site: -3}",
+          "fields": ["flow", "${Field:0:5}"]
+        }
+      },
+      "arg_types": {
+        "query": "text"
+      },
+      "variables": {
+        "Site": "123abc",
+        "Field": "stage height"
+      },
+      "sent_args": {
+        "query": {
+          "site": "123",
+          "label": "Site abc",
+          "fields": ["flow", "stage"]
+        }
+      },
+      "expected_run_args": {
+        "query": {
+          "site": "123",
+          "label": "Site abc",
+          "fields": ["flow", "stage"]
+        }
+      }
+    },
+    {
+      "name": "a sliced date token slices the date as its input formats it",
+      "kind": "tile",
+      "viewer_sent_keys": ["label", "month"],
+      "saved_args": {
+        "month": "${Start:0:2}",
+        "label": "Year ${Start: -4}"
+      },
+      "arg_types": {
+        "month": "text",
+        "label": "text"
+      },
+      "variables": {
+        "Start": "06/15/2023"
+      },
+      "date_formats": {
+        "Start": "MM/dd/yyyy"
+      },
+      "sent_args": {
+        "month": "06",
+        "label": "Year 2023"
+      },
+      "expected_run_args": {
+        "month": "06",
+        "label": "Year 2023"
+      }
     },
     {
       "name": "a layer resolves no dates",

@@ -30,6 +30,8 @@ import {
   secretArgNames,
   updateObjectWithVariableInputs,
 } from "components/visualizations/utilities";
+import { parseVariableToken } from "components/visualizations/variableTokens";
+import { argsAsSaved } from "components/modals/utilities";
 import {
   BUILT_IN_MAP_SOURCE,
   clearViewGroupSettings,
@@ -103,6 +105,29 @@ export function updateVariableInputs(
 ) {
   const oldVariableInputNames = getAllVariableInputNames(oldArgs);
   const newVariableInputNames = getAllVariableInputNames(newArgs);
+  // Old name -> its key, the first key winning where two share a name.
+  const keyByOldName = new Map();
+  for (const [varKey, varName] of Object.entries(oldVariableInputNames)) {
+    if (!keyByOldName.has(varName)) keyByOldName.set(varName, varKey);
+  }
+
+  // Rewrite every reference to an old name in one pass, keeping any transform
+  // exactly as written: `${Old}` -> `${New}`, `${Old:0:4}` -> `${New:0:4}`.
+  // A token that is another input's name in its own right (`${Ratio:4}` with
+  // an input named `Ratio:4`) refers to that input, so it is left alone.
+  const isName = (candidate) =>
+    keyByOldName.has(candidate) ||
+    Object.prototype.hasOwnProperty.call(variableInputValues, candidate);
+  const renameReferences = (value) =>
+    value.replace(/\$\{([^}]+)\}/g, (match, token) => {
+      const { name, prefix, suffix } = parseVariableToken(token, isName);
+      if (!keyByOldName.has(name)) return match;
+      const newName = newVariableInputNames[keyByOldName.get(name)];
+      // The input no longer has this variable (its type changed): leave the
+      // reference as it was rather than write `${undefined}`.
+      if (newName === undefined) return match;
+      return "${" + prefix + newName + suffix + "}";
+    });
 
   // Update all grid items that reference any changed variable name
   for (const gridItem of updatedGridItems) {
@@ -112,14 +137,10 @@ export function updateVariableInputs(
       for (const arg in args) {
         const value = args[arg];
         if (typeof value !== "string") continue;
-        for (const [varKey, varName] of Object.entries(oldVariableInputNames)) {
-          if (value.includes("${" + varName + "}")) {
-            args[arg] = args[arg].replace(
-              "${" + varName + "}",
-              "${" + newVariableInputNames[varKey] + "}",
-            );
-            updated = true;
-          }
+        const renamed = renameReferences(value);
+        if (renamed !== value) {
+          args[arg] = renamed;
+          updated = true;
         }
       }
       if (updated) {
@@ -179,7 +200,7 @@ export function DataViewerContent({
     gridItemUUID,
   } = useContext(GridItemContext);
   const { visualizations } = useContext(AppContext);
-  const { discardPendingSecrets } = useContext(LayoutContext) ?? {};
+  const { discardPendingSecrets } = useContext(LayoutContext);
   const discardSecretsEntered = useDiscardSecretsEntered();
   const { tabs, getActiveTab, updateTab, updateTabs } = useContext(TabContext);
   // --- Initialization logic for visualization states ---
@@ -296,12 +317,15 @@ export function DataViewerContent({
         vizInputsValues.variable_options_source,
       );
       // A secret arg is saved blank: its value is entered apart from the args.
+      // An optional arg may be saved blank: its plugin gets None for it.
       const secretArgs = secretArgNames(selectedVizTypeOption.args);
+      const optionalArgs = selectedVizTypeOption.optional_args ?? [];
       const valuesToValidate = Object.entries(vizInputsValues)
         .filter(
           ([key]) =>
             !(skipInitialValueCheck && key === "initial_value") &&
-            !secretArgs.includes(key),
+            !secretArgs.includes(key) &&
+            !optionalArgs.includes(key),
         )
         .map(([, value]) => value);
       if (valuesToValidate.every((value) => ![null, ""].includes(value))) {
@@ -311,12 +335,7 @@ export function DataViewerContent({
           vizMetadata?.source ?? selectedVizTypeOption.source;
 
         updatedGridItems[gridItemIndex].args_string = JSON.stringify(
-          Object.fromEntries(
-            Object.entries(vizInputsValues).map(([key, val]) => [
-              key,
-              val?.value ?? val,
-            ]),
-          ),
+          argsAsSaved(vizInputsValues),
         );
 
         // R27: a map inside a popup layout can never join a view group, so the
@@ -500,6 +519,7 @@ export function DataViewerContent({
                       }
                       visualizationRef={visualizationRef}
                       vizInputsValues={vizInputsValues}
+                      optionalArgs={selectedVizTypeOption?.optional_args}
                     />
                   </Tab>
                 </Tabs>

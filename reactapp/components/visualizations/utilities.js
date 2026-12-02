@@ -8,6 +8,11 @@ import {
 } from "components/inputs/dateUtils";
 import { format } from "date-fns";
 import {
+  applyTransform,
+  parseVariableToken,
+  valueAsText,
+} from "components/visualizations/variableTokens";
+import {
   buildPreloadedVisualizationKey,
   takePreloadedVisualization,
 } from "components/visualizations/preloadedVisualizationCache";
@@ -186,7 +191,9 @@ export function buildPreloadedRequestKey({
     args,
     variableInputValues,
     variableInputDateFormats,
-    tokens: findUnresolvedVariableInputTokens(args),
+    // Names, not raw tokens: `${Site:0:4}` keys on Site's value. The slice
+    // itself is in `args`, which the key already carries.
+    tokens: findReferencedVariableInputNames(args, variableInputValues),
   });
 }
 
@@ -194,11 +201,17 @@ export function buildPreloadedRequestKey({
  * Returns an array of warning messages when any variable inputs referenced by a
  * visualization's args have no value, or null if all inputs are populated.
  * Respects custom messaging configured in the grid item metadata.
+ *
+ * `optionalArgs` are the plugin's optional args (its metadata's
+ * `optional_args`). A variable used only as one of them, as its whole value,
+ * holds nothing back and shows no message: the plugin gets None for it and
+ * decides what to show (see findGatingVariableInputNames).
  */
 export function checkForEmptyVariableInputs({
   metadataString,
   argsString,
   variableInputValues,
+  optionalArgs = [],
 }) {
   const metadata = JSON.parse(metadataString);
   // Walk the parsed args, NOT the JSON string, so the recursion can skip the
@@ -209,8 +222,11 @@ export function checkForEmptyVariableInputs({
   // FeatureScopedVariableInputs provider, not in the host context — and could
   // not tell a map layer's label template from an ordinary arg at all.
   const parsedArgs = JSON.parse(argsString);
-  const allDependentVariableInputs =
-    findUnresolvedVariableInputTokens(parsedArgs);
+  const allDependentVariableInputs = findGatingVariableInputNames(
+    parsedArgs,
+    optionalArgs,
+    variableInputValues,
+  );
   // Skip feature-scoped keys: they're populated by the
   // FeatureScopedVariableInputs provider on a per-feature basis and are
   // unbinding-by-design when no feature is active. Warning on every render
@@ -255,26 +271,6 @@ export function findVisualizationBySource(data, targetSource) {
     }
   }
   return null;
-}
-
-/**
- * Returns a deduplicated list of variable input names referenced in `args`
- * using the `${variableName}` template syntax. Accepts either a string or an
- * object (which is JSON-serialised before scanning).
- */
-export function getDependentVariableInputs(args) {
-  const regex = /\${(.*?)}/g; // Matches ${variableName} placeholders
-  const uniqueValues = new Set();
-
-  if (typeof args !== "string") {
-    args = JSON.stringify(args);
-  }
-
-  for (const match of args.matchAll(regex)) {
-    uniqueValues.add(match[1]); // Extract the variable name
-  }
-
-  return [...uniqueValues];
 }
 
 /**
@@ -387,6 +383,11 @@ export function secretArgStatus(
 // (saved_settings.TOKEN).
 const HAS_TOKEN_RE = /\$\{[^}]+\}/;
 
+// A value that is exactly one `${name}`. updateObjectWithVariableInputs gives
+// such a value the variable's own type, or "" when the variable is empty, and
+// findGatingVariableInputNames exempts it in an optional arg for that reason.
+const EXACT_VARIABLE_INPUT_TOKEN_RE = /^\$\{([^}]+)\}$/;
+
 /**
  * The args a data request for a tile or dynamic layer sends.
  *
@@ -462,6 +463,9 @@ export function storedSecretArgs(storedSecrets, { tile, layer }) {
  *
  * `allArgs` says whether the caller may edit the dashboard: only then does
  * the request send every arg, and say so (see dataRequestArgs).
+ *
+ * `optionalArgs` are the plugin's optional args, which an empty variable does
+ * not hold back (see checkForEmptyVariableInputs).
  */
 export async function getVisualization({
   setVizType,
@@ -481,12 +485,14 @@ export async function getVisualization({
   refresh = false,
   secretArgs = null,
   allArgs,
+  optionalArgs = [],
 }) {
   const metadata = JSON.parse(metadataString);
   const emptyVariableWarnings = checkForEmptyVariableInputs({
     metadataString,
     argsString,
     variableInputValues,
+    optionalArgs,
   });
   if (emptyVariableWarnings) {
     setVizType("vizWarning");
@@ -561,7 +567,11 @@ export async function getVisualization({
     const imageSource = itemData.args.image_source;
     const originalArgs = JSON.parse(argsString);
     const rawTemplate = originalArgs.image_source || "";
-    const depVars = getDependentVariableInputs(rawTemplate);
+    // Names, so a sliced `${Frame:0:3}` still finds the slider `Frame`.
+    const depVars = findReferencedVariableInputNames(
+      rawTemplate,
+      variableInputValues,
+    );
 
     // If the image URL depends on a slider variable, generate all URLs
     // and use ImageSequence for instant frame switching
@@ -812,13 +822,32 @@ export function getGridItem(gridItems, gridItemI) {
   return result;
 }
 
+// Applies `replace` to every string in `value`, object keys included,
+// returning a copy.
+function replaceInlineThroughout(value, replace) {
+  if (typeof value === "string") return replace(value);
+  if (Array.isArray(value)) {
+    return value.map((item) => replaceInlineThroughout(item, replace));
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        replace(key),
+        replaceInlineThroughout(item, replace),
+      ]),
+    );
+  }
+  return value;
+}
+
 /**
  * Substitutes `${variableName}` template placeholders in `args` with the
  * corresponding values from `variableInputs`. Date-typed variable inputs are
  * formatted according to `variableInputDateFormats` before substitution.
  * An exact match like `"${foo}"` preserves the original value type; inline
- * matches within a longer string are stringified. Returns a new object with
- * all substitutions applied.
+ * matches within a longer string are stringified, and so is every match
+ * inside an object or list arg, an object value as its JSON. Returns a new
+ * object with all substitutions applied.
  */
 export function updateObjectWithVariableInputs({
   args,
@@ -829,6 +858,11 @@ export function updateObjectWithVariableInputs({
 }) {
   const argsCopy = JSON.parse(JSON.stringify(args));
   const variableInputsCopy = JSON.parse(JSON.stringify(variableInputs));
+  // Each date as its input formats it, kept where a plugin is sent ISO text
+  // instead: a transform works on this text, so `${Start:0:2}` is the month
+  // of an MM/dd/yyyy date in a plugin's args as it is in a Text tile, while a
+  // bare `${Start}` is still sent as ISO.
+  const formattedDates = {};
 
   if (variableInputDateFormats) {
     for (let [variableInputKey, variableInputValue] of Object.entries(
@@ -849,6 +883,10 @@ export function updateObjectWithVariableInputs({
         if (returnDatesAsLocalISO) {
           variableInputsCopy[variableInputKey] =
             convertDatesToLocalISO(updatedValue);
+          // parseDateMath gives a valid Date or null; null has no format.
+          if (updatedValue) {
+            formattedDates[variableInputKey] = format(updatedValue, dateFormat);
+          }
         } else {
           variableInputsCopy[variableInputKey] = format(
             updatedValue,
@@ -859,59 +897,81 @@ export function updateObjectWithVariableInputs({
     }
   }
 
-  for (let gridItemsArg in argsCopy) {
-    let value = argsCopy[gridItemsArg];
+  // FeatureScopedVariableInputs marks the merged context with this
+  // sentinel. When absent we're at host scope, so unresolved
+  // `${feature.<key>}` tokens must be PRESERVED for the popup to resolve
+  // later. When present we're inside the popup scope and there is no
+  // further resolution layer, so unresolved feature.* tokens fall back
+  // to "" like any other missing variable.
+  const inFeatureScope =
+    variableInputsCopy.__tethysdash_feature_scope__ === true;
 
-    if (typeof value !== "string") {
-      value = JSON.stringify(value);
+  // A token may carry a transform, such as a bash-style slice
+  // `${name:offset:length}` (see variableTokens.js). A host-scope
+  // `${feature.*}` token is preserved whole, transform included, so the
+  // popup scope can resolve it later.
+  const resolveToken = (token) => {
+    const { name, transform } = parseVariableToken(
+      token,
+      isNameIn(variableInputsCopy),
+    );
+    const variableValue = variableInputsCopy[name];
+    if (
+      variableValue === undefined &&
+      name.startsWith("feature.") &&
+      !inFeatureScope
+    ) {
+      return { preserved: true };
     }
+    const transformedValue =
+      transform && Object.prototype.hasOwnProperty.call(formattedDates, name)
+        ? formattedDates[name]
+        : variableValue;
+    return {
+      preserved: false,
+      value: applyTransform(transformedValue, transform),
+    };
+  };
 
-    // FeatureScopedVariableInputs marks the merged context with this
-    // sentinel. When absent we're at host scope, so unresolved
-    // `${feature.<key>}` tokens must be PRESERVED for the popup to resolve
-    // later. When present we're inside the popup scope and there is no
-    // further resolution layer, so unresolved feature.* tokens fall back
-    // to "" like any other missing variable.
-    const inFeatureScope =
-      variableInputsCopy.__tethysdash_feature_scope__ === true;
+  // Replaces each ${variableName} placeholder in a string with its value as
+  // text.
+  const replaceInline = (text) =>
+    text.replace(/\$\{([^}]+)\}/g, (match, token) => {
+      const resolved = resolveToken(token);
+      return resolved.preserved ? match : valueAsText(resolved.value);
+    });
 
-    // If value is exactly a variable input, preserve its type.
-    // Matches the full string "${variableName}" with no surrounding text.
-    const exactVarMatch = value.match(/^\$\{([^}]+)\}$/);
+  for (let gridItemsArg in argsCopy) {
+    const value = argsCopy[gridItemsArg];
+
     let updatedValuesWithVariableInputs;
-    if (exactVarMatch) {
-      const key = exactVarMatch[1];
-      if (
-        variableInputsCopy[key] === undefined &&
-        key.startsWith("feature.") &&
-        !inFeatureScope
-      ) {
-        updatedValuesWithVariableInputs = value;
+    if (typeof value !== "string") {
+      // An object or list is substituted one string at a time, keys included,
+      // and only then turned into JSON text, so each value is escaped where it
+      // lands. Spliced into the JSON text itself, an object value (a drawn
+      // area) or a quote broke the text, a popup tile's args_string included.
+      updatedValuesWithVariableInputs = JSON.stringify(
+        replaceInlineThroughout(value, replaceInline),
+      );
+    } else {
+      // If value is exactly a variable input, preserve its type -- or the
+      // type its transform produces (a slice is text).
+      // Matches the full string "${variableName}" with no surrounding text.
+      const exactVarMatch = value.match(EXACT_VARIABLE_INPUT_TOKEN_RE);
+      if (!exactVarMatch) {
+        // Value contains one or more inline ${variableName} placeholders mixed
+        // with other text. Replaces each placeholder with its string
+        // equivalent.
+        updatedValuesWithVariableInputs = replaceInline(value);
       } else {
+        const resolved = resolveToken(exactVarMatch[1]);
         // Nullish, not falsy: this branch exists to PRESERVE the value's type,
         // so a numeric 0 or a false checkbox must survive rather than collapse
-        // to "". Matches the `?? ""` in the inline-replacement branch below.
-        updatedValuesWithVariableInputs = variableInputsCopy[key] ?? "";
+        // to "".
+        updatedValuesWithVariableInputs = resolved.preserved
+          ? value
+          : (resolved.value ?? "");
       }
-    } else {
-      // Value contains one or more inline ${variableName} placeholders mixed
-      // with other text. Replaces each placeholder with its string equivalent.
-      updatedValuesWithVariableInputs = value.replace(
-        /\$\{([^}]+)\}/g,
-        (_, key) => {
-          if (
-            variableInputsCopy[key] === undefined &&
-            key.startsWith("feature.") &&
-            !inFeatureScope
-          ) {
-            return "${" + key + "}";
-          }
-          if (typeof variableInputsCopy[key] === "object") {
-            return JSON.stringify(variableInputsCopy[key]);
-          }
-          return variableInputsCopy[key] ?? "";
-        },
-      );
     }
 
     // Resolve relative ("now-1D") and absolute dates for any date-typed arg.
@@ -969,8 +1029,14 @@ export function updateObjectWithVariableInputs({
   return argsCopy;
 }
 
-const FEATURE_TOKEN_RE = /\$\{(feature\.[^}]+)\}/g;
 const VARIABLE_INPUT_TOKEN_RE = /\$\{([^}]+)\}/g;
+
+// Whether a string is a name in `values`, for parseVariableToken: a token that
+// names a variable input in its own right is never read as a transform.
+function isNameIn(values) {
+  return (candidate) =>
+    Object.prototype.hasOwnProperty.call(values ?? {}, candidate);
+}
 
 // Object keys whose subtree is intentionally NOT scanned for unresolved
 // tokens. Shared by BOTH scanners below. Each entry maps the key to the path
@@ -1094,22 +1160,28 @@ function collectTokens(value, regex, skipKeys) {
  * letting plugins error out on the unresolved literal.
  *
  * Subtrees under keys in `FEATURE_SCAN_SKIP_KEYS` are skipped, each within the
- * path its entry scopes it to (`labelConfig` only inside a map's `layers`) —
+ * path its entry scopes it to (`labels` only inside a map's `layers`) —
  * see the constant for why.
  *
- * Returns an array of feature.<key> strings (without the `${}` wrapper),
- * deduplicated and in encounter order. Empty/non-string/non-object inputs
- * yield an empty array.
+ * A token is a feature token when its parsed name is `feature.<key>`, so one
+ * carrying a transform counts too, wherever the transform sits (see
+ * variableTokens.js).
+ *
+ * Returns an array of the tokens (without the `${}` wrapper, transform
+ * included), deduplicated and in encounter order. Empty/non-string/non-object
+ * inputs yield an empty array.
  */
 export function findUnresolvedFeatureTokens(value) {
-  return collectTokens(value, FEATURE_TOKEN_RE, FEATURE_SCAN_SKIP_KEYS);
+  return findUnresolvedVariableInputTokens(value).filter((token) =>
+    parseVariableToken(token).name.startsWith("feature."),
+  );
 }
 
 /**
  * Recursively walk an args object/array and return the unique set of
  * `${<name>}` variable-input references embedded in any string value,
  * EXCLUDING the subtrees named in `FEATURE_SCAN_SKIP_KEYS` (popupConfig at any
- * depth, and labelConfig inside a map's `layers` — see the constant for why
+ * depth, and labels inside a map's `layers` — see the constant for why
  * each is exempt and how far each exemption reaches).
  *
  * Used by `checkForEmptyVariableInputs` so that a Map widget hosting a
@@ -1126,6 +1198,72 @@ export function findUnresolvedFeatureTokens(value) {
  */
 export function findUnresolvedVariableInputTokens(value) {
   return collectTokens(value, VARIABLE_INPUT_TOKEN_RE, FEATURE_SCAN_SKIP_KEYS);
+}
+
+/**
+ * The variable input names an args object depends on: the tokens of
+ * `findUnresolvedVariableInputTokens`, with any transform stripped, so
+ * `${Site:0:4}` depends on `Site` (see variableTokens.js). A token that is a
+ * name in `variableInputValues` is kept whole. Deduplicated, in encounter
+ * order.
+ *
+ * Every question of the form "does this item have the values it needs" asks
+ * through this (or through `findGatingVariableInputNames`, which is built on
+ * it), so the empty-input warning, the preload's runnable test and the
+ * preload cache key agree on what a reference depends on.
+ */
+export function findReferencedVariableInputNames(value, variableInputValues) {
+  const isName = isNameIn(variableInputValues);
+  const names = findUnresolvedVariableInputTokens(value).map(
+    (token) => parseVariableToken(token, isName).name,
+  );
+  return [...new Set(names)];
+}
+
+/**
+ * The variable inputs whose emptiness holds a tile back: the names
+ * `findReferencedVariableInputNames` finds in `args`, less those used only as
+ * an optional arg's whole value.
+ *
+ * Only an optional arg whose whole value is one token, `${name}` or a
+ * transform of it such as `${name:0:3}`, exempts that name, since only then
+ * does an empty variable reach the plugin as "", which it reads as None. A
+ * template ("prefix ${name}") or an object or list holding the token still
+ * holds the tile back. `feature.*` references are never exempt here: each
+ * caller keeps its own handling of them.
+ *
+ * Shared by the tile's gate (checkForEmptyVariableInputs), the dashboard's
+ * variable-input preload, and the editor's Custom Messaging list, so the three
+ * agree on which variables can hold a tile back.
+ *
+ * @param {object} args - A tile's raw args, as saved.
+ * @param {string[]} optionalArgs - The plugin's optional arg names.
+ * @param {object} [variableInputValues] - The current values. A token that is
+ *   one of their names in its own right is never read as a transform.
+ * @returns {string[]} Variable input names, deduplicated, in encounter order.
+ */
+export function findGatingVariableInputNames(
+  args,
+  optionalArgs = [],
+  variableInputValues = {},
+) {
+  if (!optionalArgs?.length || !args || typeof args !== "object") {
+    return findReferencedVariableInputNames(args, variableInputValues);
+  }
+  const isName = isNameIn(variableInputValues);
+  const scanned = Object.fromEntries(
+    Object.entries(args).filter(([name, value]) => {
+      if (!optionalArgs.includes(name) || typeof value !== "string") {
+        return true;
+      }
+      const exact = value.match(EXACT_VARIABLE_INPUT_TOKEN_RE);
+      const exempt =
+        exact !== null &&
+        !parseVariableToken(exact[1], isName).name.startsWith("feature.");
+      return !exempt;
+    }),
+  );
+  return findReferencedVariableInputNames(scanned, variableInputValues);
 }
 
 export const nonDropDownVariableInputTypes = [
