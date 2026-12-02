@@ -2362,6 +2362,13 @@ describe("WebGLTile ramp-style render path (Unit 7)", () => {
     // goes there.
     jest.spyOn(Map.prototype, "getSize").mockReturnValue([256, 256]);
     jest.spyOn(Map.prototype, "renderSync").mockImplementation(() => {});
+    // The mocked size makes the map renderable, and jsdom has no WebGL: an
+    // animation-frame render that lands before the test ends draws the
+    // rasters' WebGLTile layers and throws from the renderer (OpenLayers'
+    // WebGL helper finds no canvas). Whether a frame lands in time is a race,
+    // so this failed only sometimes -- on a slow CI runner, or run alone.
+    // The view is the subject here, not drawing.
+    jest.spyOn(Map.prototype, "render").mockImplementation(() => {});
     const setViewSpy = jest.spyOn(Map.prototype, "setView");
     const addLayerSpy = jest.spyOn(Map.prototype, "addLayer");
 
