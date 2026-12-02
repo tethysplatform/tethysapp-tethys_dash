@@ -933,9 +933,12 @@ test("Dashboard Viewer Modal Map hides its layers list from Map Controls", async
   fireEvent.click(await screen.findByText("Settings"));
   const mapControls = await screen.findByLabelText("Map Controls Settings");
   expect(within(mapControls).getByText("Bottom right")).toBeInTheDocument();
-  await selectEvent.select(within(mapControls).getByLabelText("layers"), [
-    "Hidden",
-  ]);
+  await selectEvent.select(
+    within(mapControls).getByLabelText("layers"),
+    ["Hidden"],
+    // The menu opens on the page body, outside the pane.
+    { container: document.body },
+  );
 
   const dataviewerSaveButton = await screen.findByLabelText(
     "dataviewer-save-button",

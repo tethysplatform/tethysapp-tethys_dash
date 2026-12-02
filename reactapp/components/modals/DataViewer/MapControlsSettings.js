@@ -15,6 +15,16 @@ const Hint = styled.p`
   margin-bottom: 0.5rem;
 `;
 
+// The menu opens on the page body, above the modal (Bootstrap's sits at
+// 1055), rather than inside the Settings pane. Map Controls is the last thing
+// in that pane, and the pane scrolls, so a menu drawn inside it was clipped at
+// its bottom edge and the last options could not be reached.
+const MENU_PORTAL_PROPS = {
+  menuPortalTarget: typeof document === "undefined" ? null : document.body,
+  menuPlacement: "auto",
+  styles: { menuPortal: (base) => ({ ...base, zIndex: 1060 }) },
+};
+
 const PLACEMENT_OPTIONS = MAP_CONTROL_PLACEMENTS.map((value) => ({
   value,
   label: MAP_CONTROL_PLACEMENT_LABELS[value],
@@ -79,6 +89,7 @@ const MapControlsSettings = ({
           onChange={onChange(key)}
           options={PLACEMENT_OPTIONS}
           creatable={false}
+          {...MENU_PORTAL_PROPS}
         />
       ))}
     </div>

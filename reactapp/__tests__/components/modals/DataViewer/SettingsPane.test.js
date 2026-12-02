@@ -100,7 +100,10 @@ test("a map gets Map Controls, from its plugin's placements, and no load warning
     ),
   ).not.toBeInTheDocument();
 
-  await selectEvent.select(screen.getByLabelText("layers"), ["Top left"]);
+  await selectEvent.select(screen.getByLabelText("layers"), ["Top left"], {
+    // The menu opens on the page body, outside the pane.
+    container: document.body,
+  });
   await expectSettings('"mapControls":{"layers":"top-left"}');
 });
 

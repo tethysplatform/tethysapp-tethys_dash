@@ -67,9 +67,22 @@ test.each([
   },
 );
 
+test("the menu opens outside the settings pane, so the pane cannot clip it", async () => {
+  renderSettings({ layerControl: true });
+  selectEvent.openMenu(select("legend"));
+  const hidden = await screen.findByRole("option", { name: "Hidden" });
+  expect(screen.getByLabelText("Map Controls Settings")).not.toContainElement(
+    hidden,
+  );
+  expect(document.body).toContainElement(hidden);
+});
+
 test("a choice that differs from the default is saved", async () => {
   renderSettings({ initialSettings: { refreshRate: 5 }, layerControl: true });
-  await selectEvent.select(select("legend"), ["Top right"]);
+  await selectEvent.select(select("legend"), ["Top right"], {
+    // The menu opens on the page body, outside the pane.
+    container: document.body,
+  });
   expect(saved()).toStrictEqual({
     refreshRate: 5,
     mapControls: { legend: "top-right" },
@@ -81,7 +94,10 @@ test("choosing the default removes the entry, and an empty mapControls", async (
     initialSettings: { refreshRate: 5, mapControls: { layers: "top-left" } },
     pluginDefaults: { layers: "top-right" },
   });
-  await selectEvent.select(select("layers"), ["Top right"]);
+  await selectEvent.select(select("layers"), ["Top right"], {
+    // The menu opens on the page body, outside the pane.
+    container: document.body,
+  });
   // The plugin's own placement: nothing to save, so the map keeps following
   // the plugin.
   expect(saved()).toStrictEqual({ refreshRate: 5 });
@@ -94,7 +110,10 @@ test("other saved entries, known or not, survive a change", async () => {
     },
     layerControl: true,
   });
-  await selectEvent.select(select("layers"), ["Hidden"]);
+  await selectEvent.select(select("layers"), ["Hidden"], {
+    // The menu opens on the page body, outside the pane.
+    container: document.body,
+  });
   expect(saved()).toStrictEqual({
     mapControls: {
       legend: "top-left",
@@ -114,7 +133,10 @@ test("a malformed saved value is replaced, not merged", async () => {
     initialSettings: { mapControls: "top-left" },
     layerControl: true,
   });
-  await selectEvent.select(select("legend"), ["Hidden"]);
+  await selectEvent.select(select("legend"), ["Hidden"], {
+    // The menu opens on the page body, outside the pane.
+    container: document.body,
+  });
   expect(saved()).toStrictEqual({ mapControls: { legend: "hidden" } });
   expect(
     consoleError.mock.calls.some((args) =>
