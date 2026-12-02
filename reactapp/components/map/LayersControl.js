@@ -17,12 +17,13 @@ import { SNAP_PREVIEW_LAYER_NAME } from "components/map/snapping";
 // click's pin and outline carry it, from the map's Map Selection setting.
 export const SHOW_IN_LAYER_CONTROL = "showInLayerControl";
 
-// See LegendControl: the positioning lives on the anchor, the control itself is
-// portalled out of the map tile's stacking context.
+// See LegendControl: MapControlLayout picks the corner, this only lets the
+// control shrink with it.
 const ControlWrapper = styled(FloatingMapControl)`
-  position: absolute;
-  bottom: 1rem;
-  right: 1rem;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-width: 100%;
 `;
 
 const ErrorBadge = styled.div`
@@ -43,11 +44,16 @@ const LayerControlContainer = styled.div`
   z-index: 1000;
   border: 1px solid #ccc;
   border-radius: 4px;
-  min-width: ${(props) => (props.$isexpanded ? "13vw" : "40px")};
-  max-width: "20vw";
+  /* min() so a narrow map's half-width column still holds it: min-width
+     would otherwise win over max-width and push it past the column. */
+  min-width: ${(props) => (props.$isexpanded ? "min(13vw, 100%)" : "40px")};
+  max-width: 100%;
   /* Three-quarters of the MAP, not of the viewport -- see LegendControl. */
   max-height: ${(props) => props.$maxheight};
   height: ${(props) => (props.$isexpanded ? "auto" : "40px")};
+  /* Shrinks to share its corner's height, never below its own toggle. */
+  flex: 0 1 auto;
+  min-height: 40px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;

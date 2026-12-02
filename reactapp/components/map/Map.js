@@ -27,8 +27,13 @@ import {
   mergeLayerStatus,
 } from "components/map/layerStatus";
 import LayersControl from "components/map/LayersControl";
-import FloatingMapControl from "components/map/FloatingMapControl";
 import LegendControl from "components/map/LegendControl";
+import MapControlLayout from "components/map/MapControlLayout";
+import {
+  MAP_CONTROL_HIDDEN,
+  mapControlsPropType,
+  resolveMapControls,
+} from "components/map/mapControls";
 import DrawInteractions from "components/map/DrawInteractions";
 import ExtentInteraction from "components/map/ExtentInteraction";
 import {
@@ -61,46 +66,23 @@ import GeoJSON from "ol/format/GeoJSON";
 import { getUid } from "ol/util.js";
 import { valuesEqual } from "components/modals/utilities";
 
-// Pinned on both sides, so the anchor spans the map's width and the floated copy
-// inherits it. Same stacking-context escape as the legend and layer control.
-const AlertAnchor = styled(FloatingMapControl)`
-  position: absolute;
-  top: 1rem;
-  left: 1rem;
-  right: 1rem;
-  /* Above the OpenLayers viewport, which is appended to the map div after
-     React's children and so paints over anything left at z-index auto. Without
-     this an alert showed for a frame and was then covered by the canvas --
-     all but its close button, which Bootstrap gives a z-index of its own
-     (.alert-dismissible .btn-close) that escapes the unpositioned alert and
-     lifts the button clear on its own. The layer and legend controls already
-     sit at this level. */
-  z-index: 1000;
-`;
-
 const StyledAlert = styled(Alert)`
   margin: 0;
 `;
 
-// Every alert anchor resolves to the same rectangle, and each one portals a
-// fixed-position copy pinned to it -- so two anchors put one alert on top of
-// another rather than stacking them. The map's alerts share a single anchor
-// and stack inside it instead.
+// The map's alerts stack in one group across the top of MapControlLayout.
 const AlertStack = styled.div`
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
 `;
 
+// Placed by MapControlLayout, first in the top-right corner.
 const InfoDiv = styled.div`
-  position: absolute;
-  top: 10px;
-  right: 10px;
   background: rgba(255, 255, 255, 0.8);
   padding: 4px 8px;
   font-size: 12px;
   border-radius: 4px;
-  z-index: 1000;
 `;
 
 // Label configuration rides with the layer's other per-layer properties, which
@@ -558,6 +540,7 @@ const MapComponent = ({
   layers,
   legend,
   layerControl,
+  mapControls,
   mapDrawing,
   drawing,
   onMapClick,
@@ -570,6 +553,12 @@ const MapComponent = ({
   layerPrepStatus,
   runtimeLayerFetchStatus,
 }) => {
+  // Without `mapControls`, the legacy `layerControl` alone decides, which puts
+  // every control where it sat before placement could be chosen.
+  const controlPlacements = useMemo(
+    () => mapControls ?? resolveMapControls({ layerControl }),
+    [mapControls, layerControl],
+  );
   const [errorMessage, setErrorMessage] = useState("");
   // Per-layer load state, keyed on layer name, for every source read in the
   // browser. Mirrored into React state purely so it can be rendered; for a
@@ -1962,47 +1951,66 @@ const MapComponent = ({
            and this must not be something a map config can drop. */
         style={{ ...customMapConfig.style, isolation: "isolate" }}
       >
-        {(errorMessage || showLayerFailure || showLayerLoading) && (
-          <AlertAnchor mapDivRef={mapDivRef}>
-            <AlertStack role="group" aria-label="Map Alerts">
-              {errorMessage && (
-                <StyledAlert
-                  key="failure"
-                  variant="danger"
-                  dismissible={true}
-                  onClose={() => setErrorMessage("")}
-                >
-                  {errorMessage}
-                </StyledAlert>
-              )}
-              {showLayerFailure && (
-                <StyledAlert
-                  variant="danger"
-                  role="alert"
-                  aria-live="polite"
-                  dismissible={true}
-                  onClose={() => setDismissedLayerFailureKey(layerFailureKey)}
-                >
-                  {layerFailureMessage}
-                </StyledAlert>
-              )}
-              {showLayerLoading && (
-                <StyledAlert variant="info" role="status" aria-live="polite">
-                  {layerLoadingMessage}
-                </StyledAlert>
-              )}
-            </AlertStack>
-          </AlertAnchor>
-        )}
-        {dataviewerViz && (
-          <InfoDiv id="info" aria-label="Info Div">
-            Zoom: {zoom}
-            <br></br>
-            Lon: {lonLat[0].toFixed(2)}, Lat: {lonLat[1].toFixed(2)}
-            <br></br>
-            Projection: {VIEW_PROJECTION}
-          </InfoDiv>
-        )}
+        <MapControlLayout
+          placements={controlPlacements}
+          alerts={
+            (errorMessage || showLayerFailure || showLayerLoading) && (
+              <AlertStack role="group" aria-label="Map Alerts">
+                {errorMessage && (
+                  <StyledAlert
+                    key="failure"
+                    variant="danger"
+                    dismissible={true}
+                    onClose={() => setErrorMessage("")}
+                  >
+                    {errorMessage}
+                  </StyledAlert>
+                )}
+                {showLayerFailure && (
+                  <StyledAlert
+                    variant="danger"
+                    role="alert"
+                    aria-live="polite"
+                    dismissible={true}
+                    onClose={() => setDismissedLayerFailureKey(layerFailureKey)}
+                  >
+                    {layerFailureMessage}
+                  </StyledAlert>
+                )}
+                {showLayerLoading && (
+                  <StyledAlert variant="info" role="status" aria-live="polite">
+                    {layerLoadingMessage}
+                  </StyledAlert>
+                )}
+              </AlertStack>
+            )
+          }
+          info={
+            dataviewerViz && (
+              <InfoDiv id="info" aria-label="Info Div">
+                Zoom: {zoom}
+                <br></br>
+                Lon: {lonLat[0].toFixed(2)}, Lat: {lonLat[1].toFixed(2)}
+                <br></br>
+                Projection: {VIEW_PROJECTION}
+              </InfoDiv>
+            )
+          }
+          controls={{
+            layers: controlPlacements.layers !== MAP_CONTROL_HIDDEN && (
+              <LayersControl
+                mapDivRef={mapDivRef}
+                visualizationRef={visualizationRef}
+                updater={layerControlUpdate}
+                runtimeLayerState={runtimeLayerState}
+                layerStatus={mergedLayerStatus}
+              />
+            ),
+            legend: legend && legend.length > 0 && (
+              <LegendControl legendItems={legend} mapDivRef={mapDivRef} />
+            ),
+          }}
+        />
         {/* The viewer drawing tool would claim clicks meant for an annotation
             editing session, so it steps aside while one is open. */}
         {mapDrawing && !mapContext?.annotationEditSession && (
@@ -2017,18 +2025,6 @@ const MapComponent = ({
         )}
         {mapContext?.annotationEditSession && (
           <AnnotationEditor visualizationRef={visualizationRef} />
-        )}
-        {layerControl && (
-          <LayersControl
-            mapDivRef={mapDivRef}
-            visualizationRef={visualizationRef}
-            updater={layerControlUpdate}
-            runtimeLayerState={runtimeLayerState}
-            layerStatus={mergedLayerStatus}
-          />
-        )}
-        {legend && legend.length > 0 && (
-          <LegendControl legendItems={legend} mapDivRef={mapDivRef} />
         )}
       </div>
     </>
@@ -2053,7 +2049,11 @@ MapComponent.propTypes = {
     }),
   ),
   legend: PropTypes.arrayOf(legendPropType),
-  layerControl: PropTypes.bool, // deterimines if a layer control menu should be present
+  // Legacy on/off for the layers list, used only when `mapControls` is not
+  // given: true puts it bottom right, as it always sat.
+  layerControl: PropTypes.bool,
+  // Where each control sits, as resolveMapControls returns it.
+  mapControls: mapControlsPropType,
   onMapClick: PropTypes.func, // function for when user click on the map
   onMapHover: PropTypes.func, // function for when user moves the cursor over the map
   onMapMoveEnd: PropTypes.func, // function for when the map view finishes moving (pan/zoom)

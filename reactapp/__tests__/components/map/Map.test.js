@@ -16,6 +16,7 @@ import { Map, View } from "ol";
 import {
   exampleStyle,
   layerConfigGeoJSON,
+  legendItems,
 } from "__tests__/utilities/constants";
 import {
   GridItemContext,
@@ -162,6 +163,75 @@ test("Default Map with layer control and legend", async () => {
   expect(
     await screen.findByLabelText("Show Layers Control"),
   ).toBeInTheDocument();
+});
+
+describe("control placement", () => {
+  const renderMap = (mapProps) =>
+    render(
+      <VariableInputsContext.Provider
+        value={{ setVariableInputValues: jest.fn() }}
+      >
+        <MapContextProvider>
+          <TestingComponent mapProps={mapProps} />
+        </MapContextProvider>
+      </VariableInputsContext.Provider>,
+    );
+
+  const corner = (name) => within(screen.getByTestId(`map-controls-${name}`));
+
+  test("without mapControls, controls sit where they always have", async () => {
+    renderMap({ layerControl: true, legend: [legendItems] });
+    await screen.findByLabelText("Layers Control");
+    expect(
+      corner("bottom-right").getByLabelText("Layers Control"),
+    ).toBeInTheDocument();
+    expect(
+      corner("bottom-left").getByLabelText("Map Legend"),
+    ).toBeInTheDocument();
+  });
+
+  test("mapControls places each control", async () => {
+    renderMap({
+      layerControl: false,
+      legend: [legendItems],
+      mapControls: { layers: "top-left", legend: "top-right" },
+    });
+    await screen.findByLabelText("Layers Control");
+    expect(
+      corner("top-left").getByLabelText("Layers Control"),
+    ).toBeInTheDocument();
+    expect(
+      corner("top-right").getByLabelText("Map Legend"),
+    ).toBeInTheDocument();
+  });
+
+  test("a hidden control is not mounted, whatever layerControl says", async () => {
+    renderMap({
+      layerControl: true,
+      legend: [legendItems],
+      mapControls: { layers: "hidden", legend: "hidden" },
+    });
+    expect(await screen.findByTestId("map-control-layout")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Layers Control")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Map Legend")).not.toBeInTheDocument();
+  });
+
+  test("the DataViewer readout leads the top-right corner", async () => {
+    renderMap({
+      dataviewerViz: true,
+      layerControl: true,
+      mapControls: { layers: "top-right", legend: "bottom-left" },
+    });
+    await screen.findByLabelText("Info Div");
+    const slots = corner("top-right")
+      .getAllByTestId(/^map-control-slot-/)
+      .map((slot) => slot.getAttribute("data-testid"));
+    expect(slots).toStrictEqual([
+      "map-control-slot-info",
+      "map-control-slot-layers",
+    ]);
+    expect(corner("top-right").getByLabelText("Info Div")).toBeInTheDocument();
+  });
 });
 
 test("Custom Map Config and View Config", async () => {
@@ -2095,12 +2165,10 @@ describe("WebGLTile ramp-style render path (Unit 7)", () => {
       </VariableInputsContext.Provider>,
     );
 
-    await screen.findByRole("group", { name: "Map Alerts" });
-    const anchor = screen
-      .getAllByTestId("floating-map-control-inplace")
-      .find((el) => within(el).queryByRole("group", { name: "Map Alerts" }));
-    expect(anchor).toBeTruthy();
-    expect(window.getComputedStyle(anchor).zIndex).toBe("1000");
+    const stack = await screen.findByRole("group", { name: "Map Alerts" });
+    const layout = screen.getByTestId("map-control-layout");
+    expect(layout).toContainElement(stack);
+    expect(window.getComputedStyle(layout).zIndex).toBe("1000");
   });
 
   test("dismissing a failure leaves the loading report on screen", async () => {
