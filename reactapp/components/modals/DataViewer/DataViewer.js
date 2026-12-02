@@ -517,6 +517,7 @@ export function DataViewerContent({
                           ? "text"
                           : vizType
                       }
+                      vizData={vizData}
                       visualizationRef={visualizationRef}
                       vizInputsValues={vizInputsValues}
                       optionalArgs={selectedVizTypeOption?.optional_args}

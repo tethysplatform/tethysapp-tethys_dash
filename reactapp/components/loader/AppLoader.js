@@ -220,7 +220,9 @@ function Loader({ children }) {
             type: "map",
             args: {
               baseMap: baseMapLayers,
-              layerControl: "checkbox",
+              // No layerControl checkbox: the Settings tab's Map Controls
+              // places or hides the layers list. A map saved with the old
+              // arg keeps it, as the default its Map Controls start from.
               layers: "custom-AddMapLayer",
               map_extent: "custom-MapExtent",
               mapDrawing: "custom-MapDrawing",

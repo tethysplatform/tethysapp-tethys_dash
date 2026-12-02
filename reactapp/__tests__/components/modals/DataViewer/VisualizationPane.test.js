@@ -1510,7 +1510,10 @@ test("Visualization Pane Use Existing Args Map", async () => {
   expect(await screen.findByText("Map")).toBeInTheDocument();
   const layerTable = await screen.findByRole("table");
   expect(layerTable.rows.length).toBe(1); // just header
-  expect(await screen.findByText("True")).toBeInTheDocument();
+  // No layerControl input: Map Controls on the Settings tab places the
+  // layers list. The saved arg is still carried, below, as the legacy default.
+  expect(screen.queryByText("Layer Control")).not.toBeInTheDocument();
+  expect(screen.queryByText("True")).not.toBeInTheDocument();
 
   // The saved extent is a bare string, the shape older dashboards have. The
   // extent input rewrites it into the object form once its map is ready --
