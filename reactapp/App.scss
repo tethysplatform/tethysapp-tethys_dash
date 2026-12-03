@@ -97,6 +97,20 @@ body:has(> #root[data-header="floating"]) {
   --ts-header-height: 0px;
 }
 
+/* Floating controls: the page scrolls as one, the portal's header, the
+   dashboard and the portal's footer together, instead of the dashboard
+   scrolling in a window-tall box of its own inside the page's scroll. */
+#root[data-header="floating"] {
+  height: auto;
+  min-height: 100%;
+}
+
+#root[data-header="floating"] .tab-content,
+#root[data-header="floating"] .tab-pane {
+  height: auto;
+  overflow: visible;
+}
+
 .no-caret {
   caret-color: transparent;
   user-select: text; /* Ensures text can be selected */
