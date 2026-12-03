@@ -3,7 +3,7 @@
 Visualization Plugins
 =====================
 
-Dashboard visualization plugins are created by subclassing the `TethysDashPlugin` base class, which provides integration with the `intake <https://github.com/intake/intake>`_ package. While TethysDash uses Intake under the hood, plugin authors should focus on implementing subclasses of `TethysDashPlugin` rather than writing intake drivers directly. This section covers the requirements for creating plugins specifically for TethysDash, including setup, required properties, and methods. For examples, see the `TethysDash Plugin Template repository <https://github.com/FIRO-Tethys/tethysdash_plugin_template>`_.
+Dashboard visualization plugins are created by subclassing the `TethysDashPlugin` base class, which provides integration with the `intake <https://github.com/intake/intake>`_ package. While TethysDash uses Intake under the hood, plugin authors should focus on implementing subclasses of `TethysDashPlugin` rather than writing intake drivers directly. This section covers the requirements for creating plugins specifically for TethysDash, including setup, required properties, and methods. For examples, see the `TethysDash examples repository <https://github.com/FIRO-Tethys/tethysdash_examples>`_: it has an example plugin for every visualization type, dynamic map layers included, and complete plugins with the dashboards that use them.
 
 Development
 -----------
@@ -13,7 +13,7 @@ Creating a repository
 =====================
 
 
-Before developing a plugin, create a new repository for it. This allows others to clone and install the package as needed. While the file structure is flexible, following the structure in the `TethysDash Plugin Template repository <https://github.com/FIRO-Tethys/tethysdash_plugin_template>`_ is recommended for compatibility. Be sure to add a static folder with visualization thumbnails to make your plugin easier to discover when users browse available visualizations (:doc:`dashboard_visualizations`).
+Before developing a plugin, create a new repository for it. This allows others to clone and install the package as needed. While the file structure is flexible, following the structure in the `TethysDash examples repository <https://github.com/FIRO-Tethys/tethysdash_examples>`_ is recommended for compatibility. Be sure to add a static folder with visualization thumbnails to make your plugin easier to discover when users browse available visualizations (:doc:`dashboard_visualizations`).
 
 =======================
 TethysDash Plugin Class
@@ -23,33 +23,32 @@ TethysDash Plugin Class
 TethysDash offers a base class, `TethysDashPlugin`, for building custom visualization plugins. To create a plugin, subclass `TethysDashPlugin` and define the required properties described below. The primary method to implement is `run`, which TethysDash will call to generate and return the visualization data.::
 
 
-    from tethysapp.tethysdash.plugin_helpers import TethysDashPlugin
-    import plotly.express as px
     import json
 
+    import plotly.express as px
+    from tethysapp.tethysdash.plugin_helpers import TethysDashPlugin
+
     class PlotExample(TethysDashPlugin):
-        name = 'plot_example'
-        args = {"continent": "text"}
+        name = "plot_example"
+        args = {"continent": ["Africa", "Americas", "Asia", "Europe", "Oceania"]}
         group = "Example"
         label = "Example Plot"
         type = "plotly"
-        tags = [
-            "example",
-            "plotly",
-        ]
-        description = "An example plugin for the plotly visualization"
+        tags = ["example", "plotly"]
+        description = "Life expectancy by country for a continent"
 
         def run(self):
-            """Return a version of the xarray with all the data in memory"""
-            df = px.data.gapminder().query(f"continent == '{self.continent}'")
+            """Return the plotly figure for the chosen continent"""
+            df = px.data.gapminder()
+            df = df[df["continent"] == self.continent]
             fig = px.line(df, x="year", y="lifeExp", color="country", symbol="country")
             return json.loads(fig.to_json())
 
 Properties:
-    - **name**: (required) Name of the package. Used for installation and as the driver name (e.g., `intake.open_<driver_name>`).
+    - **name**: (required) A short identifier for the plugin. Dashboards refer to an installed plugin by its entry point name instead (see `Installation`_).
     - **group**: (required) Used to group visualizations in the dashboard app.
     - **label**: (required) The display name for the visualization in the dashboard app.
-    - **type**: (required) The type of visualization. Must be "plotly", "table", "image", "imageCollection", "card", "text", "variable_input", "map", "map_layer", or "custom". See the `Plugin Visualization Types <Plugin Visualization Types_>`_ section for details.
+    - **type**: (required) The type of visualization. Must be "plotly", "table", "image", "imageCollection", "card", "text", "variable_input", "map", "map_layer", or "custom". See the `Plugin Visualization Types`_ section for details.
     - **args**: Dictionary of function arguments as keys and data types as values. Used to dynamically create HTML inputs. Values can be `HTML Input Types <https://www.w3schools.com/html/html_form_input_types.asp>`_ or a list for dropdowns (e.g., `{"year": "number", "location": "text", "available_colors": ["red", "blue", "white"]}`). Simple args are set as attributes of the plugin class and can be used in the run method using self (e.g., `self.year`, `self.location`, `self.available_colors`). Date args are parsed to ``datetime`` objects, and dropdown args may declare nested ``sub_args``. See `Accessing Arguments in run()`_ for how each kind reaches ``run()``. An arg typed ``"secret"`` holds a credential such as an API key; see `Secret Arguments`_. Argument names must not contain ``.`` (the reserved nested-argument path delimiter).
     - **optional_args**: Tuple or list of argument names that may be left empty. Each must also be declared, with its type, in **args**. See `Optional Arguments`_.
     - **tags**: List of tags for search and discovery.
@@ -57,8 +56,11 @@ Properties:
     - **restricted**: Boolean to restrict access to the plugin. If true, the plugin will only be visible to users with permissions. Defaults to false.
     - **loading_icon**: Boolean to enable a loading icon when the plugin is loading data. Defaults to true.
     - **attribution**: Description of the data source for attribution purposes. Optional.
+    - **dynamic_map_layer**: For a ``map_layer`` plugin, ``True`` makes a dynamic layer, whose data is fetched each time the map renders. See `Dynamic map_layer plugins`_. Defaults to false.
+    - **dynamic_map_layer_source**: The layer type a dynamic plugin drives, ``"GeoJSON"`` (the default) or ``"GeoTIFF"``.
 Methods:
     - **run**: The main function to implement. The dashboard app calls this method and uses its results as the visualization data.
+    - **fetch_features** / **fetch_source**: Implemented by dynamic ``map_layer`` plugins only, and called each time the map renders. See `Dynamic map_layer plugins`_.
     - **get_arg**: Read a single argument by its flat (possibly dotted) name, e.g. ``self.get_arg("transect_location.location")``. Returns ``None`` (or a supplied default) when the argument was not provided. Use this for nested args, which attribute access cannot reach. See `Accessing Arguments in run()`_.
     - **sub_args**: Return the immediate child arguments of a nested (dropdown) arg as a ``{child_name: value}`` dictionary, e.g. ``self.sub_args("transect_location")``. See `Accessing Arguments in run()`_.
     - **send_update**: A method to send updates from the plugin to the dashboard app. Useful for long-running processes to provide progress updates. See the `Sending Progress Updates`_ section for more information.
@@ -74,6 +76,19 @@ before ``run()`` is called. How you read an argument depends on its type.
 
     args = {"year": "number", "location": "text"}
     # in run():  self.year, self.location
+
+**Number arguments** (``"number"``) arrive as a string when the author types
+the value, and as a number when the argument is connected to a number Variable
+Input, so convert them before use, for example with ``float(self.year)``.
+**Checkbox arguments** arrive as ``True`` or ``False``, and a **dropdown**
+argument as the chosen option's ``value``. The ``arg_types_example`` plugin in
+the `TethysDash examples repository <https://github.com/FIRO-Tethys/tethysdash_examples>`_ lists the value and Python type
+each kind of argument arrives as.
+
+**Arguments connected to Variable Inputs** take whatever value a dashboard
+viewer gives that Variable Input. Check such a value before using it: compare
+a dropdown's value with its options, and convert a number. Never put one into
+a URL, a query or a file path unchecked.
 
 **Date arguments** (``"date"``) are automatically parsed into ``datetime``
 objects before ``run()`` is called, so ``self.<arg>`` is a ``datetime`` rather
@@ -185,8 +200,9 @@ Follow these rules for every secret argument:
       URL-encoded or JSON-escaped, is refused with "The plugin returned a secret,
       so its result was not sent." That includes a URL that carries the key in
       its query string, such as an image URL or a dynamic layer's GeoTIFF URL,
-      which the browser would fetch. In a dynamic map layer's scaffold, pass the
-      secret argument's value to ``set_plugin_source`` as ``""``.
+      which the browser would fetch. In a dynamic map layer's scaffold, pass
+      ``set_plugin_source`` an empty dictionary, never the plugin's own
+      arguments (see `Dynamic map_layer plugins`_).
     - **Never log it.** TethysDash scrubs the secret from the error messages it
       returns and the lines it logs itself, but not from a plugin's own
       ``print`` or ``logging`` calls, nor from what libraries log. Send a key in
@@ -293,6 +309,38 @@ map's projection, ``projection``. A drawn point is a ``Point``, a line a
 drawn, and after the user clears the map, the variable has no value. Make the
 argument optional to run without an area, as ``NetworkStations`` does above.
 
+==============
+Showing Errors
+==============
+
+To tell a dashboard's users why a plugin has nothing to show, raise
+``VisualizationError`` with a message written for them. The dashboard item
+shows the message in place of the visualization::
+
+    from tethysapp.tethysdash.exceptions import VisualizationError
+
+    def run(self):
+        readings = fetch_readings(self.gauge)
+        if not readings:
+            raise VisualizationError(f"Gauge {self.gauge} has no readings for this period.")
+        ...
+
+Any other exception raised in ``run()`` shows the general message "Failed to
+retrieve data", and the error is written to the server's log.
+
+A dynamic map layer is different: the text of *any* exception raised in
+``fetch_features()`` or ``fetch_source()`` is shown on the layer. A library's
+exception often includes the URL it requested, keys and all, so catch it and
+raise a ``VisualizationError`` of your own::
+
+    try:
+        response = requests.get(API_URL, params=params, timeout=60)
+    except requests.RequestException:
+        raise VisualizationError("Could not reach the gauge service.") from None
+
+Secret arguments are removed from every message before it is shown (see
+`Secret Arguments`_), but nothing else is.
+
 ==========================
 Plugin Visualization Types
 ==========================
@@ -307,9 +355,9 @@ Displays a `Plotly <https://plotly.com/python/>`_ chart with the provided data, 
 
 |
 
-**visualization_type:** *plotly*
+**type:** ``plotly``
 
-**read return: (dictionary)**
+**run() returns: (dictionary)**
     - **data** (required): A list of plotly traces (see `Scatter Trace <https://plotly.com/javascript/reference/scatter/>`_ as an example)
     - **layout** (optional): A dictionary of a `Plotly Layout <https://plotly.com/python-api-reference/generated/plotly.graph_objects.Layout.html#plotly-graph-objs-layout>`_ configuration.
     - **config** (optional): A dictionary of a `Plotly Figure configuration <https://plotly.com/javascript/configuration-options/>`_ for adding buttons, interactions, etc.
@@ -331,8 +379,7 @@ Displays a `Plotly <https://plotly.com/python/>`_ chart with the provided data, 
         description = "An example plugin for the plotly visualization"
 
         def run(self):
-            """Return plotly information"""
-
+            """
             Return plotly information
             """
             data = [
@@ -453,6 +500,27 @@ Items that cannot be tied to a single subplot (paper-anchored, spanning multiple
 panes, or anchored only to a shared axis) are left untouched — for example a
 full-height vertical line drawn across all subplots is never hidden.
 
+Plot Size
+::::::::::
+
+A plot is sized to fill its dashboard item, whatever ``layout.height`` and
+``layout.width`` say. To keep a plot readable in a small item, return a minimum
+size as a top-level key beside ``data``, ``layout`` and ``config``:
+
+- ``min_plot_height``: pixels. In a shorter item the plot keeps this height
+  and the item scrolls.
+- ``min_plot_width``: pixels, the same on the other axis, for a long time axis
+  or a wide heatmap.
+
+::
+
+    return {"data": data, "layout": layout, "min_plot_height": 600}
+
+For a stack of subplots, prefer ``toggle_subplots``: hiding the subplots a
+viewer does not need gives the rest the item's full height, where a minimum
+height only adds a scrollbar. The ``plot_subplots_example`` plugin in the
+examples repository uses both.
+
 |
 
 Table
@@ -465,9 +533,9 @@ Displays a table from the provided data.
 
 |
 
-**visualization_type:** *table*
+**type:** ``table``
 
-**read return: (dictionary)**
+**run() returns: (dictionary)**
     - **title** (required): The title to display above the table
     - **subtitle** (optional): The subtitle to display above the table
     - **data** (required): A list of dictionaries containing keys/values for columns and rows respectively.
@@ -530,9 +598,9 @@ Displays an image based on the returned URL string.
 
 |
 
-**DataSource visualization_type value:** *image*
+**type:** ``image``
 
-**read return: (string)**
+**run() returns: (string)**
     - A string containing the url to the image
 
 **Example**: ::
@@ -565,9 +633,9 @@ Image Collection
 
 Displays a collection of images in a flex-wrap grid within a single visualization block.
 
-**DataSource visualization_type value:** *imageCollection*
+**type:** ``imageCollection``
 
-**read return: (dict)**
+**run() returns: (dictionary)**
     - **urls** (required): A list of strings containing the urls to the images
     - **title** (optional): A string title displayed above the image grid
     - **columns** (optional): An integer specifying the number of columns in the grid. If omitted, images flex automatically to fill the available space.
@@ -616,10 +684,11 @@ value, label, and icon.
 
 |
 
-**DataSource visualization_type value:** *card*
+**type:** ``card``
 
-**read return: (dictionary)**
+**run() returns: (dictionary)**
     - **title** (required): The title to display above the cards
+    - **description** (optional): Text shown below the title
     - **data** (required): A list of dictionaries containing the following keys.
         - **color** (Optional): hex or word based colors. Defaults to "black"
         - **label** (Optional): label for the card. Defaults to 0
@@ -669,6 +738,7 @@ value, label, and icon.
 
             return {
                 "title": "Company Statistics",
+                "description": "Totals for the current quarter",
                 "data": data
             }
 
@@ -684,9 +754,9 @@ Displays custom text
 
 |
 
-**DataSource visualization_type value:** *text*
+**type:** ``text``
 
-**read return: (dictionary)**
+**run() returns: (dictionary)**
     - **text** (required): The text to show.
 
 **Example**: ::
@@ -724,13 +794,14 @@ See :doc:`variable_inputs` for information on connecting variable inputs to visu
 
 |
 
-**DataSource visualization_type value:** *variable_input*
+**type:** ``variable_input``
 
-**read return: (dictionary)**
+**run() returns: (dictionary)**
     - **variable_name** (required): Name of the variable input.
     - **initial_value** (required): Initial value of the variable input.
     - **variable_options_source** (required): Determines the input type. Can be ``"text"``, ``"number"``, ``"checkbox"``, ``"date"``, ``"date-range"``, ``"dropdown"``, ``"slider"``, ``"csv-uploader"``, or an array of ``{"label": str, "value": any}`` objects for a simple dropdown.
     - **metadata** (optional): Configuration object for input types that require additional settings (date, date-range, dropdown, slider, csv-uploader).
+    - **show_label** (optional): ``False`` hides the variable's name above the input. Defaults to ``True``.
 
 
 Text Input
@@ -1045,9 +1116,9 @@ configurations for configs and layers.
 
 |
 
-**DataSource visualization_type value:** *map*
+**type:** ``map``
 
-**read return: (dictionary)**
+**run() returns: (dictionary)**
     - **baseMap** (required): string for ESRI BaseMap Layers
     - **viewConfig** (optional): Dictionary containing configurations for the map view. Check `OpenLayers documentation <https://openlayers.org/en/latest/apidoc/module-ol_View-View.html>`_ for more information.
     - **mapConfig** (optional): Dictionary containing configurations for the map view div.
@@ -1057,9 +1128,11 @@ configurations for configs and layers.
         - **legend** (required): an object that contains a title key and items key. The items key value is an array of object with label and color keys for the legend.
         - **style** (required): See maps :ref:`legend_tab` for more information.
     - **layerControl** (optional): A boolean indicating if a layer control should be available. The control toggles each layer's visibility and zooms the map to a layer.
-    - **map_extent** (optional): The extent the map opens at, and the linked view group it belongs to. Either a bare extent string (``"minX, minY, maxX, maxY"`` or ``"lon, lat, zoom"``), or an object: ::
+    - **map_extent** (optional): The extent the map opens at, and the linked view group it belongs to. Either a bare extent string, or an object: ::
 
-        {"extent": "-130, 20, -60, 55", "viewGroup": "Basins"}
+        {"extent": "-14471534, 2273031, -6679169, 7361866", "viewGroup": "Basins"}
+
+      The extent is in Web Mercator (EPSG:3857) meters, not longitude and latitude: either a center and a zoom level, ``"x, y, zoom"``, or a box, ``"minX, minY, maxX, maxY"``.
 
       **viewGroup** puts the map in the dashboard's linked view group of that name, so every member pans, zooms, and marks the hovered position together. Names are trimmed and matched case-sensitively; an empty name means no group. See :ref:`view_groups`.
 
@@ -1071,7 +1144,8 @@ configurations for configs and layers.
     from tethysapp.tethysdash.plugin_helpers import TethysDashPlugin
 
 
-    class Plots(TethysDashPlugin):
+    class MapExample(TethysDashPlugin):
+        name = "map_example"
         group = "Example"
         label = "Map Example"
         type = "map"
@@ -1091,7 +1165,7 @@ configurations for configs and layers.
                         "configuration": {
                             "type": "ImageLayer",
                             "props": {
-                                "name": "asda",
+                                "name": "RFC Max Forecast",
                                 "source": {
                                     "type": "ESRI Image and Map Service",
                                     "props": {
@@ -1130,6 +1204,7 @@ configurations for configs and layers.
                         },
                     },
                 ],
+                "map_extent": {"extent": "-10686671.12, 4721671.57, 4.5"},
                 "layerControl": True,
             }
 
@@ -1148,14 +1223,14 @@ from the plugin
 
 |
 
-**DataSource visualization_type value:** *map_layer*
+**type:** ``map_layer``
 
 .. note::
     Use the ``LayerConfigurationBuilder`` helper class (shown in the example below) to construct the return dictionary. It validates required fields and ensures the correct structure is produced. Import it alongside ``TethysDashPlugin``::
 
         from tethysapp.tethysdash.plugin_helpers import TethysDashPlugin, LayerConfigurationBuilder
 
-**read return: (dictionary)**
+**run() returns: (dictionary)**
     - **configuration** (required): An object that contains metadata for the layer and source.
         - **type** (required): A string that determines the type of openlayers layer type ("ImageLayer", "VectorLayer", "TileLayer", "VectorTileLayer").
         - **props** (required): An object that contains the layer properties.
@@ -1174,6 +1249,7 @@ from the plugin
             - **snapSublayer** (optional): For "ESRI Image and Map Service" snap layers — the MapServer sublayer used to load snapping features. Defaults to the first id in the source's LAYERS "show:N" parameter, else 0.
         - **layerVisibility** (optional): A boolean indicating the default visibility of the layer. 
         - **style** (required): An object that contains the metadata for styling. See maps :ref:`style_tab` for more information.
+        - **labels** (optional): Text drawn beside each feature of a vector layer, for example ``{"template": "${feature.name}", "anchor": "e", "minZoom": 8}``. See maps :ref:`label_plugins`.
     - **attributeVariables** (optional): An object that maps a layers name (key) with a nested object for the layers field and desired variable input. See maps :ref:`attributes_and_popups_tab` for more information.
     - **omittedPopupAttributes** (optional): An object that maps a layers name (key) with an array of fields to omit from the click table. See maps :ref:`attributes_and_popups_tab` for more information.
     - **hoverPopupAttributes** (optional): An object that maps a layers name (key) with an array of the only fields the hover tooltip shows. List every layer name, with an empty array for one that shows nothing on hover.
@@ -1217,7 +1293,8 @@ from the plugin
     - ``set_snap_sublayer(int)`` — MapServer sublayer used to load snapping features (ESRI Image and Map Service sources only).
     - ``set_geojson(dict)`` — Attach a GeoJSON object (for GeoJSON source type only).
     - ``set_plugin_source(source, args)`` — Mark the layer as a dynamic ``map_layer`` and bind it to a plugin that will be invoked at render time: ``fetch_features()`` for a ``"GeoJSON"`` builder, ``fetch_source()`` for a ``"GeoTIFF"`` builder. Raises for any other source type. See `Dynamic map_layer plugins`_.
-    - ``set_raster_ramp(ramp_name, ramp_min=None, ramp_max=None, reverse=False, mask_below=None)`` — Set a GeoTIFF layer's color ramp where the layer editor saves it, so the Style tab opens on it. ``"GeoTIFF"`` builders only. For a dynamic GeoTIFF layer this is the fallback style. See `Dynamic GeoTIFF layers`_.
+    - ``set_raster_ramp(ramp_name, ramp_min=None, ramp_max=None, reverse=False, mask_below=None)`` — Color a GeoTIFF or Zarr layer with a continuous ramp, written where the layer editor saves it so the Style tab opens on it. An empty ``ramp_min`` or ``ramp_max`` is fitted to the file, and ``mask_below`` hides values at or below it. See `Dynamic GeoTIFF layers`_.
+    - ``set_raster_classes(style_mode, classes, fallback_color=None, ramp_name=None, reverse=False)`` — Color a GeoTIFF or Zarr layer by a table of classes instead of a ramp, for values that are categories, such as land cover. With ``style_mode`` ``"categorical"`` each class colors one exact value; with ``"ranges"`` a value takes the color of the first class whose value is at or above it. ``classes`` is a list of ``{"value", "color", "label"}`` dictionaries, ``label`` optional, and ``fallback_color`` colors values no class matches. Replaces any ramp.
     - ``set_legend(dict | "default" | None)`` — Set the legend configuration.
     - ``set_style(dict | str)`` — Set the layer style.
     - ``add_attribute_alias(key, alias, layer_name)`` — Add a display alias for a layer attribute.
@@ -1227,6 +1304,8 @@ from the plugin
     - ``get_layer_names()`` — Fetch layer names from the service (supported for ESRI, WMS, and GeoJSON sources).
     - ``get_layer_attributes()`` — Fetch attribute field names from the service.
     - ``build()`` — Validate required fields and return the final configuration dictionary.
+
+    The builder has no setters for a layer's popup type, hover fields or labels. Set ``tablePopupType``, ``hoverPopupAttributes`` and ``configuration["labels"]`` on the dictionary ``build()`` returns, as described above.
 
 **Example**: ::
 
@@ -1258,7 +1337,6 @@ from the plugin
 
             builder.set_layer_visibility(True)
             builder.set_opacity(0.5)
-            builder.set_queryable(True)
 
             builder.add_attribute_alias("record_threshold", "Record Threshold", sublayer_name)
             builder.add_attribute_alias("major_threshold", "Major Threshold", sublayer_name)
@@ -1329,7 +1407,9 @@ method is overridden that will never be invoked (``dynamic_map_layer`` is
         def run(self):
             """Configure-time scaffold: style, legend, attribute metadata."""
             builder = LayerConfigurationBuilder("Hotspots", "GeoJSON")
-            builder.set_plugin_source("hotspots", self.args)
+            # The plugin's entry point name. The editor saves the arguments
+            # the author enters as the layer's plugin source, so pass none.
+            builder.set_plugin_source("hotspots", {})
             builder.set_legend(
                 {
                     "title": "Intensity",
@@ -1381,10 +1461,14 @@ The runtime validator (:py:func:`validate_feature_collection`) rejects:
   ``layer_source="GeoJSON"`` or ``layer_source="GeoTIFF"``, matching the
   plugin's ``dynamic_map_layer_source``. This section describes GeoJSON; see
   `Dynamic GeoTIFF layers`_ for how a raster differs.
-- Style, legend, and attribute metadata are **snapshot at save time** — the
-  author's edits are never silently overwritten by plugin updates. Authors
-  can explicitly click **Fetch defaults** on the layer's Source tab to re-run
-  ``run()`` and pick up new defaults on demand.
+- ``run()`` supplies the layer's starting style, legend, labels and popup
+  settings. The layer editor loads them when the author picks the plugin, once
+  every argument has a value (a secret one entered or already stored), and
+  again whenever the author clicks **Fetch defaults** on the layer's Source
+  tab. From then on they are the author's: a fetch never changes them.
+- The editor saves the plugin and the arguments the author enters,
+  ``${Variable Name}`` references included, as the layer's plugin source. The
+  arguments the scaffold passes to ``set_plugin_source`` are not used.
 - At render time, only features refresh. The backing OpenLayers ``VectorLayer``
   is preserved in place (``source.clear() + addFeatures()``), so popup and
   highlight state survive updates.
@@ -1410,6 +1494,8 @@ The runtime validator (:py:func:`validate_feature_collection`) rejects:
   arrives in ``fetch_features`` with the variable's own type (a number,
   boolean or list), the same way a regular visualization's ``run()``
   arguments do. Text around the token makes the argument a string.
+- The text of any exception ``fetch_features()`` raises is shown on the
+  layer. See `Showing Errors`_.
 
 **Plugin subclasses that override send_update**
 
@@ -1459,13 +1545,12 @@ methods:
   ``LayerConfigurationBuilder(name, "GeoTIFF")`` and ``set_plugin_source()``.
   The scaffold is a ``WebGLTile`` layer whose GeoTIFF source has no URL; the
   map builds it with no source, and it draws nothing until the first
-  successful fetch. ``set_raster_ramp()`` sets the scaffold's color ramp, which
-  the Style tab opens on.
+  successful fetch. ``set_raster_ramp()`` or ``set_raster_classes()`` sets its
+  starting style, which the Style tab opens on.
 - ``fetch_source()`` runs at render time, in place of ``fetch_features()``,
-  and returns a *source description* naming the file and, optionally, how to
-  color it. It runs over the same runtime request as ``fetch_features()``, so
-  progress from ``self.send_update(...)`` routes to the layer's indicator the
-  same way.
+  and returns a *source description* naming the file to draw. It runs over
+  the same runtime request as ``fetch_features()``, so progress from
+  ``self.send_update(...)`` routes to the layer's indicator the same way.
 
 **Example**: ::
 
@@ -1490,9 +1575,9 @@ methods:
         def run(self):
             """Configure-time scaffold: a GeoTIFF layer with no URL."""
             builder = LayerConfigurationBuilder("Daily Precipitation", "GeoTIFF")
-            builder.set_plugin_source("daily_precip", {"day": self.day})
-            # The fallback style, used by any fetch that returns no style.
-            builder.set_raster_ramp("viridis")
+            builder.set_plugin_source("daily_precip", {})
+            # The starting style, which the author can change on the Style tab.
+            builder.set_raster_ramp("Blues", ramp_min=0, ramp_max=50)
             builder.set_legend("default")
             return builder.build()
 
@@ -1502,12 +1587,7 @@ methods:
             # Parse it rather than pasting it into the URL.
             day = datetime.date.fromisoformat(self.day)
             self.send_update("Locating the file...", percentage_complete=50)
-            return geotiff_source(
-                f"https://data.example.com/precip/{day:%Y%m%d}.tif",
-                ramp_name="Blues",
-                ramp_min=0,
-                ramp_max=50,
-            )
+            return geotiff_source(f"https://data.example.com/precip/{day:%Y%m%d}.tif")
 
 **Return contract for fetch_source**
 
@@ -1519,20 +1599,12 @@ it is a convenience, and returning the dict directly is equally valid::
         "props": {
             "url": "https://example.com/a.tif",  # required
             "projection": "EPSG:32612",          # optional
-        },
-        "style": {                               # optional; omit to keep the saved style
-            "rampName": "viridis",
-            "rampMin": 0,
-            "rampMax": 50,
-            "rampReverse": False,
-            "maskBelow": -9999,
+            "mask_below": -9999,                 # optional
         },
     }
 
-``geotiff_source(url, projection=None, ramp_name=None, ramp_min=None,
-ramp_max=None, ramp_reverse=None, mask_below=None)`` maps its arguments onto
-these keys and leaves out every one that is ``None``. With no style argument
-set, it leaves out ``style`` entirely.
+``geotiff_source(url, projection=None, mask_below=None)`` maps its arguments
+onto these keys and leaves out every one that is ``None``.
 
 - ``props.url`` is the file to draw. See the URL rules below.
 - ``props.projection`` is the CRS to read the file in when its own GeoKeys are
@@ -1540,11 +1612,13 @@ set, it leaves out ``style`` entirely.
   GeoKeys. It resolves through the same CRS lookup as a static GeoTIFF layer's,
   and a code that cannot be resolved fails the fetch with the same message.
   Omit it to use the file's own CRS.
-- ``style`` uses the Style tab's vocabulary: a ramp name, its min and max, a
-  reverse flag, and ``maskBelow``, which hides values at or below it. (On a
-  saved layer ``maskBelow`` is the source's ``mask_below`` prop. It is under
-  ``style`` here because it is a styling choice.) A fetch can only send a
-  continuous ramp, not a Categorical or Ranges class table.
+- ``props.mask_below`` hides values at or below it. It describes the file
+  rather than how it is colored, so it travels with each fetch: when a fetch
+  sends it, it replaces the layer's saved **Mask below** for that file. Omit it
+  to keep the saved setting.
+
+A source description carries no styling. The layer is drawn with the style
+saved on it (see **Styling** below), and a ``style`` key is rejected.
 
 The runtime validator (:py:func:`validate_layer_source_description`) rejects,
 with a message naming the fix:
@@ -1554,62 +1628,28 @@ with a message naming the fix:
   ``source`` at the top level. This catches returning ``run()``'s output.
 - A ``type`` other than the plugin's ``dynamic_map_layer_source``. The message
   names both types.
-- Unknown keys at any level. The allowed keys are ``type``/``props``/``style``
-  at the top, ``url``/``projection`` in ``props``, and the five keys above in
-  ``style``.
+- Unknown keys at any level, ``style`` among them. The allowed keys are
+  ``type`` and ``props`` at the top, and ``url``, ``projection`` and
+  ``mask_below`` in ``props``.
 - A missing, empty or disallowed ``url``.
 - A ``projection`` that is not a string, or is longer than 2000 characters.
-- An empty ``rampName``; a ``rampMin`` or ``rampMax`` that is not a finite
-  number or numeric string (``None`` is allowed and means "fit to the file");
-  a ``rampReverse`` that is not a boolean; a ``maskBelow`` that is not a finite
-  number.
+- A ``mask_below`` that is not a finite number.
 
-A ramp name that does not exist passes the backend and fails the fetch in the
-browser, with a message naming the ramp.
+**Styling**
 
-**Styling: follow the plugin, or pin the author's style**
+A dynamic GeoTIFF layer is drawn with the style saved on the layer. The
+plugin offers its preferred style once, in the scaffold ``run()`` returns,
+with ``set_raster_ramp()`` or ``set_raster_classes()``. The layer editor loads
+it when the author picks the plugin, once every argument has a value, and
+again when the author clicks **Fetch defaults** on the Source tab. From then on
+the style is the author's to change on the Style tab, and a fetch never
+changes it.
 
-A dynamic GeoTIFF layer has two styles: the one saved on the layer (the
-scaffold's ``set_raster_ramp()`` ramp, plus any edits made in the Style tab)
-and whatever ``style`` each fetch returns. Which one a fetch is drawn with
-depends on whether the author has *pinned* the saved style:
-
-.. list-table::
-    :header-rows: 1
-    :widths: 20 30 50
-
-    * - Pinned?
-      - Fetch returned ``style``?
-      - Style drawn
-    * - No
-      - Yes
-      - The fetch's style. It replaces the saved ramp fields **as a whole**,
-        with no field-by-field merge: a fetch style that sends a ramp and no
-        min/max means "fit this file", and one that sends no ``rampName``
-        draws the layer with no color ramp.
-    * - No
-      - No
-      - The saved style.
-    * - Yes
-      - Either
-      - The saved style. The fetch's style is ignored.
-
-In every row, an empty min or max is fitted to each returned file, the same
-way a static GeoTIFF's auto-fit works (the file's statistics, then a
-``.aux.xml`` sidecar, then a read of the pixels; see :ref:`raster_color_ramp`).
-When the layer's legend is ``"default"``, its colorbar shows the ramp and range
-of the last file drawn. No colorbar is shown before the first successful
-fetch.
-
-The author pins the style in the layer's Style tab. Editing any ramp field
-(the ramp, min, max, reverse, the class table, or **Mask below**) pins it.
-A **Follow plugin styling** switch at the top of the tab shows which state the
-layer is in, and turning it back on un-pins the style. The saved fields are
-kept, and become the fallback for fetches that return no style again. Clicking
-**Fetch defaults** on the Source tab reloads the scaffold's ramp and un-pins
-the style. The pin is saved on the layer as ``pluginSource.stylePinned: true``,
-and its absence means "follows the plugin". A pinned Categorical or Ranges
-style keeps working, because it is the saved style.
+An empty ramp min or max is fitted to each file drawn, the same way a static
+GeoTIFF's auto-fit works (the file's statistics, then a ``.aux.xml`` sidecar,
+then a read of the pixels; see :ref:`raster_color_ramp`). When the layer's
+legend is ``"default"``, its colorbar shows the ramp and range of the last
+file drawn. No colorbar is shown before the first successful fetch.
 
 **URL rules**
 
@@ -1646,20 +1686,22 @@ message saying so.
 
 **Failure behavior**
 
-A failed fetch never blanks the layer. The new file is opened *before* the
-layer is touched: its CRS is resolved, its range is fitted, and the source must
-report itself ready. Only then is the layer repointed. If any step fails, the
-layer keeps drawing the previous file, and the error is shown for that layer
-in the map's failure alert and beside its entry in the layer control. Causes
-include a validation error, an exception raised by ``fetch_source()``, an
-unreachable or non-CORS host, an unresolvable CRS, an unknown ramp, a float
-raster with no range to fit, and a 30-second timeout. A later failure reading
-tiles from the file now drawn is reported the same way.
+The new file is opened *before* the layer is touched: its CRS is resolved,
+its range is fitted, and the source must report itself ready. Only then is the
+layer repointed, so a failed fetch never half-draws. A failed fetch clears the
+layer: it draws nothing rather than keep showing a file it no longer names,
+which would read as current data. The error is shown for that layer in the
+map's failure alert and beside its entry in the layer control, and the next
+successful fetch draws the layer again. Causes include a validation error, an
+exception raised by ``fetch_source()``, an unreachable or non-CORS host, an
+unresolvable CRS, a float raster with no range to fit, and a 30-second
+timeout. A later failure reading tiles from the file now drawn is reported the
+same way.
 
 Variable-input re-fetches, debouncing, cancellation of superseded requests,
 the refresh-rate tick, and the per-layer loading indicator all behave as they
 do for a GeoJSON plugin. A fetch that returns the same URL as the current one
-still re-draws, so a style change on its own takes effect.
+still re-draws.
 
 .. warning::
     **Do not build the URL from unvalidated viewer input.** The URL that
@@ -1798,9 +1840,9 @@ Displays a custom visualization from a custom react component.
 
 **Custom Python Component**
 
-    **DataSource visualization_type value:** *custom*
+    **type:** ``custom``
 
-    **read return: (dictionary)**
+    **run() returns: (dictionary)**
 
         - **url** (required): The url of the custom react component remoteEntry file. If using a published package, this is the url to the remoteEntry.js file from the unpkg url (i.e. https://unpkg.com/mfe-ol@latest/dist/remoteEntry.js). If testing locally, this is the url to the remoteEntry.js file from the locally host server (i.e. http://localhost:3000/remoteEntry.js)
         - **scope** (required): The name of the ModuleFederationPlugin found in the webpack.config.js file.
@@ -1840,10 +1882,14 @@ Testing
 =======
 
 
-To test your plugin, run Python in a terminal or Jupyter notebook, initialize your class, and call the read method. You can configure different arguments and scenarios to test your workflows.
+To test a plugin without a dashboard, create it with its arguments as keyword arguments and call ``run()``, in a Python shell where TethysDash is installed. ``tethys manage shell`` opens one with the portal's settings loaded::
 
-.. image:: ../images/plugin_example.png
-   :align: center
+    from my_plugins.plot_example import PlotExample
+
+    figure = PlotExample(continent="Oceania").run()
+    print(len(figure["data"]), "traces")
+
+Arguments are prepared as they are for a dashboard, so a ``"date"`` argument given as text is parsed into a ``datetime``, and an empty optional argument is ``None``. Call ``fetch_features()`` or ``fetch_source()`` the same way to test a dynamic map layer. Progress messages sent while testing are not shown anywhere.
 
 Installation
 ------------
@@ -1867,10 +1913,9 @@ If using pyproject.toml, add the entry_points as shown below::
     [project.entry-points."intake.drivers"]
     <plugin_name> = "<path_to_plugin_source>:<data_source_name>"
 
-automatically be added to the intake registry for use. Replace the inserted values above with the necessary strings 
-(i.e. 'usace_time_series = usace_visualizations.time_series:TimeSeries').
-
 The entry point tells intake that your package is a driver. When installed, the plugin is automatically added to the intake registry. Replace the example values with your own (e.g., 'usace_time_series = usace_visualizations.time_series:TimeSeries').
+
+The entry point's name, ``<plugin_name>`` above, is how dashboards refer to the plugin: every dashboard item and dynamic map layer that uses it stores that name, and it is the name to pass to ``set_plugin_source``. Renaming an entry point breaks the dashboards that use it. Restart TethysDash after installing a plugin so that it is found.
 
 Sending Progress Updates
 ------------------------
@@ -1886,7 +1931,7 @@ In your plugin class, simply call `self.send_update` from within a class method.
         name = "long_plugin"
         group = "Example"
         label = "Long Running Example"
-        type = "plotly"
+        type = "text"
         args = {}
         tags = ["example"]
         description = "Shows progress updates."
@@ -1902,7 +1947,7 @@ In your plugin class, simply call `self.send_update` from within a class method.
             self.send_update("Step 2 complete", percentage_complete=66)
             # Final step
             self.send_update("All steps complete!", percentage_complete=100)
-            return {"result": "done"}
+            return {"text": "Done"}
 
 The `percentage_complete` argument is optional and can be used to indicate progress as a percentage (0–100). You can call `send_update` as many times as needed during your process.
 

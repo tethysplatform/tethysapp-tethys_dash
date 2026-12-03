@@ -6,7 +6,7 @@ Style Tab
 
 
 
-The style tab lets you apply custom styles to map layers. Vector styling is available for GeoJSON, ESRI Feature Service, PMTiles Vector, Shapefile, GeoPackage and GeoParquet layers, and for Custom Layers that return GeoJSON; GeoTIFF, Zarr and GeoTIFF Custom Layers are colored with a ramp or a class table instead (see below). Other layers — ESRI Image and Map Service, WMS, KML, Image Tile, Vector Tile, PMTiles Raster and Static Image — draw the styling they were published with, so their layer editor has no Style tab, and a style left from an earlier source type is not saved. Two types of vector styling are supported:
+The style tab lets you apply custom styles to map layers. Vector styling is available for GeoJSON, ESRI Feature Service, PMTiles Vector, Shapefile, GeoPackage and GeoParquet layers, and for Dynamic Map Layers that return GeoJSON; GeoTIFF, Zarr and dynamic GeoTIFF layers are colored with a ramp or a class table instead (see below). Other layers — ESRI Image and Map Service, WMS, KML, Image Tile, Vector Tile, PMTiles Raster and Static Image — draw the styling they were published with, so their layer editor has no Style tab, and a style left from an earlier source type is not saved. Two types of vector styling are supported:
 
 **MapLibre Styling**: Follows the `MapLibre Style Spec <https://maplibre.org/maplibre-style-spec/>`_ and uses the `ol-mapbox-style applyStyle <https://openlayers.org/ol-mapbox-style/functions/applyStyle.html>`_ function. Refer to these resources to ensure your layers render correctly.
 
@@ -602,7 +602,7 @@ Masking low values
 ~~~~~~~~~~~~~~~~~~
 
 Both source types accept an optional **Mask Below** threshold — on the :ref:`source_tab`
-for GeoTIFF (on this tab for a GeoTIFF Custom Layer), and as the ``mask_below`` source
+for GeoTIFF, dynamic GeoTIFF layers included, and as the ``mask_below`` source
 property for Zarr. Cells at or below it render
 transparent, which is the usual way to hide dry ground or sub-threshold noise.
 
@@ -628,24 +628,14 @@ would otherwise fill the bottom of the ramp.
     lacks them, the layer still renders and clicking still reports values, but no colorbar
     legend is produced — enter a range manually in that case.
 
-Custom GeoTIFF layers: Follow plugin styling
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Dynamic GeoTIFF layers
+~~~~~~~~~~~~~~~~~~~~~~
 
-A GeoTIFF Custom Layer (see :ref:`source_tab`) gets its file from a plugin on each fetch,
-and the plugin may send a color ramp with it. A **Follow plugin styling** switch above the
-Color Ramp section decides which ramp is drawn:
+A dynamic GeoTIFF layer (see :ref:`source_tab`) gets a new file from its plugin each time it
+loads, and every file is drawn with the settings on this tab. They start as the plugin's
+suggested style, loaded when you pick the plugin. After that they are yours to change, and no
+file the plugin returns changes them. **Fetch defaults** on the Source tab replaces them with
+the plugin's suggested style again.
 
-- **On** (the default): each fetch's ramp replaces the settings on this tab as a whole. The
-  settings here are the fallback for a fetch that returns no styling. They start as the
-  plugin's own defaults.
-- **Off**: your style is *pinned*. The layer always draws with the settings on this tab, and
-  the plugin's ramp is ignored.
-
-Editing any setting in the section (the ramp, Ramp Min / Max, Reverse, the class table, or
-Mask Below) turns the switch off, so the edit is not overwritten by the next fetch. Turn it
-back on to follow the plugin again; your settings are kept as the fallback. **Fetch defaults**
-on the Source tab reloads the plugin's defaults and turns the switch back on.
-
-Pinning the *style* is separate from pinning the *range* in the table above. In either switch
-state, an empty Ramp Min or Ramp Max is fitted to each file the plugin returns, and a filled
-one is used as entered.
+An empty Ramp Min or Ramp Max is fitted to each file the plugin returns, and a filled one is
+used as entered, as in the table above.

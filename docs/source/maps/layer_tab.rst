@@ -84,6 +84,6 @@ It is off by default, and deliberately per-layer, because it trades away two thi
 
 Turn it on for layers with enough features to be slow, and leave it off for layers whose features are clicked precisely.
 
-**Which layers it applies to.** Layers that draw individual features in the browser: ``GeoJSON``, ``Shapefile``, ``KML``, ``ESRI Feature Service``, ``GeoPackage``, ``GeoParquet``, and plugin-backed **Custom Layers**. Ticking it on a raster, tile or vector-tile layer has no effect — those layers do not draw features one at a time, so the setting is ignored rather than producing a layer that cannot draw its source.
+**Which layers it applies to.** Layers that draw individual features in the browser: ``GeoJSON``, ``Shapefile``, ``KML``, ``ESRI Feature Service``, ``GeoPackage``, ``GeoParquet``, and plugin-backed **Dynamic Map Layers**. Ticking it on a raster, tile or vector-tile layer has no effect — those layers do not draw features one at a time, so the setting is ignored rather than producing a layer that cannot draw its source.
 
 The layer repaints as soon as the setting is saved; no dashboard save or page reload is needed.
