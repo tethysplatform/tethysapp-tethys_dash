@@ -292,37 +292,21 @@ test("SourcePane GeoJson URL", async () => {
   );
 });
 
-test("SourcePane GeoJson bad stored filename surfaces error", async () => {
-  // SourcePane only fetches when geojson is a stored-filename (no slash).
-  // URL-shaped strings are pass-through — no fetch, no error to surface.
-  // This test exercises the filename branch via appAPI.downloadJSON
-  // returning success: false.
-  jest.spyOn(appAPI, "downloadJSON").mockResolvedValueOnce({ success: false });
-  const mockSetErrorMessage = jest.fn();
-
-  render(<TestingComponent setErrorMessage={mockSetErrorMessage} />);
-
-  expect(await screen.findByText("Source Type")).toBeInTheDocument();
-  expect(await screen.findByTestId("sourceProps")).toHaveTextContent(
-    JSON.stringify({}),
+// What the author types is never reclassified, so a bare name typed into the
+// URL box is not downloaded as one of the dashboard's stored files: the save
+// refuses it instead. A stored name the layer was saved with still downloads
+// ("SourcePane Updating Error Downloading GeoJSON").
+test("SourcePane does not read a name typed into the URL box as a stored file", async () => {
+  const downloadSpy = jest.spyOn(appAPI, "downloadJSON");
+  render(
+    <TestingComponent initialSourceProps={{ type: "GeoJSON", props: {} }} />,
   );
-  const sourceDropdown = screen.getByRole("combobox");
 
-  selectEvent.openMenu(sourceDropdown);
-  const sourceOption = await screen.findByText("GeoJSON");
-  fireEvent.click(sourceOption);
-
-  expect(await screen.findByText("GeoJSON Source")).toBeInTheDocument();
-  // Switch to URL mode so we can type a value into the field. The field's
-  // value is a stored-filename here (no slash → triggers the fetch branch),
-  // not an actual URL — the URL-mode radio is just the input shape.
-  const UrlRadio = await screen.findByLabelText("URL");
-  await userEvent.click(UrlRadio);
-
-  const UrlInput = await screen.findByLabelText("URL Input");
-  fireEvent.change(UrlInput, {
+  await userEvent.click(await screen.findByLabelText("URL"));
+  fireEvent.change(await screen.findByLabelText("URL Input"), {
     target: { value: "stored_geojson_file.json" },
   });
+
   expect(await screen.findByTestId("sourceProps")).toHaveTextContent(
     JSON.stringify({
       type: "GeoJSON",
@@ -330,9 +314,36 @@ test("SourcePane GeoJson bad stored filename surfaces error", async () => {
       geojson: "stored_geojson_file.json",
     }),
   );
-  await waitFor(() => {
-    expect(mockSetErrorMessage).toHaveBeenCalledWith("Failed to retrieve JSON");
-  });
+  expect(screen.getByLabelText("URL")).toBeChecked();
+  expect(downloadSpy).not.toHaveBeenCalled();
+});
+
+// Picking another source type drops the layer's GeoJSON, so coming back to
+// GeoJSON shows the boxes a new layer starts with, not a URL the layer no
+// longer has.
+test("SourcePane starts GeoJSON over after another source type", async () => {
+  const url = "https://example.com/data/rivers.geojson";
+  render(
+    <TestingComponent
+      initialSourceProps={{ type: "GeoJSON", props: {}, geojson: url }}
+    />,
+  );
+
+  expect(await screen.findByLabelText("URL")).toBeChecked();
+  expect(screen.getByLabelText("URL Input")).toHaveValue(url);
+
+  const sourceDropdown = screen.getByRole("combobox");
+  selectEvent.openMenu(sourceDropdown);
+  fireEvent.click(await screen.findByText("WMS"));
+  selectEvent.openMenu(sourceDropdown);
+  fireEvent.click(await screen.findByText("GeoJSON"));
+
+  expect(await screen.findByLabelText("Custom")).toBeChecked();
+  expect(screen.getByLabelText("geojson-source-text-area")).toHaveValue("{}");
+  expect(screen.queryByLabelText("URL Input")).not.toBeInTheDocument();
+  expect(screen.getByTestId("sourceProps")).toHaveTextContent(
+    JSON.stringify({ type: "GeoJSON", props: {} }),
+  );
 });
 
 test("SourcePane GeoJson URL is pass-through (no fetch, no error)", async () => {
@@ -464,6 +475,81 @@ test("SourcePane Updating Existing GeoJSON url", async () => {
       geojson: "some/url/some_file.json",
     }),
   );
+});
+
+// The map and the save read any value with a "/" in it as a URL, so the
+// Source tab has to open such a value on URL too, whatever it ends with. One
+// ending in a query string opened on Custom, showing "{}".
+test("SourcePane opens a saved GeoJSON URL with a query string and variables on URL", async () => {
+  const downloadSpy = jest.spyOn(appAPI, "downloadJSON");
+  // eslint-disable-next-line no-template-curly-in-string
+  const url = "http://localhost:8081/${Region}.geojson?asof=${As Of}";
+
+  render(
+    <TestingComponent
+      initialSourceProps={{ type: "GeoJSON", props: {}, geojson: url }}
+    />,
+  );
+
+  expect(await screen.findByLabelText("URL")).toBeChecked();
+  expect(screen.getByLabelText("URL Input")).toHaveValue(url);
+  expect(screen.getByTestId("sourceProps")).toHaveTextContent(
+    JSON.stringify({ type: "GeoJSON", props: {}, geojson: url }),
+  );
+  expect(downloadSpy).not.toHaveBeenCalled();
+});
+
+test("SourcePane keeps GeoJSON text that holds a URL on Custom", async () => {
+  render(
+    <TestingComponent initialSourceProps={{ type: "GeoJSON", props: {} }} />,
+  );
+
+  const textArea = await screen.findByLabelText("geojson-source-text-area");
+  const text = JSON.stringify({
+    type: "FeatureCollection",
+    features: [],
+    source: "https://example.com/data/gauges",
+  });
+  fireEvent.change(textArea, { target: { value: text } });
+
+  expect(await screen.findByTestId("sourceProps")).toHaveTextContent(
+    JSON.stringify({ type: "GeoJSON", props: {}, geojson: text }),
+  );
+  expect(screen.getByLabelText("Custom")).toBeChecked();
+  expect(screen.getByLabelText("geojson-source-text-area")).toHaveValue(text);
+});
+
+// Text part-way through an edit can hold a "/" without being a URL. Switching
+// to URL would unmount the box being typed in and drop the keys after it.
+test("SourcePane stays on Custom while the author types a URL into it", async () => {
+  render(
+    <TestingComponent initialSourceProps={{ type: "GeoJSON", props: {} }} />,
+  );
+
+  const textArea = await screen.findByLabelText("geojson-source-text-area");
+  await userEvent.clear(textArea);
+  await userEvent.type(textArea, "https://example.com/data/gauges");
+
+  expect(screen.getByLabelText("Custom")).toBeChecked();
+  expect(screen.getByLabelText("geojson-source-text-area")).toHaveValue(
+    "https://example.com/data/gauges",
+  );
+});
+
+test("SourcePane stays on Custom when an edit removes the brace before a URL", async () => {
+  render(
+    <TestingComponent initialSourceProps={{ type: "GeoJSON", props: {} }} />,
+  );
+
+  const textArea = await screen.findByLabelText("geojson-source-text-area");
+  const text = '"source": "https://example.com/data/gauges"}';
+  fireEvent.change(textArea, { target: { value: text } });
+
+  expect(await screen.findByTestId("sourceProps")).toHaveTextContent(
+    JSON.stringify({ type: "GeoJSON", props: {}, geojson: text }),
+  );
+  expect(screen.getByLabelText("Custom")).toBeChecked();
+  expect(screen.getByLabelText("geojson-source-text-area")).toHaveValue(text);
 });
 
 test("SourcePane Updating Existing GeoJSON object", async () => {

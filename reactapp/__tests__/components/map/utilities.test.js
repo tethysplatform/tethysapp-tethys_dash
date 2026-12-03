@@ -20,6 +20,9 @@ import {
   isVectorLayerType,
   VECTOR_LAYER_TYPES,
   layerPropertiesOptions,
+  LAYER_PROPERTY_GROUPS,
+  ZOOM_LIMIT_SOURCE_TYPES,
+  ZOOM_ON_CHANGE_SOURCE_TYPES,
   updateOlLayerProps,
   wrapMercatorX,
   MERCATOR_HALF_WORLD,
@@ -48,6 +51,7 @@ import {
   Polygon,
 } from "ol/geom";
 import VectorLayer from "ol/layer/Vector.js";
+import { inView } from "ol/layer/Layer.js";
 import {
   layerConfigGeoJSON,
   layerConfigImageArcGISRest,
@@ -4180,19 +4184,75 @@ test("updateOlLayerProps keeps layerId / pluginSource tags in sync", () => {
   });
 });
 
-test("updateOlLayerProps ignores undefined or wrong-typed fields", () => {
+test("updateOlLayerProps applies the editor's text values as numbers", () => {
+  // The Layer tab saves every number row as text. Before these were converted,
+  // a Max Zoom typed for a dynamic plugin layer never reached the layer the map
+  // kept, so it went on drawing past the zoom it was meant to stop at.
   const olLayer = new VectorLayer({ source: new VectorSource() });
-  olLayer.setOpacity(0.7);
   olLayer.set("name", "keep me");
 
   updateOlLayerProps(olLayer, {
-    // opacity as string — wrong type, ignored
-    opacity: "0.3",
-    // name absent — preserved
+    maxZoom: "12",
+    minZoom: "3",
+    opacity: "0.5",
+    // "10.50" is one the build's own conversion leaves as text.
+    minResolution: "10.50",
+    maxResolution: "900",
+    // name absent: preserved
   });
 
-  expect(olLayer.getOpacity()).toBe(0.7);
+  expect(olLayer.getMaxZoom()).toBe(12);
+  expect(olLayer.getMinZoom()).toBe(3);
+  expect(olLayer.getOpacity()).toBe(0.5);
+  expect(olLayer.getMinResolution()).toBe(10.5);
+  expect(olLayer.getMaxResolution()).toBe(900);
   expect(olLayer.get("name")).toBe("keep me");
+});
+
+test("updateOlLayerProps resets a cleared value to OpenLayers' default", () => {
+  const olLayer = new VectorLayer({
+    source: new VectorSource(),
+    opacity: 0.4,
+    minZoom: 5,
+    maxZoom: 12,
+    minResolution: 10,
+    maxResolution: 5000,
+  });
+
+  // The author cleared every row, so the saved props no longer carry them.
+  updateOlLayerProps(olLayer, { name: "Gauges" });
+
+  expect(olLayer.getOpacity()).toBe(1);
+  expect(olLayer.getMinZoom()).toBe(-Infinity);
+  expect(olLayer.getMaxZoom()).toBe(Infinity);
+  expect(olLayer.getMinResolution()).toBe(0);
+  expect(olLayer.getMaxResolution()).toBe(Infinity);
+  // Not merely a number: the layer draws again at a zoom its old Max Zoom hid.
+  expect(inView(olLayer.getLayerState(), { resolution: 0.5, zoom: 18 })).toBe(
+    true,
+  );
+});
+
+test("updateOlLayerProps resets a value that does not parse", () => {
+  const olLayer = new VectorLayer({ source: new VectorSource(), maxZoom: 12 });
+
+  updateOlLayerProps(olLayer, { maxZoom: "abc", opacity: "" });
+
+  expect(olLayer.getMaxZoom()).toBe(Infinity);
+  expect(olLayer.getOpacity()).toBe(1);
+});
+
+test("updateOlLayerProps sets and clears the Zoom Limit", () => {
+  const olLayer = new VectorLayer({ source: new VectorSource() });
+
+  updateOlLayerProps(olLayer, { zoomLimit: "13" });
+  expect(olLayer.get("zoomLimit")).toBe(13);
+
+  updateOlLayerProps(olLayer, { zoomLimit: 9.5 });
+  expect(olLayer.get("zoomLimit")).toBe(9.5);
+
+  updateOlLayerProps(olLayer, {});
+  expect(olLayer.get("zoomLimit")).toBeUndefined();
 });
 
 test("updateOlLayerProps is a no-op when olLayer or newProps is null", () => {
@@ -5518,6 +5578,38 @@ describe("imageRatio is editable in the layer properties GUI", () => {
     expect(layerPropertiesOptions.imageRatio.placeholder).toEqual(
       expect.stringContaining("Vector Image Layer"),
     );
+  });
+});
+
+describe("layer property groups", () => {
+  it("puts every registry entry in one of the Layer tab's tables", () => {
+    // LayerPane shows a row only within its group's table, so an entry with
+    // no known group would never be offered.
+    const groupIds = LAYER_PROPERTY_GROUPS.map(({ id }) => id);
+    for (const [key, option] of Object.entries(layerPropertiesOptions)) {
+      expect([key, groupIds.includes(option.group)]).toEqual([key, true]);
+    }
+  });
+
+  it("registers the Zoom Limit as a number in the Zoom To Layer table", () => {
+    expect(layerPropertiesOptions.zoomLimit).toMatchObject({
+      group: "zoom",
+      type: "number",
+    });
+    expect(LAYER_PROPERTY_GROUPS.find(({ id }) => id === "zoom").title).toBe(
+      "Zoom To Layer",
+    );
+  });
+
+  it("offers the Zoom Limit wherever On Change is, and on decoration layers", () => {
+    expect(ZOOM_LIMIT_SOURCE_TYPES).toEqual(
+      expect.arrayContaining([
+        ...ZOOM_ON_CHANGE_SOURCE_TYPES,
+        "Annotations",
+        "Linked Extents",
+      ]),
+    );
+    expect(ZOOM_LIMIT_SOURCE_TYPES).not.toContain("ESRI Feature Service");
   });
 });
 

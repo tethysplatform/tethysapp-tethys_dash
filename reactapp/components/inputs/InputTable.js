@@ -184,7 +184,11 @@ const InputTable = ({
 
   return (
     <FullLabel ref={containerRef}>
-      <b>{label}</b>:{" "}
+      {label && (
+        <>
+          <b>{label}</b>:{" "}
+        </>
+      )}
       {tableRows.length > 0 && (
         <Table striped bordered hover size="sm">
           <thead>
@@ -407,7 +411,9 @@ const InputTable = ({
 };
 
 InputTable.propTypes = {
-  label: PropTypes.string.isRequired, // label for the table
+  // Label for the table. Leave it out where a heading of the caller's own
+  // already names the table.
+  label: PropTypes.string,
   onChange: PropTypes.func.isRequired, // callback function for when table values change
   values: PropTypes.arrayOf(
     PropTypes.objectOf(

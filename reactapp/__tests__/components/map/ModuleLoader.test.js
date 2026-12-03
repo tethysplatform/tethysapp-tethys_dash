@@ -170,6 +170,39 @@ test("GeoJSON URL string source (URL-based VectorSource path)", async () => {
   expect(source.getUrl()).toBe("https://example.com/data.geojson");
 });
 
+test("a layer builds with its saved text numbers as numbers", async () => {
+  // The Layer tab saves number rows as text, and `convertType` leaves "0.80"
+  // and "14.0" as text because they do not print back the same. A text opacity
+  // stops OpenLayers building the layer at all.
+  const config = {
+    type: "VectorLayer",
+    props: {
+      name: "Gauges",
+      source: {
+        type: "GeoJSON",
+        props: {},
+        geojson: "https://example.com/data.geojson",
+      },
+      opacity: "0.80",
+      maxZoom: "14.0",
+      minResolution: "10.50",
+      minZoom: "abc",
+      zoomLimit: "13.0",
+    },
+  };
+
+  const layer = await moduleLoader(config, "EPSG:3857");
+
+  expect(layer.getOpacity()).toBe(0.8);
+  expect(layer.getMaxZoom()).toBe(14);
+  expect(layer.getMinResolution()).toBe(10.5);
+  // Unparsable: OpenLayers' own default, not a string the zoom would misread.
+  expect(layer.getMinZoom()).toBe(-Infinity);
+  expect(layer.get("zoomLimit")).toBe(13);
+  // The saved config is left as it was: the map compares the next one with it.
+  expect(config.props.opacity).toBe("0.80");
+});
+
 test("ArcGIS Feature Service Instance", async () => {
   const copiedConfig = {
     ...layerConfigArcGISFeatureService.configuration,
