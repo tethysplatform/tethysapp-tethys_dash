@@ -215,12 +215,6 @@ const ModalBody = styled.div`
   padding: 0.75rem;
 `;
 
-/* Where the content area starts: the header height when the bar is fixed, the
-   top of #root when the controls float (0 once it has scrolled off). */
-export function readHeaderHeight() {
-  return readContentTop();
-}
-
 /* The vertical percentages measure the content area below the fixed header,
    not the whole window, so a popup never covers the header - and the image
    export button in it. Horizontal ones still measure the window's width, which
@@ -330,7 +324,7 @@ function PopupModal({
     const { left, top, right, bottom } =
       containerRef.current.getBoundingClientRect();
     const start = { left, top, right, bottom };
-    const headerHeight = readHeaderHeight();
+    const headerHeight = readContentTop();
     const area = {
       left: 0,
       top: headerHeight,
@@ -422,7 +416,7 @@ function PopupModal({
     position: draggedPosition ?? position,
     isSmallViewport,
     viewportHeight,
-    headerHeight: readHeaderHeight(),
+    headerHeight: readContentTop(),
   });
 
   const containerStyle = {

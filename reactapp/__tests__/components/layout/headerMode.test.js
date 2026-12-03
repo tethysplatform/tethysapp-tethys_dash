@@ -89,6 +89,18 @@ describe("readContentTop", () => {
     rootStyle().setProperty("--ts-header-height", "56px");
     expect(readContentTop()).toBe(56);
   });
+
+  test("is zero when window is not defined", () => {
+    const savedWindow = global.window;
+    delete global.window;
+    let top;
+    try {
+      top = readContentTop();
+    } finally {
+      global.window = savedWindow;
+    }
+    expect(top).toBe(0);
+  });
 });
 
 function Probe({ enabled }) {

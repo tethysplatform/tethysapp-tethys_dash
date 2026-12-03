@@ -263,14 +263,6 @@ export async function inlineCrossOriginImages(
   return problems;
 }
 
-export function getHeaderHeight() {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue(
-    "--ts-header-height",
-  );
-  const parsed = parseFloat(raw);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
 export function getActiveGrid() {
   const grids = document.querySelectorAll(".react-grid-layout");
   for (const grid of grids) {

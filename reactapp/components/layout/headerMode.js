@@ -90,9 +90,9 @@ export function useFloatingHeader(enabled) {
   }, [enabled]);
 }
 
-/* Reads one of the content-area variables as pixels, for code that positions
+/* Reads a CSS variable declared on <html> as pixels, for code that positions
    things from JavaScript. */
-function readPx(name, fallback = 0) {
+export function readPx(name, fallback = 0) {
   if (typeof window === "undefined") return fallback;
   const parsed = parseFloat(
     getComputedStyle(document.documentElement).getPropertyValue(name),

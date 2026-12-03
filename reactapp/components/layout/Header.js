@@ -72,6 +72,12 @@ const FloatingToolbar = styled.div`
     calc(1rem + env(safe-area-inset-bottom, 0px)),
     calc(100vh - var(--ts-content-bottom) + 1rem)
   );
+  /* On phones 100vh is the height with the address bar hidden, which lifted the
+     toolbar by the bar's height; dvh is the height shown. */
+  bottom: max(
+    calc(1rem + env(safe-area-inset-bottom, 0px)),
+    calc(100dvh - var(--ts-content-bottom) + 1rem)
+  );
   z-index: 1029;
   display: flex;
   flex-wrap: wrap;
