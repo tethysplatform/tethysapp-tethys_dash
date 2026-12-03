@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 /* Where the app's controls live, chosen by the page that hosts the app, not by
    the build: `<div id="root" data-header="...">` in `tethysdash/index.html`.
@@ -15,8 +15,11 @@ export function getHeaderMode() {
   return HEADER_MODES.includes(mode) ? mode : "fixed";
 }
 
-/* The CSS variables the layout reads. App.scss gives them their fixed-mode
-   values; floating mode writes measured ones onto <html>.
+/* The CSS variables the layout reads. App.scss gives them on <html>: the
+   fixed-mode values, and --ts-header-height 0 when floating. Floating mode
+   measures the other two and writes them only onto the elements that read them
+   (useContentAreaRef): a change on <html> would restyle the whole page on every
+   scrolled frame, every plot and map included.
 
    --ts-header-height   Height of the app's bar: 0 when floating. Sizes the
                         grid's rows.
@@ -30,7 +33,6 @@ export function getHeaderMode() {
                         fill-viewport items and the floating toolbar off a
                         footer below the app. */
 export const CONTENT_AREA_VARS = Object.freeze([
-  "--ts-header-height",
   "--ts-content-top",
   "--ts-content-bottom",
 ]);
@@ -38,7 +40,6 @@ export const CONTENT_AREA_VARS = Object.freeze([
 export function measureContentArea(root, viewportHeight) {
   const rect = root.getBoundingClientRect();
   return {
-    "--ts-header-height": "0px",
     "--ts-content-top": `${rect.top}px`,
     "--ts-content-bottom": `${Math.min(rect.bottom, viewportHeight)}px`,
   };
@@ -48,6 +49,34 @@ function writeVars(style, values) {
   for (const [name, value] of Object.entries(values)) {
     style.setProperty(name, value);
   }
+}
+
+function clearVars(style) {
+  for (const name of CONTENT_AREA_VARS) style.removeProperty(name);
+}
+
+// The elements that read the measured values, and the latest measurement
+// (null while nothing floats).
+const readers = new Set();
+let measured = null;
+
+/* A callback ref for an element that reads --ts-content-top or
+   --ts-content-bottom: the floating toolbar, the alerts, a fill-viewport item.
+   While the controls float it gets the measured values as it mounts and on
+   every update; otherwise it reads App.scss's from <html>. */
+export function useContentAreaRef() {
+  const current = useRef(null);
+  return useCallback((element) => {
+    if (current.current) {
+      readers.delete(current.current);
+      clearVars(current.current.style);
+    }
+    current.current = element;
+    if (element) {
+      readers.add(element);
+      if (measured) writeVars(element.style, measured);
+    }
+  }, []);
 }
 
 /* Keeps the content-area variables in step with #root while the controls float: on
@@ -60,12 +89,12 @@ export function useFloatingHeader(enabled) {
     const root = document.getElementById("root");
     if (!enabled || !root) return undefined;
 
-    const style = document.documentElement.style;
     let frame = null;
 
     const update = () => {
       frame = null;
-      writeVars(style, measureContentArea(root, window.innerHeight));
+      measured = measureContentArea(root, window.innerHeight);
+      for (const element of readers) writeVars(element.style, measured);
     };
     const schedule = () => {
       if (frame === null) frame = window.requestAnimationFrame(update);
@@ -85,7 +114,8 @@ export function useFloatingHeader(enabled) {
       window.removeEventListener("resize", schedule);
       observer?.disconnect();
       if (frame !== null) window.cancelAnimationFrame(frame);
-      for (const name of CONTENT_AREA_VARS) style.removeProperty(name);
+      measured = null;
+      for (const element of readers) clearVars(element.style);
     };
   }, [enabled]);
 }
@@ -101,10 +131,15 @@ export function readPx(name, fallback = 0) {
 }
 
 /* Where the content area starts on screen, never above the window's top edge:
-   the top of #root when the controls float, the header height when the bar
-   is fixed. A page that declares only --ts-header-height still gets the
-   right value. */
+   the top of #root when the controls float, measured now, the header height
+   when the bar is fixed. A page that declares only --ts-header-height still
+   gets the right value. */
 export function readContentTop() {
+  if (typeof window === "undefined") return 0;
+  if (getHeaderMode() === "floating") {
+    const root = document.getElementById("root");
+    return Math.max(0, root.getBoundingClientRect().top);
+  }
   return Math.max(
     0,
     readPx("--ts-content-top", readPx("--ts-header-height", 0)),

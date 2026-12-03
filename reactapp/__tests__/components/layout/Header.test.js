@@ -2547,14 +2547,14 @@ describe("header mode", () => {
     expect(screen.queryByText("Available Dashboards")).not.toBeInTheDocument();
     expect(screen.getByLabelText("appExitButton")).toBeInTheDocument();
     expect(screen.getByLabelText("appInfoButton")).toBeInTheDocument();
+    // The measured content area goes onto the toolbar, which reads it, and
+    // never onto <html>, where each scrolled frame would restyle the page.
+    expect(toolbar.style.getPropertyValue("--ts-content-bottom")).not.toBe("");
     expect(
-      document.documentElement.style.getPropertyValue("--ts-header-height"),
-    ).toBe("0px");
+      document.documentElement.style.getPropertyValue("--ts-content-bottom"),
+    ).toBe("");
 
     unmount();
-    expect(
-      document.documentElement.style.getPropertyValue("--ts-header-height"),
-    ).toBe("");
   });
 
   test("labels the bar's buttons below and the toolbar's above", async () => {

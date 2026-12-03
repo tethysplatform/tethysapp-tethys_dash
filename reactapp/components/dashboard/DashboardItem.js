@@ -43,6 +43,7 @@ import { rasterStyleSettings } from "components/map/geoTIFFStyle";
 import { valuesEqual } from "components/modals/utilities";
 import { v4 as uuidv4 } from "uuid";
 import { CAPTURING_CLASS } from "components/layout/captureDashboard";
+import { useContentAreaRef } from "components/layout/headerMode";
 
 const StyledContainer = styled(Container)`
   position: relative;
@@ -509,6 +510,7 @@ const DashboardItem = () => {
      resized by the exit from edit mode and captured mid-resize by the dashboard
      thumbnail. */
   const fillViewportActive = fillViewportRequested && isFirstFillItem;
+  const contentAreaRef = useContentAreaRef();
   // Offset below the app's bar, plus the tab bar when it is shown — which is
   // whenever more than one tab exists, in both view and edit mode. The bar's
   // bottom edge is --ts-content-top: the header height when the bar is fixed,
@@ -689,6 +691,7 @@ const DashboardItem = () => {
         $boxShadowProps={gridItemStyling?.boxShadow}
         $fillViewport={fillViewportActive}
         $fillOffset={fillOffset}
+        ref={fillViewportActive ? contentAreaRef : undefined}
         aria-label="gridItemDiv"
         className="no-caret"
         data-tile-label={gridItemSource}

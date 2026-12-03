@@ -6,6 +6,7 @@ import {
 import { useContext } from "react";
 import { TabContext } from "components/contexts/Contexts";
 import styled from "styled-components";
+import { useContentAreaRef } from "components/layout/headerMode";
 import Alert from "react-bootstrap/Alert";
 
 /**
@@ -43,9 +44,11 @@ function DashboardLayoutAlerts() {
   // The landing page renders this component too, where there is no TabContext.
   const tabContext = useContext(TabContext);
   const hasTabBar = (tabContext?.tabs?.length ?? 0) > 1;
+  const contentAreaRef = useContentAreaRef();
 
   return (
     <StyledAbsDiv
+      ref={contentAreaRef}
       data-testid="layout-alerts"
       $topOffset={getAlertTopOffset(hasTabBar)}
     >

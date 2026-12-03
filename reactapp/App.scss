@@ -93,6 +93,10 @@ body:has(> #root[data-header="floating"]) {
   padding-top: 0;
 }
 
+:root:has(> body > #root[data-header="floating"]) {
+  --ts-header-height: 0px;
+}
+
 .no-caret {
   caret-color: transparent;
   user-select: text; /* Ensures text can be selected */
