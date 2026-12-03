@@ -10,7 +10,6 @@ import PopupModal, {
   isEditableTarget,
   getInitialIsSmallViewport,
   getInitialViewportHeight,
-  readHeaderHeight,
   trackSmallViewport,
 } from "components/modals/PopupModal/PopupModal";
 
@@ -214,17 +213,6 @@ describe("computePositionStyle", () => {
         headerHeight: 56,
       }),
     ).toEqual(expect.objectContaining({ top: "56px", height: "0px" }));
-  });
-});
-
-describe("readHeaderHeight", () => {
-  it("reads the header height the layout declares", () => {
-    expect(readHeaderHeight()).toBe(HEADER);
-  });
-
-  it("is zero when none is declared", () => {
-    document.documentElement.style.removeProperty("--ts-header-height");
-    expect(readHeaderHeight()).toBe(0);
   });
 });
 
@@ -650,21 +638,18 @@ describe("PopupModal — branch coverage for guards", () => {
     expect(result).toBe(false);
   });
 
-  // The position's SSR guards, reached the same way: with window deleted, both
-  // helpers fall back to zero instead of throwing.
-  it("getInitialViewportHeight and readHeaderHeight are zero when window is not defined", () => {
+  // The position's SSR guard, reached the same way: with window deleted, it
+  // falls back to zero instead of throwing.
+  it("getInitialViewportHeight is zero when window is not defined", () => {
     const savedWindow = global.window;
     delete global.window;
     let height;
-    let header;
     try {
       height = getInitialViewportHeight();
-      header = readHeaderHeight();
     } finally {
       global.window = savedWindow;
     }
     expect(height).toBe(0);
-    expect(header).toBe(0);
   });
 
   it("getInitialViewportHeight reads the window's height", () => {

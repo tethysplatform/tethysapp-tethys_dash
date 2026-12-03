@@ -3,15 +3,97 @@
 }
 
 .navbar .btn {
-  background-color: rgba(255, 255, 255, 0.1);
+  background-color: var(--ts-toolbar-button-bg);
   border: none;
-  color: white;
+  color: var(--ts-toolbar-fg);
 }
 
 .navbar .btn:hover,
 .navbar .btn:focus {
-  background-color: rgba(0, 0, 0, 0.1) !important;
-  color: white;
+  background-color: var(--ts-toolbar-button-hover-bg) !important;
+  color: var(--ts-toolbar-fg);
   border: none;
   box-shadow: none;
+}
+
+/* The floating toolbar's buttons: equal round targets, clear at rest, tinted
+   with the toolbar's own foreground on hover and press, so they read on any
+   --ts-toolbar-bg. Through Bootstrap's button variables, which outrank the
+   variant's (.btn-info) and keep its state handling. */
+.tethysdash-toolbar .btn {
+  --bs-btn-color: var(--ts-toolbar-fg);
+  --bs-btn-bg: transparent;
+  --bs-btn-border-width: 0;
+  --bs-btn-hover-color: var(--ts-toolbar-fg);
+  --bs-btn-hover-bg: color-mix(in srgb, var(--ts-toolbar-fg) 16%, transparent);
+  --bs-btn-active-color: var(--ts-toolbar-fg);
+  --bs-btn-active-bg: color-mix(in srgb, var(--ts-toolbar-fg) 26%, transparent);
+  --bs-btn-disabled-color: var(--ts-toolbar-fg);
+  --bs-btn-disabled-bg: transparent;
+  --bs-btn-disabled-opacity: 0.4;
+  --bs-btn-focus-box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  margin: 0 !important;
+  border-radius: 50%;
+  transition:
+    background-color 120ms ease-out,
+    color 120ms ease-out;
+}
+
+.tethysdash-toolbar .btn:focus-visible {
+  outline: 2px solid var(--ts-toolbar-fg);
+  outline-offset: 2px;
+}
+
+/* Save is the one primary action while editing: the toolbar's colors swapped. */
+.tethysdash-toolbar .saveChangesButton {
+  --bs-btn-color: var(--ts-toolbar-bg);
+  --bs-btn-bg: var(--ts-toolbar-fg);
+  --bs-btn-hover-color: var(--ts-toolbar-bg);
+  --bs-btn-hover-bg: color-mix(
+    in srgb,
+    var(--ts-toolbar-fg) 86%,
+    var(--ts-toolbar-bg)
+  );
+  --bs-btn-active-color: var(--ts-toolbar-bg);
+  --bs-btn-active-bg: color-mix(
+    in srgb,
+    var(--ts-toolbar-fg) 74%,
+    var(--ts-toolbar-bg)
+  );
+  --bs-btn-disabled-color: var(--ts-toolbar-bg);
+  --bs-btn-disabled-bg: var(--ts-toolbar-fg);
+}
+
+/* A raster icon drawn in the button's text color, like the glyph icons: the
+   image (--icon) only gives the shape. */
+.maskedIcon {
+  display: inline-block;
+  width: 1.5rem;
+  height: 1.5rem;
+  background-color: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+
+/* The save spinner is .text-info, an !important utility. */
+.tethysdash-toolbar .spinner-border {
+  color: var(--ts-toolbar-fg) !important;
+  margin: 0 0.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tethysdash-toolbar .btn {
+    transition: none;
+  }
+}
+
+/* The fixed bar's bg="primary" is Bootstrap's !important utility. */
+.tethysdash-appbar.bg-primary {
+  background-color: var(--ts-toolbar-bg) !important;
 }

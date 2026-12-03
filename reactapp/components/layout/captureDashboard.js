@@ -1,4 +1,5 @@
 import { snapdom } from "@zumer/snapdom";
+import { readContentTop } from "components/layout/headerMode";
 import { getTethysAppRoot } from "services/utilities";
 import { captureLockedMapLayers } from "components/map/captureLockedLayers";
 
@@ -262,14 +263,6 @@ export async function inlineCrossOriginImages(
   return problems;
 }
 
-export function getHeaderHeight() {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue(
-    "--ts-header-height",
-  );
-  const parsed = parseFloat(raw);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
 export function getActiveGrid() {
   const grids = document.querySelectorAll(".react-grid-layout");
   for (const grid of grids) {
@@ -305,7 +298,7 @@ function visibleClip(grid) {
   const rects = [grid.getBoundingClientRect()];
   const fill = grid.querySelector('[data-fill-viewport="true"]');
   if (fill) rects.push(fill.getBoundingClientRect());
-  const top = Math.max(Math.min(...rects.map((r) => r.top)), getHeaderHeight());
+  const top = Math.max(Math.min(...rects.map((r) => r.top)), readContentTop());
   const bottom = Math.min(
     Math.max(...rects.map((r) => r.bottom)),
     window.innerHeight,

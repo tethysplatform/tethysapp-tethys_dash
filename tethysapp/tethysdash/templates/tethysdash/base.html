@@ -1,0 +1,36 @@
+{% load static tethys %}
+{% comment %}
+  The page the app is served in. A portal that brings its own header and footer
+  overrides tethysdash/index.html (for example through Tethys's
+  ADDITIONAL_TEMPLATE_DIRS), extends this template and fills the blocks:
+
+    {% extends "tethysdash/base.html" %}
+    {% block header_mode %}floating{% endblock %}
+    {% block page_header %}{% include "header.html" %}{% endblock %}
+    {% block page_footer %}{% include "footer.html" %}{% endblock %}
+
+  header_mode is "fixed" (the default: the app's controls sit in a bar pinned
+  to the top of the window) or "floating" (no bar: the controls float over the
+  dashboard, and all of the app's space is dashboard).
+{% endcomment %}
+<!DOCTYPE html>
+<html{% block html_attrs %}{% endblock %}>
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="theme-color" content="#c23616" />
+		<meta name="csrf-token" content="{{ csrf_token }}" />
+		<meta name="csrf-cookie-name" content="{{ csrf_cookie_name }}" />
+		<link rel="shortcut icon" href="{% if site_globals.favicon and 'http' in site_globals.favicon %}{{ site_globals.favicon }}{% elif site_globals.favicon %}{% static site_globals.favicon %}{% else %}{% static 'tethys_portal/images/default_favicon.png' %}{% endif %}" />
+		<title>{% block title %}{{ tethys_app.name }}{% endblock %}</title>
+		{% block head_extra %}{% endblock %}
+	</head>
+	<body{% block body_attrs %} style="margin: 0;"{% endblock %}>
+		<noscript>You need to enable JavaScript to run this app.</noscript>
+		{% block page_header %}{% endblock %}
+		<div id="root" data-header="{% block header_mode %}fixed{% endblock %}"></div>
+		{% block page_footer %}{% endblock %}
+		<script src="{% static tethys_app|public:main_bundle_path %}"></script>
+		{% block scripts_extra %}{% endblock %}
+	</body>
+</html>
