@@ -2676,6 +2676,54 @@ test("runtime layer preserved on cosmetic re-render (opacity change)", async () 
   expect(removeLayerSpy.mock.calls.length).toBe(0);
 });
 
+test("a kept runtime layer takes the editor's text values and its cleared ones", async () => {
+  // The Layer tab saves number rows as text, and the map keeps a runtime layer
+  // across an edit rather than rebuilding it. Before the kept layer converted
+  // them, a Max Zoom typed here never reached it.
+  const addLayerSpy = jest.spyOn(Map.prototype, "addLayer");
+  const removeLayerSpy = jest.spyOn(Map.prototype, "removeLayer");
+  addLayerSpy.mockClear();
+  removeLayerSpy.mockClear();
+
+  const withProps = (extra, cleared = []) => {
+    const config = runtimeLayerConfig();
+    Object.assign(config.props, extra);
+    cleared.forEach((key) => delete config.props[key]);
+    return config;
+  };
+  const renderMap = (layers) => (
+    <VariableInputsContext.Provider
+      value={{ setVariableInputValues: jest.fn() }}
+    >
+      <MapContextProvider>
+        <TestingComponent mapProps={{ layers }} />
+      </MapContextProvider>
+    </VariableInputsContext.Provider>
+  );
+
+  const { rerender } = render(
+    renderMap([withProps({ opacity: "0.40", maxZoom: "12", zoomLimit: "13" })]),
+  );
+  expect(await screen.findByText("Map Ready")).toBeInTheDocument();
+  await waitFor(() => expect(addLayerSpy.mock.calls.length).toBe(1));
+  const olLayer = addLayerSpy.mock.calls[0][0];
+  // Built from text as numbers.
+  expect(olLayer.getOpacity()).toBe(0.4);
+  expect(olLayer.getMaxZoom()).toBe(12);
+  expect(olLayer.get("zoomLimit")).toBe(13);
+
+  // Max Zoom edited; opacity and the Zoom Limit cleared.
+  rerender(
+    renderMap([withProps({ maxZoom: "14.0" }, ["opacity", "zoomLimit"])]),
+  );
+
+  await waitFor(() => expect(olLayer.getMaxZoom()).toBe(14));
+  expect(olLayer.getOpacity()).toBe(1);
+  expect(olLayer.get("zoomLimit")).toBeUndefined();
+  expect(addLayerSpy.mock.calls.length).toBe(1);
+  expect(removeLayerSpy.mock.calls.length).toBe(0);
+});
+
 test("runtime layer rebuilt when pluginSource.source changes", async () => {
   const addLayerSpy = jest.spyOn(Map.prototype, "addLayer");
   const removeLayerSpy = jest.spyOn(Map.prototype, "removeLayer");

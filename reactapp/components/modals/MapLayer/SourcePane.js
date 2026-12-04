@@ -640,35 +640,42 @@ const SourcePane = ({
   }, [sourceProps.type, sourceProps.source, sourceProps.props?.imageExtent]);
 
   useEffect(() => {
-    const fetchGeoJSON = async () => {
-      if (sourceProps.geojson.includes("/")) {
-        setGeoJSON(sourceProps.geojson);
-        setGeoJSONSource("url");
+    const downloadStoredGeoJSON = async () => {
+      const apiResponse = await appAPI.downloadJSON({
+        filename: sourceProps.geojson,
+        dashboard_uuid: uuid,
+      });
+      if (apiResponse.success) {
+        setGeoJSON(JSON.stringify(apiResponse.data, null, 4));
+        setSourceProps((previousSourceProps) => ({
+          ...previousSourceProps,
+          ...{ geojson: JSON.stringify(apiResponse.data) },
+        }));
+        setGeoJSONSource("custom");
       } else {
-        const apiResponse = await appAPI.downloadJSON({
-          filename: sourceProps.geojson,
-          dashboard_uuid: uuid,
-        });
-        if (apiResponse.success) {
-          setGeoJSON(JSON.stringify(apiResponse.data, null, 4));
-          setSourceProps((previousSourceProps) => ({
-            ...previousSourceProps,
-            ...{ geojson: JSON.stringify(apiResponse.data) },
-          }));
-          setGeoJSONSource("custom");
-        } else {
-          setErrorMessage("Failed to retrieve JSON");
-        }
+        setErrorMessage("Failed to retrieve JSON");
       }
     };
     if (!sourceProps.type || sourceProps.type !== "GeoJSON") return;
 
+    // The pane's own boxes write the same text to `geoJSON` and the source
+    // props, and what the author types is never reclassified: text part-way
+    // through an edit can hold a "/" without being a URL, and switching the
+    // radio would unmount the box being typed in.
     const geo = sourceProps.geojson;
-    if (
-      typeof geo === "string" &&
-      (geo.endsWith(".json") || geo.endsWith(".geojson"))
-    ) {
-      fetchGeoJSON();
+    if (geo === geoJSON) return;
+
+    // Told apart as the save tells them apart: JSON text, then a URL by the
+    // "/" in it, whatever it ends with (a query string, a `${Variable}`),
+    // then the name of one of the dashboard's stored files. JSON text is
+    // checked first because it may hold a URL of its own.
+    const text = typeof geo === "string" ? geo.trim() : "";
+    if (text.startsWith("{") || text.startsWith("[")) return;
+    if (text.includes("/")) {
+      setGeoJSON(geo);
+      setGeoJSONSource("url");
+    } else if (text.endsWith(".json") || text.endsWith(".geojson")) {
+      downloadStoredGeoJSON();
     } else if (typeof geo === "object" && geo !== null) {
       setGeoJSON(JSON.stringify(geo, null, 4));
       setSourceProps((prev) => ({
@@ -741,6 +748,10 @@ const SourcePane = ({
   function handleLayerTypeChange(e) {
     setSourceType(e);
     setPluginFetchError(null);
+    // The new source props below carry no GeoJSON, so the boxes that showed
+    // it start over, as they do for a new layer.
+    setGeoJSON("{}");
+    setGeoJSONSource("custom");
     // Secrets entered for the plugin the layer had are for that plugin only,
     // and not shown for this one. They are kept until the layer is saved
     // with another (see MapLayer), so closing without saving loses none.

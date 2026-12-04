@@ -1489,7 +1489,9 @@ The runtime validator (:py:func:`validate_feature_collection`) rejects:
   author editing the layer. The map's own extent variable is ignored, so a
   zoom cannot trigger another zoom. When several layers have it ticked, the
   last one to land wins. It is the author's setting: ``LayerConfigurationBuilder``
-  has no setter for it, and a plugin should not preset it.
+  has no setter for it, and a plugin should not preset it. The same holds for
+  the layer's **Zoom Limit**, which stops the zoom short of a small layer such
+  as a single site.
 - An argument bound to a variable input as exactly ``${Variable Name}``
   arrives in ``fetch_features`` with the variable's own type (a number,
   boolean or list), the same way a regular visualization's ``run()``

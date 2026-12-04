@@ -82,6 +82,9 @@ const TestingComponent = ({
   setErrorMessage,
   sourceProps = {},
   setSourceProps,
+  // Values a test can write into `style` from outside the pane, as a layer
+  // template or Fetch defaults does, one button each.
+  outsideStyles = [],
 }) => {
   const [style, setStyle] = useState(initialStyle);
 
@@ -97,6 +100,11 @@ const TestingComponent = ({
           setSourceProps={setSourceProps}
         />
         <p data-testid="style">{style}</p>
+        {outsideStyles.map((value) => (
+          <button key={value} type="button" onClick={() => setStyle(value)}>
+            {`Set style to ${value}`}
+          </button>
+        ))}
       </LayoutContext.Provider>
     </AppContext.Provider>
   );
@@ -346,10 +354,109 @@ test("StylePane Json bad URL", async () => {
   });
 });
 
+// The map reads any style value with a "/" in it as a URL, so the Style tab
+// has to open such a value on URL too, whatever it ends with.
+test("StylePane opens a saved style URL with a query string on URL", async () => {
+  const downloadSpy = jest.spyOn(appAPI, "downloadJSON");
+  global.fetch = jest.fn().mockResolvedValue({ ok: true });
+  const url = "https://example.com/styles/rivers.json?v=2";
+
+  render(
+    <TestingComponent initialStyle={url} sourceProps={{ type: "GeoJSON" }} />,
+  );
+
+  expect(await screen.findByLabelText("URL")).toBeChecked();
+  expect(screen.getByLabelText("URL Input")).toHaveValue(url);
+  expect(downloadSpy).not.toHaveBeenCalled();
+  // Loaded with the layer, not typed, so it is checked as it stands.
+  await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(url));
+});
+
+// Text part-way through an edit can hold a "/" without being a URL. Switching
+// to URL would unmount the box being typed in and drop the keys after it.
+test("StylePane stays on Custom while the author types a URL into it", async () => {
+  global.fetch = jest.fn().mockResolvedValue({ ok: true });
+  render(
+    <TestingComponent initialStyle="{}" sourceProps={{ type: "GeoJSON" }} />,
+  );
+
+  const textArea = await screen.findByLabelText("style-text-area");
+  await userEvent.clear(textArea);
+  await userEvent.type(textArea, "https://example.com/styles/rivers.json");
+
+  expect(screen.getByLabelText("Custom")).toBeChecked();
+  expect(screen.getByLabelText("style-text-area")).toHaveValue(
+    "https://example.com/styles/rivers.json",
+  );
+  expect(global.fetch).not.toHaveBeenCalled();
+});
+
+// A style on another site usually fails by refusing the request, which gives
+// no status to read.
+test("StylePane reports a style URL whose request is refused", async () => {
+  global.fetch = jest.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+  const mockSetErrorMessage = jest.fn();
+
+  render(
+    <TestingComponent
+      initialStyle="https://example.com/styles/rivers.json"
+      sourceProps={{ type: "GeoJSON" }}
+      setErrorMessage={mockSetErrorMessage}
+    />,
+  );
+
+  expect(await screen.findByLabelText("URL")).toBeChecked();
+  await waitFor(() => {
+    expect(mockSetErrorMessage).toHaveBeenCalledWith("Failed to retrieve JSON");
+  });
+});
+
+// A value written from outside is classified even when it matches what the
+// author last typed: the boxes no longer hold it once something else wrote.
+test("StylePane classifies an outside value that matches what was typed before", async () => {
+  global.fetch = jest.fn().mockResolvedValue({ ok: true });
+  const url = "https://example.com/styles/rivers.json";
+  render(
+    <TestingComponent
+      initialStyle="{}"
+      sourceProps={{ type: "GeoJSON" }}
+      outsideStyles={["{}", url]}
+    />,
+  );
+
+  const textArea = await screen.findByLabelText("style-text-area");
+  await userEvent.clear(textArea);
+  await userEvent.type(textArea, url);
+  expect(screen.getByLabelText("Custom")).toBeChecked();
+
+  await userEvent.click(screen.getByText("Set style to {}"));
+  await userEvent.click(screen.getByText(`Set style to ${url}`));
+
+  expect(await screen.findByLabelText("URL")).toBeChecked();
+  expect(screen.getByLabelText("URL Input")).toHaveValue(url);
+});
+
+test("StylePane keeps style text that holds a URL on Custom", async () => {
+  global.fetch = jest.fn().mockResolvedValue({ ok: true });
+  render(
+    <TestingComponent initialStyle="{}" sourceProps={{ type: "GeoJSON" }} />,
+  );
+
+  const textArea = await screen.findByLabelText("style-text-area");
+  const text = JSON.stringify({
+    default: { iconSrc: "https://example.com/icons/gauge.png" },
+  });
+  fireEvent.change(textArea, { target: { value: text } });
+
+  expect(await screen.findByTestId("style")).toHaveTextContent(text);
+  expect(screen.getByLabelText("Custom")).toBeChecked();
+  expect(global.fetch).not.toHaveBeenCalled();
+});
+
 test("StylePane Updating Existing GeoJSON", async () => {
   const mockDownloadJSON = jest.fn();
   jest.spyOn(appAPI, "downloadJSON").mockImplementation(mockDownloadJSON);
-  mockDownloadJSON.mockResolvedValue({ data: exampleStyle });
+  mockDownloadJSON.mockResolvedValue({ success: true, data: exampleStyle });
 
   render(
     <TestingComponent
@@ -363,6 +470,26 @@ test("StylePane Updating Existing GeoJSON", async () => {
   await waitFor(async () => {
     expect(textbox.value).toStrictEqual(JSON.stringify(exampleStyle, null, 4));
   });
+});
+
+// A stored style that cannot be downloaded keeps its name, so the layer keeps
+// the style it was saved with instead of losing it unseen.
+test("StylePane keeps a stored style it cannot download", async () => {
+  jest.spyOn(appAPI, "downloadJSON").mockResolvedValue({ success: false });
+  const mockSetErrorMessage = jest.fn();
+
+  render(
+    <TestingComponent
+      initialStyle="stored_style.json"
+      sourceProps={{ type: "GeoJSON" }}
+      setErrorMessage={mockSetErrorMessage}
+    />,
+  );
+
+  await waitFor(() => {
+    expect(mockSetErrorMessage).toHaveBeenCalledWith("Failed to retrieve JSON");
+  });
+  expect(screen.getByTestId("style")).toHaveTextContent("stored_style.json");
 });
 
 test("StylePane Styling not available", async () => {
@@ -652,6 +779,7 @@ TestingComponent.propTypes = {
   setErrorMessage: PropTypes.func,
   sourceProps: PropTypes.object,
   setSourceProps: PropTypes.func,
+  outsideStyles: PropTypes.arrayOf(PropTypes.string),
 };
 
 GeoTIFFTestHarness.propTypes = {
