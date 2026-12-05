@@ -6,6 +6,7 @@ import {
 import { useContext } from "react";
 import { TabContext } from "components/contexts/Contexts";
 import styled from "styled-components";
+import { useContentAreaRef } from "components/layout/headerMode";
 import Alert from "react-bootstrap/Alert";
 
 /**
@@ -17,8 +18,8 @@ import Alert from "react-bootstrap/Alert";
  */
 export const getAlertTopOffset = (hasTabBar) =>
   hasTabBar
-    ? "calc(var(--ts-header-height) + var(--ts-tab-bar-height) + 1rem)"
-    : "calc(var(--ts-header-height) + 1rem)";
+    ? "max(1rem, calc(var(--ts-content-top) + var(--ts-tab-bar-height) + 1rem))"
+    : "max(1rem, calc(var(--ts-content-top) + 1rem))";
 
 const StyledAbsDiv = styled.div`
   /* Fixed rather than absolute so the offset from the header and tab bar — both
@@ -43,9 +44,11 @@ function DashboardLayoutAlerts() {
   // The landing page renders this component too, where there is no TabContext.
   const tabContext = useContext(TabContext);
   const hasTabBar = (tabContext?.tabs?.length ?? 0) > 1;
+  const contentAreaRef = useContentAreaRef();
 
   return (
     <StyledAbsDiv
+      ref={contentAreaRef}
       data-testid="layout-alerts"
       $topOffset={getAlertTopOffset(hasTabBar)}
     >
