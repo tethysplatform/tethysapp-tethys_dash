@@ -1,4 +1,11 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import ImageSequence from "components/visualizations/ImageSequence";
 
 const urls = [
@@ -155,4 +162,111 @@ it("shows loading for new activeUrl that has not loaded yet", () => {
   updatedImages.forEach((img) => {
     expect(img.style.visibility).toBe("hidden");
   });
+});
+
+it("enlarges the current frame and follows the slider while open", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(
+    <ImageSequence
+      urls={urls}
+      activeUrl={urls[0]}
+      alt="sequence"
+      enlargeOnClick
+    />,
+  );
+  const images = screen.getAllByAltText("sequence");
+  images.forEach((img) => fireEvent.load(img));
+
+  // Only the frame on show can be clicked.
+  expect(screen.getAllByRole("button", { name: "sequence" })).toHaveLength(1);
+  await user.click(screen.getByRole("button", { name: "sequence" }));
+
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByAltText("sequence").src).toBe(urls[0]);
+
+  rerender(
+    <ImageSequence
+      urls={urls}
+      activeUrl={urls[2]}
+      alt="sequence"
+      enlargeOnClick
+    />,
+  );
+  expect(within(screen.getByRole("dialog")).getByAltText("sequence").src).toBe(
+    urls[2],
+  );
+});
+
+it("does not enlarge a frame that is still loading", () => {
+  render(
+    <ImageSequence
+      urls={urls}
+      activeUrl={urls[0]}
+      alt="sequence"
+      enlargeOnClick
+    />,
+  );
+
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+});
+
+it("keeps the last frame enlarged while the next one loads", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(
+    <ImageSequence
+      urls={urls}
+      activeUrl={urls[0]}
+      alt="sequence"
+      enlargeOnClick
+    />,
+  );
+  fireEvent.load(screen.getAllByAltText("sequence")[0]);
+  await user.click(screen.getByRole("button", { name: "sequence" }));
+  await screen.findByRole("dialog");
+
+  rerender(
+    <ImageSequence
+      urls={urls}
+      activeUrl={urls[1]}
+      alt="sequence"
+      enlargeOnClick
+    />,
+  );
+
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByAltText("sequence").src).toBe(urls[0]);
+});
+
+it("closes the enlarged view on a frame that fails", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(
+    <ImageSequence
+      urls={urls}
+      activeUrl={urls[0]}
+      alt="sequence"
+      enlargeOnClick
+    />,
+  );
+  fireEvent.load(screen.getAllByAltText("sequence")[0]);
+  await user.click(screen.getByRole("button", { name: "sequence" }));
+  await screen.findByRole("dialog");
+
+  rerender(
+    <ImageSequence
+      urls={urls}
+      activeUrl={urls[1]}
+      alt="sequence"
+      enlargeOnClick
+    />,
+  );
+  // The open view still shows the first frame, so the only image of the
+  // second is the tile's.
+  const frame = screen
+    .getAllByAltText("sequence")
+    .find((img) => img.src === urls[1]);
+  fireEvent.error(frame);
+
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
 });

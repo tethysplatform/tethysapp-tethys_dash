@@ -897,3 +897,40 @@ test("Setting descriptions sit in an info tooltip left of the label", async () =
     await screen.findByText(/only the scrollbar is hidden/),
   ).toBeInTheDocument();
 });
+
+test("Click to Enlarge is offered for image visualizations and toggles the setting", async () => {
+  for (const vizType of ["image", "imageSequence", "imageCollection"]) {
+    const { unmount } = render(
+      createLoadedComponent({
+        children: <TestingComponent vizType={vizType} />,
+        options: { inDataViewerMode: true },
+      }),
+    );
+
+    const checkbox = await screen.findByLabelText("Click to Enlarge Input");
+    expect(checkbox.checked).toBe(false);
+
+    await userEvent.click(checkbox);
+    await expectSettings(JSON.stringify({ enlargeOnClick: true }));
+
+    await userEvent.click(checkbox);
+    await expectSettings(JSON.stringify({}));
+    unmount();
+  }
+});
+
+test("Click to Enlarge is not offered for other visualizations", async () => {
+  render(
+    createLoadedComponent({
+      children: <TestingComponent vizType="plotly" />,
+      options: { inDataViewerMode: true },
+    }),
+  );
+
+  expect(
+    await screen.findByLabelText("Fill Viewport Input"),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByLabelText("Click to Enlarge Input"),
+  ).not.toBeInTheDocument();
+});

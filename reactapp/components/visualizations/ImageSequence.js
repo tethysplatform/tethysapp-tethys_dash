@@ -1,6 +1,9 @@
 import PropTypes from "prop-types";
 import styled from "styled-components";
-import { memo, useState, useCallback } from "react";
+import { memo, useState, useCallback, useEffect } from "react";
+import EnlargedImage, {
+  enlargeProps,
+} from "components/visualizations/EnlargedImage";
 
 const Container = styled.div`
   position: relative;
@@ -30,9 +33,12 @@ const ImageSequence = ({
   alt,
   imageError,
   visualizationRef,
+  enlargeOnClick,
 }) => {
   const [loadedUrls, setLoadedUrls] = useState(() => new Set());
   const [errorUrls, setErrorUrls] = useState(() => new Set());
+  // Open on the current frame, following the slider while open.
+  const [enlarged, setEnlarged] = useState(false);
 
   const onLoad = useCallback((url) => {
     setLoadedUrls((prev) => {
@@ -55,6 +61,12 @@ const ImageSequence = ({
   const activeHasError = errorUrls.has(activeUrl);
   const activeIsLoading = !loadedUrls.has(activeUrl) && !activeHasError;
 
+  // Closed if the setting is turned off, as entering edit mode does, or the
+  // slider reaches a frame that failed.
+  useEffect(() => {
+    if (!enlargeOnClick || activeHasError) setEnlarged(false);
+  }, [enlargeOnClick, activeHasError]);
+
   return (
     <Container>
       {activeHasError && (
@@ -69,6 +81,7 @@ const ImageSequence = ({
       )}
       {urls.map((url) => {
         const isActive = url === activeUrl;
+        const isShown = isActive && !activeHasError && !activeIsLoading;
         return (
           <StyledImg
             key={url}
@@ -77,15 +90,24 @@ const ImageSequence = ({
             ref={isActive ? visualizationRef : undefined}
             onLoad={() => onLoad(url)}
             onError={() => onError(url)}
+            {...(enlargeOnClick && isShown
+              ? enlargeProps(() => setEnlarged(true), alt)
+              : {})}
             style={{
-              visibility:
-                isActive && !activeHasError && !activeIsLoading
-                  ? "visible"
-                  : "hidden",
+              visibility: isShown ? "visible" : "hidden",
             }}
           />
         );
       })}
+      {enlargeOnClick && (
+        <EnlargedImage
+          show={enlarged}
+          // While the next frame loads, the open view keeps the last one.
+          source={!activeHasError && !activeIsLoading ? activeUrl : null}
+          alt={alt}
+          onHide={() => setEnlarged(false)}
+        />
+      )}
     </Container>
   );
 };
@@ -95,6 +117,7 @@ ImageSequence.propTypes = {
   activeUrl: PropTypes.string.isRequired,
   alt: PropTypes.string,
   imageError: PropTypes.string,
+  enlargeOnClick: PropTypes.bool, // a click opens the frame larger, in front
   visualizationRef: PropTypes.oneOfType([
     PropTypes.func,
     PropTypes.shape({ current: PropTypes.any }),

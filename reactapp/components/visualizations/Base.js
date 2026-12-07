@@ -117,6 +117,13 @@ export const Visualization = memo(
     dataviewerViz,
     refreshCount,
   }) => {
+    // Clicking an image enlarges it only while viewing: in edit mode a click
+    // on a tile selects, drags or resizes it, and the editor's preview is
+    // already in a modal.
+    const { isEditing } = useContext(EditingContext) ?? {};
+    const enlargeOnClick =
+      !!vizMetadata.enlargeOnClick && !isEditing && !dataviewerViz;
+
     if (progressMessage && vizType === "loader") {
       const msgObj = JSON.parse(progressMessage);
       const { message, percentageComplete } = msgObj;
@@ -157,6 +164,7 @@ export const Visualization = memo(
             imageError={vizData.imageError}
             visualizationRef={vizRef}
             keepAspectRatio={!!vizMetadata.enforceAspectRatio}
+            enlargeOnClick={enlargeOnClick}
           />
         );
       case "imageSequence":
@@ -167,6 +175,7 @@ export const Visualization = memo(
             alt={vizData.alt}
             imageError={vizData.imageError}
             visualizationRef={vizRef}
+            enlargeOnClick={enlargeOnClick}
           />
         );
       case "imageCollection":
@@ -177,6 +186,7 @@ export const Visualization = memo(
             columns={vizData.columns}
             imageError={vizData.imageError}
             visualizationRef={vizRef}
+            enlargeOnClick={enlargeOnClick}
           />
         );
       case "text":
