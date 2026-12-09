@@ -25,6 +25,7 @@ import {
   applyLegacyRasterStyleRules,
   applySecretArgRules,
 } from "components/dashboard/importIdentity";
+import { migrateGridItemAnnotationLayers } from "components/map/annotationGroups";
 import DashboardItemDropdown from "components/dashboard/DashboardItemDropdown";
 import BaseVisualization from "components/visualizations/Base";
 import { confirm } from "components/inputs/DeleteConfirmation";
@@ -340,6 +341,11 @@ export const handleGridItemImport = async (
   // carried into this dashboard. The arg arrives blank and the author enters
   // the secret again. Blanked first, so nothing below handles the value.
   importedGridItem = applySecretArgRules(importedGridItem, secretArgsOf);
+
+  // A file exported while annotations were still a layer type carries them in
+  // `layers`; they now live in the map's settings. Moved before the walk below,
+  // so an annotation layer is never validated or uploaded as a data layer.
+  importedGridItem = migrateGridItemAnnotationLayers(importedGridItem);
 
   if (importedGridItem.source === "Map") {
     if (
