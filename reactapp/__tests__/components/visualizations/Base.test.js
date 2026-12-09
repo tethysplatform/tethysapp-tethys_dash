@@ -3171,3 +3171,42 @@ describe("a tile's secrets", () => {
     expect(bodies.map((body) => body.args)).toEqual([{}]);
   });
 });
+
+describe("Click to Enlarge", () => {
+  const renderImage = ({ isEditing, dataviewerViz } = {}) =>
+    render(
+      <EditingContext.Provider value={{ isEditing: !!isEditing }}>
+        <Visualization
+          vizType="image"
+          vizData={{ source: "https://example.com/plume.png", alt: "Plume" }}
+          vizMetadata={{ enlargeOnClick: true }}
+          dataviewerViz={dataviewerViz}
+        />
+      </EditingContext.Provider>,
+    );
+
+  it("lets a viewer click the image", () => {
+    renderImage();
+
+    expect(screen.getByAltText("Plume")).toHaveAttribute(
+      "data-enlargeable",
+      "true",
+    );
+  });
+
+  it("is off while the dashboard is being edited", () => {
+    renderImage({ isEditing: true });
+
+    expect(screen.getByAltText("Plume")).not.toHaveAttribute(
+      "data-enlargeable",
+    );
+  });
+
+  it("is off in the editor's preview", () => {
+    renderImage({ dataviewerViz: true });
+
+    expect(screen.getByAltText("Plume")).not.toHaveAttribute(
+      "data-enlargeable",
+    );
+  });
+});

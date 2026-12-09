@@ -2,6 +2,7 @@ import { useRef } from "react";
 import PropTypes from "prop-types";
 import NormalInput from "components/inputs/NormalInput";
 import CheckboxInput from "components/inputs/CheckboxInput";
+import { ENLARGEABLE_VIZ_TYPES } from "components/visualizations/EnlargedImage";
 import BorderSettings from "components/modals/DataViewer/BorderSettings";
 import BackgroundSettings from "components/modals/DataViewer/BackgroundSettings";
 import Alert from "react-bootstrap/Alert";
@@ -193,6 +194,16 @@ function SettingsPane({
     });
   };
 
+  const onEnlargeOnClickChange = (checked) => {
+    setSettings((prev) => {
+      if (checked) {
+        return { ...prev, enlargeOnClick: true };
+      }
+      const { enlargeOnClick, ...rest } = prev;
+      return rest;
+    });
+  };
+
   const onEnforceAspectRatioChange = (checked) => {
     if (
       checked &&
@@ -265,6 +276,16 @@ function SettingsPane({
           onChange={onHideScrollbarChange}
           divProps={{ style: { marginBottom: ".5rem" } }}
           infoTip="Text that does not fit still scrolls with the mouse wheel or touch; only the scrollbar is hidden."
+        />
+      )}
+      {ENLARGEABLE_VIZ_TYPES.includes(vizType) && (
+        <CheckboxInput
+          label="Click to Enlarge"
+          type="checkbox"
+          value={!!settings.enlargeOnClick}
+          onChange={onEnlargeOnClickChange}
+          divProps={{ style: { marginBottom: ".5rem" } }}
+          infoTip="Clicking the image opens it larger, in front of the dashboard. Works while viewing the dashboard, not while editing it."
         />
       )}
       <CustomMessaging
