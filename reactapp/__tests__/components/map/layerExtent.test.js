@@ -21,14 +21,17 @@ import {
   ZOOM_TO_LAYER_MAX_ZOOM,
 } from "components/map/layerExtent";
 import { ensureProjection } from "components/map/projections";
+import { MERCATOR_HALF_WORLD } from "components/map/utilities";
+import { inView } from "ol/layer/Layer";
 
 const mercator = getProjection("EPSG:3857");
 
 // The current view a lazily loading vector source is asked to load for.
 const frame = { extent: mercator.getExtent(), resolution: 1000 };
 
-const vectorLayer = (coords) =>
+const vectorLayer = (coords, options = {}) =>
   new VectorLayer({
+    ...options,
     source: new VectorSource({
       features: coords.map((c) => new Feature(new Point(c))),
     }),
@@ -464,5 +467,238 @@ describe("zoomToLayer", () => {
     expect(await zoomToLayer(map, layer)).toBe(true);
     expect(fitOld).not.toHaveBeenCalled();
     expect(fitNew).toHaveBeenCalledWith([-10, -5, 10, 5], expect.anything());
+  });
+
+  describe("Zoom Limit and the layer's visible range", () => {
+    // Fit and animate without their 250 ms, so a test can read where the view
+    // lands. Both remain spies on the real methods.
+    const landImmediately = (view) => ({
+      fit: jest
+        .spyOn(view, "fit")
+        .mockImplementation((extent, options) =>
+          View.prototype.fit.call(view, extent, { ...options, duration: 0 }),
+        ),
+      animate: jest
+        .spyOn(view, "animate")
+        .mockImplementation((options) =>
+          View.prototype.animate.call(view, { ...options, duration: 0 }),
+        ),
+    });
+    const newView = (options = {}) =>
+      new View({
+        projection: "EPSG:3857",
+        center: [0, 0],
+        zoom: 2,
+        ...options,
+      });
+    // Whether OpenLayers draws the layer where the view landed.
+    const drawnAt = (layer, view) =>
+      inView(layer.getLayerState(), {
+        resolution: view.getResolution(),
+        zoom: view.getZoom(),
+      });
+    // Fits at about zoom 3.8 on the 400x300 test map.
+    const wide = [
+      [-2e6, -1e6],
+      [2e6, 1e6],
+    ];
+
+    test("a lone point stops at its Zoom Limit", async () => {
+      const view = newView();
+      const { fit } = landImmediately(view);
+      await zoomToLayer(
+        makeMap(view),
+        vectorLayer([[5, 5]], { zoomLimit: 13 }),
+      );
+      expect(fit).toHaveBeenCalledWith(
+        [5, 5, 5, 5],
+        expect.objectContaining({ maxZoom: 13 }),
+      );
+      expect(view.getZoom()).toBeCloseTo(13, 6);
+    });
+
+    test("a layer that fits further out still fits its whole extent", async () => {
+      const view = newView();
+      const { fit } = landImmediately(view);
+      await zoomToLayer(makeMap(view), vectorLayer(wide, { zoomLimit: 13 }));
+      expect(fit).toHaveBeenCalledWith(
+        [-2e6, -1e6, 2e6, 1e6],
+        expect.objectContaining({ maxZoom: 13 }),
+      );
+      expect(view.getZoom()).toBeLessThan(4);
+    });
+
+    test("a limit saved as text the build left unconverted still applies", async () => {
+      const view = newView();
+      const fit = jest.spyOn(view, "fit");
+      // A stand-in for a layer whose props never went through the build.
+      const layer = vectorLayer([[5, 5]]);
+      layer.set("zoomLimit", "13.0");
+      await zoomToLayer(makeMap(view), layer);
+      expect(fit).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ maxZoom: 13 }),
+      );
+    });
+
+    test("a limit past the view's own maximum stops at the view's", async () => {
+      const view = newView({ maxZoom: 18 });
+      const fit = jest.spyOn(view, "fit");
+      await zoomToLayer(
+        makeMap(view),
+        vectorLayer([[5, 5]], { zoomLimit: 20 }),
+      );
+      expect(fit).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ maxZoom: 18 }),
+      );
+    });
+
+    test("the layer's Max Zoom wins over a closer Zoom Limit", async () => {
+      const view = newView();
+      landImmediately(view);
+      const layer = vectorLayer([[5, 5]], { maxZoom: 12, zoomLimit: 14 });
+      await zoomToLayer(makeMap(view), layer);
+      expect(view.getZoom()).toBeLessThanOrEqual(12);
+      expect(view.getZoom()).toBeCloseTo(12, 5);
+      expect(drawnAt(layer, view)).toBe(true);
+    });
+
+    test("a fractional Max Zoom does not hide the layer it was fitted to", async () => {
+      // Fitted straight to 14.5, OpenLayers lands at 14.500000000000002.
+      const view = newView();
+      landImmediately(view);
+      const layer = vectorLayer([[5, 5]], { maxZoom: 14.5 });
+      await zoomToLayer(makeMap(view), layer);
+      expect(drawnAt(layer, view)).toBe(true);
+    });
+
+    test("a Min Resolution stops the zoom where the layer is still drawn", async () => {
+      const view = newView();
+      landImmediately(view);
+      const layer = vectorLayer([[5, 5]], { minResolution: 10 });
+      await zoomToLayer(makeMap(view), layer);
+      expect(view.getResolution()).toBeGreaterThanOrEqual(10);
+      expect(drawnAt(layer, view)).toBe(true);
+    });
+
+    test("a Min Zoom past the fit zooms in where the map already is", async () => {
+      const view = newView({ center: [500000, 200000] });
+      const { fit, animate } = landImmediately(view);
+      const layer = vectorLayer(wide, { minZoom: 10 });
+      await zoomToLayer(makeMap(view), layer);
+      expect(fit).not.toHaveBeenCalled();
+      expect(animate).toHaveBeenCalledWith(
+        expect.objectContaining({ center: [500000, 200000] }),
+      );
+      expect(view.getZoom()).toBeGreaterThan(10);
+      expect(view.getZoom()).toBeCloseTo(10, 5);
+      expect(drawnAt(layer, view)).toBe(true);
+    });
+
+    test("a Min Zoom past the fit centres on the layer when the map is elsewhere", async () => {
+      const view = newView({ center: [8e6, 8e6] });
+      const { animate } = landImmediately(view);
+      const layer = vectorLayer(wide, { minZoom: 10 });
+      await zoomToLayer(makeMap(view), layer);
+      expect(animate).toHaveBeenCalledWith(
+        expect.objectContaining({ center: [0, 0] }),
+      );
+      expect(drawnAt(layer, view)).toBe(true);
+    });
+
+    test("a map panned a world east zooms in place, not a world back", async () => {
+      const east = [500000 + 2 * MERCATOR_HALF_WORLD, 200000];
+      const view = newView({ center: east });
+      const { animate } = landImmediately(view);
+      await zoomToLayer(makeMap(view), vectorLayer(wide, { minZoom: 10 }));
+      expect(animate).toHaveBeenCalledWith(
+        expect.objectContaining({ center: east }),
+      );
+    });
+
+    test("a Max Resolution past the fit zooms in to where the layer is drawn", async () => {
+      const view = newView();
+      const { animate } = landImmediately(view);
+      const layer = vectorLayer(wide, { maxResolution: 1000 });
+      await zoomToLayer(makeMap(view), layer);
+      expect(animate).toHaveBeenCalled();
+      expect(view.getResolution()).toBeLessThan(1000);
+      expect(view.getResolution()).toBeCloseTo(1000, 1);
+      expect(drawnAt(layer, view)).toBe(true);
+    });
+
+    test("the layer's Min Zoom wins over a further-out Zoom Limit", async () => {
+      const view = newView();
+      const { fit } = landImmediately(view);
+      const layer = vectorLayer([[5, 5]], { zoomLimit: 8, minZoom: 10 });
+      await zoomToLayer(makeMap(view), layer);
+      expect(fit).toHaveBeenCalled();
+      expect(view.getZoom()).toBeGreaterThan(10);
+      expect(view.getZoom()).toBeCloseTo(10, 5);
+      expect(drawnAt(layer, view)).toBe(true);
+    });
+
+    test("a visible range with nothing in it is ignored", async () => {
+      // Drawn above 14 and at or below 10: never drawn, so it cannot steer.
+      const view = newView();
+      const fit = jest.spyOn(view, "fit");
+      const animate = jest.spyOn(view, "animate");
+      await zoomToLayer(
+        makeMap(view),
+        vectorLayer([[5, 5]], { minZoom: 14, maxZoom: 10 }),
+      );
+      expect(fit).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ maxZoom: ZOOM_TO_LAYER_MAX_ZOOM }),
+      );
+      expect(animate).not.toHaveBeenCalled();
+    });
+
+    test("a rotated map is judged at the zoom it really fits at", async () => {
+      // Turned 45 degrees, `wide` fits at about 3.2 instead of 3.8. A Min Zoom
+      // between the two needs the zoom-in; judged unrotated, the fit would
+      // land at 3.2 and hide the layer.
+      const view = newView({ rotation: Math.PI / 4 });
+      const { animate } = landImmediately(view);
+      const layer = vectorLayer(wide, { minZoom: 3.5 });
+      await zoomToLayer(makeMap(view), layer);
+      expect(animate).toHaveBeenCalled();
+      expect(drawnAt(layer, view)).toBe(true);
+    });
+
+    test("a rotated map that already fits inside the range just fits", async () => {
+      const view = newView({ rotation: Math.PI / 4 });
+      const { fit, animate } = landImmediately(view);
+      const layer = vectorLayer(wide, { minZoom: 3 });
+      await zoomToLayer(makeMap(view), layer);
+      expect(fit).toHaveBeenCalled();
+      expect(animate).not.toHaveBeenCalled();
+      expect(drawnAt(layer, view)).toBe(true);
+    });
+  });
+
+  test("does not fit once the caller says the fit is no longer wanted", async () => {
+    const view = new View({ projection: "EPSG:3857", center: [0, 0], zoom: 2 });
+    const fit = jest.spyOn(view, "fit");
+    let headerArrives;
+    const layer = rasterLayer(
+      () =>
+        new Promise((resolve) => {
+          headerArrives = () =>
+            resolve({ extent: [-10, -5, 10, 5], projection: "EPSG:4326" });
+        }),
+    );
+    let current = true;
+    const zooming = zoomToLayer(makeMap(view), layer, {
+      isCurrent: () => current,
+    });
+
+    // Something newer replaced the layer while its header was on its way.
+    current = false;
+    headerArrives();
+
+    expect(await zooming).toBe(false);
+    expect(fit).not.toHaveBeenCalled();
   });
 });

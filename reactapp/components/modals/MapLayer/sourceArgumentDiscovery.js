@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  getDependentVariableInputs,
+  findReferencedVariableInputNames,
   updateObjectWithVariableInputs,
 } from "components/visualizations/utilities";
 import { sourcePropertiesOptions } from "components/map/utilities";
@@ -150,7 +150,11 @@ function resolveValue({
   // `updateObjectWithVariableInputs` substitutes with `?? ""`, so it keeps 0 and
   // false. Testing falsiness here would refuse to read a url the renderer
   // resolves perfectly well - only an absent or blank value really collapses.
-  const unsatisfied = getDependentVariableInputs(String(value)).some((name) => {
+  // Read by name, with the substituter's own tokenizer: `${Run:0:8}` needs Run.
+  const unsatisfied = findReferencedVariableInputNames(
+    value,
+    variableInputValues,
+  ).some((name) => {
     const provided = (variableInputValues ?? {})[name];
     return provided === undefined || provided === null || provided === "";
   });

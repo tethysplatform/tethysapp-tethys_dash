@@ -19,6 +19,12 @@ const visualizations = [
       { source: "picker_a", type: "variable_input", args: { region: "text" } },
       { source: "picker_b", type: "variable_input", args: { station: "text" } },
       { source: "picker_c", type: "variable_input", args: { other: "text" } },
+      {
+        source: "picker_optional",
+        type: "variable_input",
+        args: { region: "text" },
+        optional_args: ["region"],
+      },
       { source: "plot", type: "plotly", args: { station: "text" } },
     ],
   },
@@ -230,15 +236,28 @@ it("loads a chain in waves, resolving each wave's args from the last", async () 
     visualizations,
     variableInputValues: { Basin: "willamette" },
     onProgress,
+    dashboardUUID: "dash-uuid",
   });
 
+  // Each request names the dashboard and the variable input's own tile. A
+  // preload for a caller who may not edit sends a viewer's args alone.
   expect(spy.mock.calls.map(([itemData]) => itemData)).toEqual([
     {
+      dashboard: "dash-uuid",
+      tile: "picker_a",
       source: "picker_a",
       args: { region: "willamette" },
       requestId: "picker_a",
+      allArgs: false,
     },
-    { source: "picker_b", args: { station: "west" }, requestId: "picker_b" },
+    {
+      dashboard: "dash-uuid",
+      tile: "picker_b",
+      source: "picker_b",
+      args: { station: "west" },
+      requestId: "picker_b",
+      allArgs: false,
+    },
   ]);
   expect(result.values).toEqual({ Region: "west", Station: "west-1" });
   expect(onProgress.mock.calls.map(([progress]) => progress)).toEqual([
@@ -288,6 +307,98 @@ it("skips cyclic and unresolvable plugin variable inputs", async () => {
 
   expect(spy).not.toHaveBeenCalled();
   expect(result.values).toEqual({});
+});
+
+it("runs a plugin variable input whose only empty variable is an optional arg", async () => {
+  const spy = mockPlugins({
+    picker_optional: viResponse({ variable_name: "Gauge", initial_value: "g" }),
+    picker_a: viResponse({ variable_name: "A", initial_value: "a" }),
+  });
+
+  const result = await preloadPluginVariableInputs({
+    tabs: [
+      {
+        id: 1,
+        gridItems: [
+          gridItem("picker_optional", { region: "${Area}" }),
+          // The same empty variable in a required arg still waits.
+          gridItem("picker_a", { region: "${Area}" }),
+          // No feature is in scope before the dashboard renders.
+          gridItem("picker_optional", { region: "${feature.huc}" }, "feature"),
+        ],
+      },
+    ],
+    visualizations,
+  });
+
+  expect(
+    spy.mock.calls.map(([request]) => [request.source, request.args]),
+  ).toEqual([["picker_optional", { region: "" }]]);
+  expect(result.values).toEqual({ Gauge: "g" });
+});
+
+it("waits for an optional variable that another plugin variable input publishes", async () => {
+  const spy = mockPlugins({
+    picker_b: viResponse({ variable_name: "Area", initial_value: "basin" }),
+    picker_optional: (request) =>
+      viResponse({
+        variable_name: "Gauge",
+        initial_value: request.args.region,
+      }),
+  });
+
+  const result = await preloadPluginVariableInputs({
+    tabs: [
+      {
+        id: 1,
+        gridItems: [
+          gridItem("picker_optional", { region: "${Area}" }),
+          gridItem("picker_b", {}),
+        ],
+      },
+    ],
+    visualizations,
+  });
+
+  expect(
+    spy.mock.calls.map(([request]) => [request.source, request.args]),
+  ).toEqual([
+    ["picker_b", {}],
+    ["picker_optional", { region: "basin" }],
+  ]);
+  expect(result.values).toEqual({ Area: "basin", Gauge: "basin" });
+});
+
+it("treats an optional arg holding only a slice like one holding the token", async () => {
+  const spy = mockPlugins({
+    picker_b: viResponse({ variable_name: "Area", initial_value: "basin" }),
+    picker_optional: (request) =>
+      viResponse({
+        variable_name: "Gauge",
+        initial_value: request.args.region,
+      }),
+  });
+
+  const result = await preloadPluginVariableInputs({
+    tabs: [
+      {
+        id: 1,
+        gridItems: [
+          gridItem("picker_optional", { region: "${Area:0:3}" }),
+          gridItem("picker_b", {}),
+        ],
+      },
+    ],
+    visualizations,
+  });
+
+  expect(
+    spy.mock.calls.map(([request]) => [request.source, request.args]),
+  ).toEqual([
+    ["picker_b", {}],
+    ["picker_optional", { region: "bas" }],
+  ]);
+  expect(result.values).toEqual({ Area: "basin", Gauge: "bas" });
 });
 
 it("leaves a failing plugin to its tile and keeps going", async () => {
@@ -451,4 +562,40 @@ it("writes nothing once abandoned", async () => {
   });
   expect(result.values).toEqual({});
   expect(result.owners).toEqual({});
+});
+
+it("runs a plugin variable input whose args slice another input", async () => {
+  const spy = mockPlugins({
+    picker_a: viResponse({ variable_name: "Region", initial_value: "west" }),
+    picker_b: viResponse({ variable_name: "Station", initial_value: "s1" }),
+  });
+
+  const result = await preloadPluginVariableInputs({
+    tabs: [
+      {
+        id: 1,
+        gridItems: [
+          gridItem("picker_b", { station: "${Region:0:2}" }),
+          gridItem("picker_a", { region: "${Basin: -3}" }),
+        ],
+      },
+    ],
+    visualizations,
+    variableInputValues: { Basin: "willamette" },
+  });
+
+  expect(spy.mock.calls.map(([itemData]) => itemData.args)).toEqual([
+    { region: "tte" },
+    { station: "we" },
+  ]);
+  expect(result.values).toEqual({ Region: "west", Station: "s1" });
+  // The tile finds the request under its raw, sliced args.
+  expect(
+    takeFor(
+      "picker_b",
+      "picker_b",
+      { station: "${Region:0:2}" },
+      { Region: "west" },
+    ).settled,
+  ).toBe(true);
 });

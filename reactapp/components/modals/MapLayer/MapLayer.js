@@ -4,7 +4,14 @@ import useSourceArgumentDiscovery from "components/modals/MapLayer/sourceArgumen
 import Modal from "react-bootstrap/Modal";
 import styled from "styled-components";
 import Button from "react-bootstrap/Button";
-import { useState, useRef, useContext, useEffect, useCallback } from "react";
+import {
+  useState,
+  useRef,
+  useContext,
+  useEffect,
+  useCallback,
+  useMemo,
+} from "react";
 import Alert from "react-bootstrap/Alert";
 import Tab from "react-bootstrap/Tab";
 import Tabs from "react-bootstrap/Tabs";
@@ -20,8 +27,10 @@ import StylePane, {
 import LabelsPane from "components/modals/MapLayer/LabelsPane";
 import PopupConfigPane from "components/modals/MapLayer/PopupConfigPane";
 import PopupLayoutEditor from "components/modals/MapLayer/PopupLayoutEditor";
+import { useDiscardSecretsEntered } from "components/inputs/SecretInput";
 import {
   AppContext,
+  GridItemContext,
   LayoutContext,
   TabContext,
   VariableInputsContext,
@@ -59,7 +68,9 @@ import {
   checkRequiredKeys,
 } from "components/modals/utilities";
 import {
+  dataRequestArgs,
   findSelectOptionByValue,
+  pendingSecretArgs,
   updateObjectWithVariableInputs,
 } from "components/visualizations/utilities";
 import { useMapContext } from "components/contexts/MapContext";
@@ -73,10 +84,26 @@ const StyledModalHeader = styled(Modal.Header)`
   height: 7%;
 `;
 
+// DataViewer.css, loaded with the app, makes every .tab-content and .tab-pane
+// as tall as its parent and scrollable. Here the parent is this body, so the
+// tab content was a whole body tall but sat below the tab headers: the tab
+// scrolled, and the body scrolled again by the headers' height to show the
+// tab's bottom. As a column, the body keeps the headers in place and gives the
+// tab content only the space beneath them, so the shown tab is the one thing
+// that scrolls.
 const StyledModalBody = styled(Modal.Body)`
   max-height: 70vh;
   height: 70vh;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+
+  & > .tab-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
+    overflow-y: auto;
+  }
 `;
 
 // Laid over the Layer Templates row rather than in the footer's flow, so a
@@ -340,11 +367,27 @@ const MapLayerModal = ({
   const styleContainerRef = useRef(null);
   const labelsContainerRef = useRef(null);
   const outlineContainerRef = useRef(null);
-  const { csrf, mapLayerTemplates, dynamicMapLayers } = useContext(AppContext);
-  const { uuid, editable: hostDashboardEditable } = useContext(LayoutContext);
+  const { mapLayerTemplates, dynamicMapLayers } = useContext(AppContext);
+  const {
+    uuid,
+    editable: hostDashboardEditable,
+    pendingSecrets,
+    discardPendingSecrets,
+  } = useContext(LayoutContext);
   const { variableInputValues, variableInputDateFormats } = useContext(
     VariableInputsContext,
   );
+  // What the editor's plugin requests name besides the dashboard: the Map tile
+  // the layer belongs to, on a tab or in a layer popup, and the layer, once it
+  // has been saved -- the server has no layer by a new one's id yet.
+  const { gridItemUUID } = useContext(GridItemContext) ?? {};
+  const savedLayerId = layerInfo?.layerProps?.layerId;
+  // The layerId a dynamic layer is saved with. A new one is given its id now,
+  // not when first saved, so a secret entered before then is pending under
+  // the id the layer is saved with (see DashboardLoader).
+  const [draftLayerId] = useState(uuidv4);
+  const layerId = (savedLayerId ?? layerProps?.layerId) || draftLayerId;
+  const discardSecretsEntered = useDiscardSecretsEntered();
   const mapContext = useMapContext();
   // The popup layout editor and the runtime popup modal both mount their reused
   // dashboard layout under a synthetic tab, and this modal is opened from inside
@@ -354,6 +397,43 @@ const MapLayerModal = ({
   // meaning and the tab is hidden rather than silently mis-resolving.
   const activeTabId = useContext(TabContext)?.activeTabId;
   const inPopupLayout = activeTabId === POPUP_TAB_ID;
+  // Whether the layer saves as a dynamic plugin layer -- the one test saveLayer
+  // uses, so the Layer tab offers Zoom To Layer On Change on every layer the
+  // runtime fetcher will read, whatever its type. Read from the picked
+  // source type rather than `layerProps.pluginSource`, which a new layer has
+  // only once saved. The type is checked first because findSelectOptionByValue
+  // asked for undefined matches an option group, which has no value.
+  const isDynamicLayer =
+    !!sourceProps?.type &&
+    !!findSelectOptionByValue(dynamicMapLayers, sourceProps.type);
+  // The secrets entered for this layer's plugin and not saved, which every
+  // preview of it runs with: Fetch defaults, and the Style and Attributes
+  // tabs' field discovery. Kept as text, so a preview reruns only when this
+  // layer's own change.
+  const layerSecretKey = JSON.stringify(
+    isDynamicLayer
+      ? pendingSecretArgs(pendingSecrets, {
+          tile: gridItemUUID,
+          layer: layerId,
+          source: sourceProps?.source,
+        })
+      : {},
+  );
+  // The source props the previews read: the editor's, with those secrets in
+  // the plugin args and no blank secret arg (see dataRequestArgs). Never
+  // saved; saveLayer reads `sourceProps`.
+  const previewSourceProps = useMemo(() => {
+    if (!isDynamicLayer) return sourceProps;
+    const args = dataRequestArgs({
+      rawArgs: sourceProps.args,
+      resolvedArgs: sourceProps.args,
+      argTypes: findSelectOptionByValue(dynamicMapLayers, sourceProps.type)
+        ?.args,
+      kind: "layer",
+      allArgs: true,
+    });
+    return { ...sourceProps, args: { ...args, ...JSON.parse(layerSecretKey) } };
+  }, [isDynamicLayer, sourceProps, dynamicMapLayers, layerSecretKey]);
   // Same predicate the Style tab uses to decide a source carries per-feature
   // vector geometry. Rasters, tiles and WMS images have no features to label.
   // Annotations and Linked Extents draw what the author places, not data, so
@@ -452,10 +532,7 @@ const MapLayerModal = ({
       return;
     }
 
-    const isRuntime = !!findSelectOptionByValue(
-      dynamicMapLayers,
-      sourceProps.type,
-    );
+    const isRuntime = isDynamicLayer;
     const isRuntimeGeoTIFF =
       isRuntime &&
       getDynamicLayerSourceType(dynamicMapLayers, sourceProps) === "GeoTIFF";
@@ -487,7 +564,7 @@ const MapLayerModal = ({
     }
 
     if (isDecorationSourceType(sourceProps.type)) {
-      addMapLayer(
+      addLayerAndClose(
         buildDecorationLayerEntry({
           sourceType: sourceProps.type,
           layerProps: validLayerProps,
@@ -496,15 +573,11 @@ const MapLayerModal = ({
           linkedExtentStyle,
         }),
       );
-      handleModalClose();
       return;
     }
 
     let mapConfiguration;
     if (isRuntime) {
-      const existingLayerId =
-        layerInfo?.layerProps?.layerId ?? layerProps?.layerId;
-      const layerId = existingLayerId || uuidv4();
       mapConfiguration = {
         configuration: {
           type: isRuntimeGeoTIFF
@@ -553,8 +626,7 @@ const MapLayerModal = ({
         mapConfiguration.configuration.layerVisibility = false;
       }
       mapConfiguration.tablePopupType = "none";
-      addMapLayer(mapConfiguration);
-      handleModalClose();
+      addLayerAndClose(mapConfiguration);
       return;
     }
 
@@ -661,7 +733,6 @@ const MapLayerModal = ({
       if (isJsonBody) {
         const apiResponse = await saveLayerJSON({
           stringJSON: sourceProps.geojson,
-          csrf,
           check_crs: true,
           dashboard_uuid: uuid,
         });
@@ -683,6 +754,17 @@ const MapLayerModal = ({
       isRuntimeGeoTIFF ||
       (!isRuntime &&
         (sourceProps.type === "GeoTIFF" || sourceProps.type === "Zarr"));
+    // The layer's own stored style file, still named here while the Style tab
+    // is downloading it or when that download failed, is kept as saved, as
+    // the Source tab keeps its own: sent on to the save, a bare name would be
+    // fetched as an address and refused.
+    const styleText = typeof style === "string" ? style.trim() : "";
+    const isOwnStoredStyle =
+      styleText !== "" &&
+      style === layerInfo.style &&
+      !styleText.includes("/") &&
+      !styleText.startsWith("{") &&
+      !styleText.startsWith("[");
     if (isRasterLayer) {
       // The ramp settings are the whole saved style. The compiled OpenLayers
       // style, and the `normalize`/`interpolate` source behavior that goes with
@@ -696,12 +778,13 @@ const MapLayerModal = ({
       if (Object.keys(rasterStyleToSave).length > 0) {
         mapConfiguration.configuration.style = rasterStyleToSave;
       }
+    } else if (showStyleTab && isOwnStoredStyle) {
+      mapConfiguration.configuration.style = style;
     } else if (showStyleTab && style && style !== "{}") {
       // Only a source with a Style tab saves a style: one left over from an
       // earlier source type could no longer be seen or removed.
       const apiResponse = await saveLayerJSON({
         stringJSON: style,
-        csrf,
         dashboard_uuid: uuid,
       });
       if (!apiResponse.success) {
@@ -730,15 +813,39 @@ const MapLayerModal = ({
       mapConfiguration.configuration.labels = labels;
     }
 
-    addMapLayer(mapConfiguration);
+    addLayerAndClose(mapConfiguration);
+  }
+
+  // The secrets entered here stay pending until the dashboard is saved, but
+  // for those entered for a plugin the layer no longer has: another plugin,
+  // a template's source or any layer that is not a dynamic one.
+  function addLayerAndClose(entry) {
+    discardPendingSecrets?.({
+      tile: gridItemUUID,
+      layer: layerId,
+      keepSource: isDynamicLayer ? sourceProps.source : null,
+    });
+    addMapLayer(entry);
+    handleModalClose();
+  }
+
+  // Closing without saving discards every setting changed here, the secrets
+  // entered with them.
+  function closeWithoutSaving() {
+    discardSecretsEntered();
     handleModalClose();
   }
 
   const onLayoutChange = async (e) => {
     setSelectedOption(e);
     const apiResponse = await appAPI.getVisualizationData({
+      dashboard: uuid,
+      tile: gridItemUUID,
+      layer: savedLayerId,
       source: e.source,
       args: {},
+      // The layer editor is an editor's, so its requests run as sent.
+      allArgs: true,
     });
 
     if (!apiResponse.success) {
@@ -792,13 +899,11 @@ const MapLayerModal = ({
     setLegend(apiResponse.data.legend);
   };
 
-  // Which plugin is selected now, for a plugin's defaults that arrive after the
-  // author has already moved on to another.
-  const selectedPluginSourceRef = useRef(sourceProps?.source);
-  selectedPluginSourceRef.current = sourceProps?.source;
-
+  // `isCurrent` says whether this request is still the Source tab's newest: a
+  // reply that a newer request, or another plugin picked, has replaced
+  // applies nothing.
   const fetchPluginDefaults = useCallback(
-    async (source, args) => {
+    async (source, args, isCurrent) => {
       try {
         const resolvedArgs = updateObjectWithVariableInputs({
           args,
@@ -806,9 +911,31 @@ const MapLayerModal = ({
           variableInputDateFormats,
         });
         const apiResponse = await appAPI.getVisualizationData({
+          dashboard: uuid,
+          tile: gridItemUUID,
+          layer: savedLayerId,
           source,
-          args: resolvedArgs,
+          args: {
+            ...dataRequestArgs({
+              rawArgs: args,
+              resolvedArgs,
+              argTypes: findSelectOptionByValue(
+                dynamicMapLayers,
+                source,
+                "source",
+              )?.args,
+              kind: "layer",
+              allArgs: true,
+            }),
+            ...pendingSecretArgs(pendingSecrets, {
+              tile: gridItemUUID,
+              layer: layerId,
+              source,
+            }),
+          },
+          allArgs: true,
         });
+        if (!isCurrent()) return { success: false };
         if (!apiResponse.success) {
           return {
             success: false,
@@ -873,10 +1000,6 @@ const MapLayerModal = ({
         if (
           getDynamicLayerSourceType(dynamicMapLayers, { source }) === "GeoTIFF"
         ) {
-          // The author picked another plugin while this one was answering.
-          if (selectedPluginSourceRef.current !== source) {
-            return { success: true };
-          }
           const scaffoldSource = config.props?.source ?? {};
           setRasterStyle(rasterStyleSettings(config.style));
           setSourceProps((prev) => ({
@@ -902,6 +1025,11 @@ const MapLayerModal = ({
       setLegend,
       variableInputValues,
       variableInputDateFormats,
+      uuid,
+      gridItemUUID,
+      savedLayerId,
+      pendingSecrets,
+      layerId,
     ],
   );
 
@@ -909,7 +1037,7 @@ const MapLayerModal = ({
     <>
       <Modal
         show={showModal}
-        onHide={handleModalClose}
+        onHide={closeWithoutSaving}
         className={
           hiddenForMapEdit
             ? "map-layer map-layer-hidden-for-extent-draw"
@@ -951,6 +1079,7 @@ const MapLayerModal = ({
                 layerProps={layerProps}
                 setLayerProps={handleLayerPropsChange}
                 sourceType={sourceProps?.type}
+                isDynamicLayer={isDynamicLayer}
               />
             </Tab>
             <Tab
@@ -969,6 +1098,7 @@ const MapLayerModal = ({
                 onFetchPluginDefaults={fetchPluginDefaults}
                 shapefileDiscovery={shapefileDiscovery}
                 argumentDiscovery={argumentDiscovery}
+                layerId={layerId}
               />
             </Tab>
             {isLinkedExtents && (
@@ -1002,10 +1132,11 @@ const MapLayerModal = ({
                     setErrorMessage={setErrorMessage}
                     containerRef={styleContainerRef}
                     layerProps={layerProps}
-                    sourceProps={sourceProps}
+                    sourceProps={previewSourceProps}
                     rasterStyle={rasterStyle}
                     setRasterStyle={setRasterStyle}
                     shapefileDiscovery={shapefileDiscovery}
+                    tabKey={tabKey}
                   />
                 </div>
               </Tab>
@@ -1054,7 +1185,7 @@ const MapLayerModal = ({
                 <AttributesPane
                   attributeProps={attributeProps}
                   setAttributeProps={setAttributeProps}
-                  sourceProps={sourceProps}
+                  sourceProps={previewSourceProps}
                   layerProps={layerProps}
                   tabKey={tabKey}
                   shapefileDiscovery={shapefileDiscovery}
@@ -1118,7 +1249,7 @@ const MapLayerModal = ({
             <RightGroup>
               <Button
                 variant="secondary"
-                onClick={handleModalClose}
+                onClick={closeWithoutSaving}
                 aria-label={"Close Layer Modal Button"}
               >
                 Close

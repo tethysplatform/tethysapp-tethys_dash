@@ -29,6 +29,7 @@ import createLoadedComponent from "__tests__/utilities/customRender";
 import PropTypes from "prop-types";
 import { Map } from "ol";
 import ImageArcGISRest from "ol/source/ImageArcGISRest.js";
+import ImageWMS from "ol/source/ImageWMS.js";
 import { Vector as VectorSource } from "ol/source.js";
 import { GridItemContext } from "components/contexts/Contexts";
 import appAPI from "services/api/app";
@@ -43,6 +44,7 @@ import MapContextProvider, {
 } from "components/contexts/MapContext";
 import { WebsocketContext } from "components/contexts/WebSocketContext";
 import { resolveRamp } from "components/map/colorRamps";
+import { REFRESH_PARAM } from "components/map/refreshServiceLayers";
 import { readSlice } from "components/map/zarrReader";
 import MapVisualization from "components/visualizations/Map";
 import {
@@ -1621,6 +1623,69 @@ test("a refresh rebuilds vector layers from the layer files it already downloade
   // The base map has nothing to fetch again, and stays.
   expect(layerNames(removeLayerSpy)).not.toContain("World Light Gray Base");
 });
+
+// A layer whose TIME the loader rewrote in place used to look changed to the
+// map on every refresh, so it was rebuilt from an unstamped source instead of
+// being kept and asked for a new image.
+test.each([
+  ["an ESRI image layer", "ESRI Image and Map Service", ImageArcGISRest, {}],
+  [
+    "an ESRI image layer with a TIME",
+    "ESRI Image and Map Service",
+    ImageArcGISRest,
+    { params: { TIME: "2026-01-01T00:00:00Z" } },
+  ],
+  ["a WMS layer", "WMS", ImageWMS, { params: { LAYERS: "radar" } }],
+])(
+  "a refresh asks a kept %s for a new image",
+  async (_name, type, SourceClass, sourceProps) => {
+    stubLayerFiles();
+    mockedApplyStyle.mockResolvedValue(true);
+    const addLayerSpy = jest.spyOn(Map.prototype, "addLayer");
+    const removeLayerSpy = jest.spyOn(Map.prototype, "removeLayer");
+    const updateParamsSpy = jest.spyOn(SourceClass.prototype, "updateParams");
+
+    await renderSavedArgsMap({
+      savedLayers: [
+        {
+          configuration: {
+            type: "ImageLayer",
+            props: {
+              name: "Radar",
+              source: { type, props: { url: "some_url", ...sourceProps } },
+            },
+          },
+        },
+        // A refresh always rebuilds a vector layer, so its removal marks the
+        // reconcile as done. The stamp lands before the reconcile starts, so
+        // waiting on it alone would check the layers before a rebuild could
+        // show.
+        ...savedGeoJSONLayers(),
+      ],
+    });
+    await waitFor(() => {
+      expect(layerNames(addLayerSpy)).toEqual(
+        expect.arrayContaining(["Radar", "GeoJSON Layer"]),
+      );
+    });
+    expect(updateParamsSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("refresh"));
+
+    await waitFor(() => {
+      expect(layerNames(removeLayerSpy)).toContain("GeoJSON Layer");
+    });
+    expect(updateParamsSpy).toHaveBeenCalledTimes(1);
+    expect(updateParamsSpy).toHaveBeenCalledWith({
+      [REFRESH_PARAM]: expect.any(Number),
+    });
+    // The new image goes to the layer the map kept, not to a rebuilt one.
+    expect(layerNames(addLayerSpy).filter((name) => name === "Radar")).toEqual([
+      "Radar",
+    ]);
+    expect(layerNames(removeLayerSpy)).not.toContain("Radar");
+  },
+);
 
 test("a layer edit after a base map change still rebuilds the layer", async () => {
   const downloadJSON = stubLayerFiles();

@@ -11,6 +11,7 @@ import {
   AppContext,
   TabContext,
   GridItemContext,
+  LayoutContext,
 } from "components/contexts/Contexts";
 import { useAppTourContext } from "components/contexts/AppTourContext";
 import CustomAlert from "components/dashboard/CustomAlert";
@@ -19,14 +20,18 @@ import SettingsPane from "components/modals/DataViewer/SettingsPane";
 import Tab from "react-bootstrap/Tab";
 import Tabs from "react-bootstrap/Tabs";
 import TextEditor from "components/inputs/TextEditor";
+import { useDiscardSecretsEntered } from "components/inputs/SecretInput";
 import { Visualization } from "components/visualizations/Base";
 import MapContextProvider, {
   useMapContext,
 } from "components/contexts/MapContext";
 import {
   findVisualizationBySource,
+  secretArgNames,
   updateObjectWithVariableInputs,
 } from "components/visualizations/utilities";
+import { parseVariableToken } from "components/visualizations/variableTokens";
+import { argsAsSaved } from "components/modals/utilities";
 import {
   BUILT_IN_MAP_SOURCE,
   clearViewGroupSettings,
@@ -100,6 +105,29 @@ export function updateVariableInputs(
 ) {
   const oldVariableInputNames = getAllVariableInputNames(oldArgs);
   const newVariableInputNames = getAllVariableInputNames(newArgs);
+  // Old name -> its key, the first key winning where two share a name.
+  const keyByOldName = new Map();
+  for (const [varKey, varName] of Object.entries(oldVariableInputNames)) {
+    if (!keyByOldName.has(varName)) keyByOldName.set(varName, varKey);
+  }
+
+  // Rewrite every reference to an old name in one pass, keeping any transform
+  // exactly as written: `${Old}` -> `${New}`, `${Old:0:4}` -> `${New:0:4}`.
+  // A token that is another input's name in its own right (`${Ratio:4}` with
+  // an input named `Ratio:4`) refers to that input, so it is left alone.
+  const isName = (candidate) =>
+    keyByOldName.has(candidate) ||
+    Object.prototype.hasOwnProperty.call(variableInputValues, candidate);
+  const renameReferences = (value) =>
+    value.replace(/\$\{([^}]+)\}/g, (match, token) => {
+      const { name, prefix, suffix } = parseVariableToken(token, isName);
+      if (!keyByOldName.has(name)) return match;
+      const newName = newVariableInputNames[keyByOldName.get(name)];
+      // The input no longer has this variable (its type changed): leave the
+      // reference as it was rather than write `${undefined}`.
+      if (newName === undefined) return match;
+      return "${" + prefix + newName + suffix + "}";
+    });
 
   // Update all grid items that reference any changed variable name
   for (const gridItem of updatedGridItems) {
@@ -109,14 +137,10 @@ export function updateVariableInputs(
       for (const arg in args) {
         const value = args[arg];
         if (typeof value !== "string") continue;
-        for (const [varKey, varName] of Object.entries(oldVariableInputNames)) {
-          if (value.includes("${" + varName + "}")) {
-            args[arg] = args[arg].replace(
-              "${" + varName + "}",
-              "${" + newVariableInputNames[varKey] + "}",
-            );
-            updated = true;
-          }
+        const renamed = renameReferences(value);
+        if (renamed !== value) {
+          args[arg] = renamed;
+          updated = true;
         }
       }
       if (updated) {
@@ -171,8 +195,11 @@ export function DataViewerContent({
     gridItemArgsString,
     gridItemMetadataString,
     gridItemIndex,
+    gridItemUUID,
   } = useContext(GridItemContext);
   const { visualizations } = useContext(AppContext);
+  const { discardPendingSecrets } = useContext(LayoutContext);
+  const discardSecretsEntered = useDiscardSecretsEntered();
   const { tabs, getActiveTab, updateTab, updateTabs } = useContext(TabContext);
   // --- Initialization logic for visualization states ---
   let initialSelectedVizTypeOption = findVisualizationBySource(
@@ -287,11 +314,18 @@ export function DataViewerContent({
       const skipInitialValueCheck = ["slider", "csv-uploader"].includes(
         vizInputsValues.variable_options_source,
       );
-      const valuesToValidate = skipInitialValueCheck
-        ? Object.entries(vizInputsValues)
-            .filter(([key]) => key !== "initial_value")
-            .map(([, value]) => value)
-        : Object.values(vizInputsValues);
+      // A secret arg is saved blank: its value is entered apart from the args.
+      // An optional arg may be saved blank: its plugin gets None for it.
+      const secretArgs = secretArgNames(selectedVizTypeOption.args);
+      const optionalArgs = selectedVizTypeOption.optional_args ?? [];
+      const valuesToValidate = Object.entries(vizInputsValues)
+        .filter(
+          ([key]) =>
+            !(skipInitialValueCheck && key === "initial_value") &&
+            !secretArgs.includes(key) &&
+            !optionalArgs.includes(key),
+        )
+        .map(([, value]) => value);
       if (valuesToValidate.every((value) => ![null, ""].includes(value))) {
         const { gridItems, id: activeTabId } = getActiveTab();
         let updatedGridItems = JSON.parse(JSON.stringify(gridItems));
@@ -299,12 +333,7 @@ export function DataViewerContent({
           vizMetadata?.source ?? selectedVizTypeOption.source;
 
         updatedGridItems[gridItemIndex].args_string = JSON.stringify(
-          Object.fromEntries(
-            Object.entries(vizInputsValues).map(([key, val]) => [
-              key,
-              val?.value ?? val,
-            ]),
-          ),
+          argsAsSaved(vizInputsValues),
         );
 
         // R27: a map inside a popup layout can never join a view group, so the
@@ -378,6 +407,13 @@ export function DataViewerContent({
         } else {
           updateTab(activeTabId, { gridItems: updatedGridItems });
         }
+        // The secrets entered here stay pending until the dashboard is saved,
+        // but for those entered for a plugin the tile no longer has.
+        discardPendingSecrets?.({
+          tile: gridItemUUID,
+          layer: "",
+          keepSource: selectedVizTypeOption.source,
+        });
         setShowGridItemMessage(true);
         handleModalClose();
       } else {
@@ -390,15 +426,22 @@ export function DataViewerContent({
     }
   }
 
-  function closeAndSetAppTour() {
+  // Closing without saving discards every setting changed here, the secrets
+  // entered with them.
+  function closeWithoutSaving() {
+    discardSecretsEntered();
     handleModalClose();
+  }
+
+  function closeAndSetAppTour() {
+    closeWithoutSaving();
     setAppTourStep(23);
   }
 
   return (
     <Modal
       show={showModal}
-      onHide={activeAppTour ? closeAndSetAppTour : handleModalClose}
+      onHide={activeAppTour ? closeAndSetAppTour : closeWithoutSaving}
       keyboard={!editingOnMap}
       className="dataviewer"
       dialogClassName="semiWideModalDialog"
@@ -474,6 +517,7 @@ export function DataViewerContent({
                       }
                       visualizationRef={visualizationRef}
                       vizInputsValues={vizInputsValues}
+                      optionalArgs={selectedVizTypeOption?.optional_args}
                     />
                   </Tab>
                 </Tabs>
@@ -532,7 +576,7 @@ export function DataViewerContent({
           />
           <Button
             variant="secondary"
-            onClick={activeAppTour ? closeAndSetAppTour : handleModalClose}
+            onClick={activeAppTour ? closeAndSetAppTour : closeWithoutSaving}
             aria-label="dataviewer-close-button"
             className="dataviewer-close-button"
           >

@@ -1,12 +1,17 @@
 import PropTypes from "prop-types";
 import NormalInput from "components/inputs/NormalInput";
-import { layerPropertiesOptions } from "components/map/utilities";
+import {
+  LAYER_PROPERTY_GROUPS,
+  layerPropertiesOptions,
+  ZOOM_LIMIT_SOURCE_TYPES,
+  ZOOM_ON_CHANGE_SOURCE_TYPES,
+} from "components/map/utilities";
 import {
   DECORATION_HIDDEN_LAYER_PROPS,
   isDecorationSourceType,
 } from "components/map/decorationLayers";
 import InputTable from "components/inputs/InputTable";
-import { memo } from "react";
+import { memo, useId } from "react";
 import styled from "styled-components";
 import { spaceAndCapitalize } from "components/modals/utilities";
 import Toggle from "components/inputs/Toggle";
@@ -18,61 +23,86 @@ const PaddedDiv = styled.div`
   gap: 5rem;
 `;
 
-// The registry rows this source type can use. Rows, placeholders and types are
-// all built from this one list: `handlePropertyChange` indexes rows by position,
+const GroupHeading = styled.h6`
+  font-weight: bold;
+`;
+
+// The registry rows this layer can use. Rows, placeholders and types are all
+// built from this one list: `handlePropertyChange` indexes rows by position,
 // so the three arrays have to be filtered together.
-const layerPropertyKeys = (sourceType) =>
-  Object.keys(layerPropertiesOptions).filter(
+//
+// Zoom To Layer On Change needs a layer the map can be fitted to: a dynamic
+// plugin layer, or a static source whose data the browser holds. The Zoom
+// Limit needs one the Layers control's magnifier can fit, which adds the
+// decoration layers.
+const layerPropertyKeys = (sourceType, isDynamicLayer) => {
+  const isDecoration = isDecorationSourceType(sourceType);
+  const offered = {
+    zoomToLayerOnChange:
+      isDynamicLayer || ZOOM_ON_CHANGE_SOURCE_TYPES.includes(sourceType),
+    zoomLimit: isDynamicLayer || ZOOM_LIMIT_SOURCE_TYPES.includes(sourceType),
+  };
+  return Object.keys(layerPropertiesOptions).filter(
     (key) =>
-      !(
-        isDecorationSourceType(sourceType) &&
-        DECORATION_HIDDEN_LAYER_PROPS.includes(key)
-      ),
+      !(isDecoration && DECORATION_HIDDEN_LAYER_PROPS.includes(key)) &&
+      offered[key] !== false,
   );
+};
 
-const LayerPane = ({ layerProps, setLayerProps, sourceType }) => {
-  const propertyKeys = layerPropertyKeys(sourceType);
-  // Derived during render, not mirrored into state: the rows must always come
-  // from the same key list as the placeholders and types below. A copy synced
-  // by an effect lags one render behind a source-type change, and the table
-  // then reads a placeholder for a row that list no longer has.
-  const layerProperties = filterLayerProps(layerProps);
-
-  function filterLayerProps(props) {
-    return loadExistingArgs(
-      Object.fromEntries(
-        Object.entries(props).filter(
-          ([key]) => !["name", "layerVisibility"].includes(key),
-        ),
-      ),
-    );
-  }
-
-  // setup placeholders for the input table
-  const propertyPlaceholders = propertyKeys.map((key) => ({
+// One group's table. Its rows, placeholders, types and change handler all come
+// from `keys`, its own list: InputTable counts each table's rows from 0, so a
+// handler that mapped a row back through another table's list would edit the
+// wrong prop. Derived during render, not mirrored into state: a copy synced by
+// an effect lags one render behind a source-type change, and the table then
+// reads a placeholder for a row the list no longer has.
+const PropertyGroupTable = ({ title, keys, layerProps, setLayerProps }) => {
+  const headingId = useId();
+  const rows = keys.map((key) => ({
+    rawProperty: key,
+    property: spaceAndCapitalize(key),
+    value: layerProps[key] ?? "",
+  }));
+  const placeholders = keys.map((key) => ({
     value: layerPropertiesOptions[key].placeholder,
   }));
-  // setup placeholders for the input table
-  const propertyTypes = propertyKeys.map(
-    (key) => layerPropertiesOptions[key].type,
-  );
-
-  function loadExistingArgs(existingProps) {
-    // create an array for the input table of the various properties
-    return propertyKeys.map((key) => ({
-      rawProperty: key,
-      property: spaceAndCapitalize(key),
-      value: existingProps[key] ?? "",
-    }));
-  }
+  const types = keys.map((key) => layerPropertiesOptions[key].type);
 
   function handlePropertyChange({ newValue, rowIndex }) {
-    // update property based on the table row
     const updatedLayerProps = JSON.parse(JSON.stringify(layerProps));
-    const property = layerProperties[rowIndex]["rawProperty"];
-    updatedLayerProps[property] = newValue;
+    updatedLayerProps[keys[rowIndex]] = newValue;
     setLayerProps(updatedLayerProps);
   }
+
+  return (
+    <section aria-labelledby={headingId}>
+      <GroupHeading id={headingId}>{title}</GroupHeading>
+      <InputTable
+        onChange={handlePropertyChange}
+        values={rows}
+        disabledFields={["property"]}
+        hiddenFields={["rawProperty"]}
+        placeholders={placeholders}
+        types={types}
+        show_placeholder_on_hover={true}
+      />
+    </section>
+  );
+};
+
+PropertyGroupTable.propTypes = {
+  title: PropTypes.string.isRequired,
+  keys: PropTypes.arrayOf(PropTypes.string).isRequired,
+  layerProps: PropTypes.object.isRequired,
+  setLayerProps: PropTypes.func.isRequired,
+};
+
+const LayerPane = ({
+  layerProps,
+  setLayerProps,
+  sourceType,
+  isDynamicLayer,
+}) => {
+  const propertyKeys = layerPropertyKeys(sourceType, isDynamicLayer);
 
   function onVisibilityToggle(newValue) {
     setLayerProps((previousLayerProps) => {
@@ -107,16 +137,24 @@ const LayerPane = ({ layerProps, setLayerProps, sourceType }) => {
           onChange={onVisibilityToggle}
         />
       </PaddedDiv>
-      <InputTable
-        label="Layer Properties"
-        onChange={handlePropertyChange}
-        values={layerProperties}
-        disabledFields={["property"]}
-        hiddenFields={["rawProperty"]}
-        placeholders={propertyPlaceholders}
-        types={propertyTypes}
-        show_placeholder_on_hover={true}
-      />
+      {LAYER_PROPERTY_GROUPS.map(({ id, title }) => {
+        const keys = propertyKeys.filter(
+          (key) => layerPropertiesOptions[key].group === id,
+        );
+        // A table with no rows for this layer is left out, not shown empty.
+        if (keys.length === 0) return null;
+        return (
+          // Keyed by group, not position, so a source-type change that hides a
+          // whole table never hands its rows to the next table's InputTable.
+          <PropertyGroupTable
+            key={id}
+            title={title}
+            keys={keys}
+            layerProps={layerProps}
+            setLayerProps={setLayerProps}
+          />
+        );
+      })}
     </>
   );
 };
@@ -129,11 +167,15 @@ LayerPane.propTypes = {
     maxResolution: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
     minZoom: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
     maxZoom: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
+    zoomLimit: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
     layerVisibility: PropTypes.bool,
   }),
   setLayerProps: PropTypes.func,
   // The layer's source type; decoration layers omit rows that cannot apply.
   sourceType: PropTypes.string,
+  // Whether the source is a dynamic plugin, which is offered the Zoom To Layer
+  // rows whatever its type (see layerPropertyKeys).
+  isDynamicLayer: PropTypes.bool,
 };
 
 export default memo(LayerPane);

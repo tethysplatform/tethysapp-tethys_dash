@@ -77,6 +77,41 @@ export function coerceOptionalNumber(value) {
   return Number.isFinite(num) ? num : undefined;
 }
 
+// The numeric layer props OpenLayers has setters for, each with the setter and
+// OpenLayers' own default. A prop cleared in the editor resets to that default:
+// `undefined` is not one, and a Max Zoom of undefined hides the layer at every
+// zoom.
+const OL_NUMERIC_LAYER_PROPS = [
+  ["opacity", "setOpacity", 1],
+  ["minResolution", "setMinResolution", 0],
+  ["maxResolution", "setMaxResolution", Infinity],
+  ["minZoom", "setMinZoom", -Infinity],
+  ["maxZoom", "setMaxZoom", Infinity],
+];
+
+// Every layer prop that has to reach the layer as a number. The editor saves
+// number rows as text, and the build's own conversion keeps a string such as
+// "0.80" or "14.0" as text, because it converts only values that print back
+// the same. OpenLayers refuses to build a layer whose opacity is not a number,
+// and `zoomToLayer` reads `zoomLimit` off the layer.
+const NUMERIC_LAYER_PROP_KEYS = [
+  ...OL_NUMERIC_LAYER_PROPS.map(([key]) => key),
+  "zoomLimit",
+];
+
+// A copy of a layer's props with its numeric props converted. One that does
+// not parse is left out, so the layer gets OpenLayers' default for it.
+export function coerceNumericLayerProps(props) {
+  const result = { ...props };
+  for (const key of NUMERIC_LAYER_PROP_KEYS) {
+    if (!(key in result)) continue;
+    const value = coerceOptionalNumber(result[key]);
+    if (value === undefined) delete result[key];
+    else result[key] = value;
+  }
+  return result;
+}
+
 // Same contract for boolean layer props: GUI inputs emit strings, and the
 // string "false" is truthy, so a plain `?? false` on a text field is wrong.
 export function coerceOptionalBoolean(value) {
@@ -397,63 +432,135 @@ export const sourcePropertiesOptions = {
 };
 
 export const layerPropertiesOptions = {
-  opacity: { type: "number", placeholder: "Opacity (0, 1)" },
+  opacity: {
+    group: "properties",
+    type: "number",
+    placeholder: "Opacity (0, 1)",
+  },
   minResolution: {
+    group: "properties",
     type: "number",
     placeholder:
       "The minimum resolution (inclusive) at which this layer will be visible.",
   },
   maxResolution: {
+    group: "properties",
     type: "number",
     placeholder:
       "The maximum resolution (exclusive) below which this layer will be visible.",
   },
   minZoom: {
+    group: "properties",
     type: "number",
     placeholder:
       "The minimum view zoom level (exclusive) above which this layer will be visible.",
   },
   maxZoom: {
+    group: "properties",
     type: "number",
     placeholder:
       "The maximum view zoom level (inclusive) at which this layer will be visible.",
   },
   minZoomQuery: {
+    group: "clicks",
     type: "number",
     placeholder:
       "The minimum view zoom level (inclusive) at which this layer can be queried. If the mp is clicked beyond the zoom level, then the map will zoom into the minZoomQuery value",
   },
   clickTolerance: {
+    group: "clicks",
     type: "number",
     placeholder:
       "Pixel tolerance for ESRI Image and Map Service identify (click) requests (default 10) and for GeoJSON / ESRI Feature Service / Shapefile feature queries (default 0). Also sets the snap radius when Snap To Features is on (default 15).",
   },
   showClickTolerance: {
+    group: "clicks",
     type: "checkbox",
     placeholder:
       "Outline the area each click searched on this layer with a dashed circle around the clicked point, sized by Click Tolerance. Nothing is drawn for a tolerance of 0, or for layer types Click Tolerance does not apply to.",
   },
   snapToFeatures: {
+    group: "clicks",
     type: "checkbox",
     placeholder:
       "Snap hover/click to the nearest feature of this layer (ESRI Map Service, GeoJSON, ESRI Feature Service, or Shapefile).",
   },
   snapSublayer: {
+    group: "clicks",
     type: "number",
     placeholder:
       "MapServer sublayer used for snapping feature queries. Defaults to the first id in the LAYERS 'show:N' source param, else 0.",
   },
   renderAsImage: {
+    group: "properties",
     type: "checkbox",
     placeholder:
       "Draw this layer to an intermediate canvas and re-blit it while panning, instead of redrawing every feature each frame. Much smoother on layers with many features. Features blur slightly while zooming and hit detection becomes approximate, so clicks and hover resolve less precisely.",
   },
   imageRatio: {
+    group: "properties",
     type: "number",
     placeholder:
       "Vector Image Layer only: canvas size relative to the viewport (default 1; ~1.5 keeps edges clean while panning). Editing this rebuilds the layer -- OpenLayers only accepts it at construction.",
   },
+  // Offered only where it can work: on a dynamic plugin layer, or a source in
+  // ZOOM_ON_CHANGE_SOURCE_TYPES (see LayerPane).
+  zoomToLayerOnChange: {
+    group: "zoom",
+    type: "checkbox",
+    placeholder:
+      "Zoom the map to fit this layer when the dashboard opens and whenever a variable input its source uses changes. Refreshing or editing the layer never moves the map.",
+  },
+  // Offered where the Layers control's magnifier can fit the layer: a dynamic
+  // plugin layer, or a source in ZOOM_LIMIT_SOURCE_TYPES (see LayerPane).
+  // `zoomToLayer` reads it off the OpenLayers layer.
+  zoomLimit: {
+    group: "zoom",
+    type: "number",
+    placeholder:
+      "The closest zoom level the map goes to when it zooms to this layer, from the Layers control's magnifier or Zoom To Layer On Change. Layers still fit their whole extent and still follow their own Min/Max Zoom and Min/Max Resolution.",
+  },
 };
+
+// The Layer tab's tables, in the order they are shown. Every
+// `layerPropertiesOptions` entry names one of these as its `group`.
+export const LAYER_PROPERTY_GROUPS = [
+  { id: "properties", title: "Layer Properties" },
+  { id: "clicks", title: "Clicks & Snapping" },
+  { id: "zoom", title: "Zoom To Layer" },
+];
+
+/**
+ * The static source types zoomToLayerOnChange is offered on: the ones whose
+ * data the browser holds, so it can say where the layer is. A WMS or ESRI
+ * image service is drawn by the server one view at a time, a tile source's
+ * extent is its tile grid (usually the whole world), and an ESRI Feature
+ * Service loads a tile at a time, so a fit would only find the first tile in
+ * view. A dynamic plugin layer is offered it whatever its type.
+ */
+export const ZOOM_ON_CHANGE_SOURCE_TYPES = [
+  "GeoJSON",
+  "KML",
+  "Shapefile",
+  "GeoPackage",
+  "GeoParquet",
+  "GeoTIFF",
+  "Zarr",
+  "Static Image",
+];
+
+/**
+ * The static source types the Zoom Limit is offered on: those Zoom To Layer On
+ * Change is, plus the decoration layers, whose features the browser builds
+ * itself, so the magnifier can fit them. Tile sources always fit the whole
+ * world, so no limit ever applies, and an ESRI Feature Service fits only the
+ * tiles in view. A dynamic plugin layer is offered it whatever its type.
+ */
+export const ZOOM_LIMIT_SOURCE_TYPES = [
+  ...ZOOM_ON_CHANGE_SOURCE_TYPES,
+  ANNOTATION_SOURCE_TYPE,
+  LINKED_EXTENT_SOURCE_TYPE,
+];
 
 /**
  * Swap the features on a preserved OpenLayers VectorLayer in place.
@@ -540,9 +647,15 @@ export function readFeatureCollection(featureCollection, mapProjection) {
  * Avoids tearing down the layer just for a cosmetic edit, which would
  * discard the features painted by the runtime fetcher.
  *
- * Only applies the props OL has first-class setters for; other props
- * (e.g., source config) trigger a rebuild via the normal reconciliation
- * path since they can't be safely mutated in place.
+ * Applies the props OL has first-class setters for, plus `zoomLimit`, which
+ * `zoomToLayer` reads off the layer. Other props (e.g., source config) trigger
+ * a rebuild via the normal reconciliation path since they can't be safely
+ * mutated in place.
+ *
+ * The numeric props are converted, because the editor saves them as text, and
+ * one the new props leave out or that does not parse goes back to OpenLayers'
+ * default. `newProps` is the layer's whole saved props, so a missing value is
+ * one the author cleared.
  */
 export function updateOlLayerProps(olLayer, newProps) {
   if (!olLayer || !newProps) return;
@@ -550,20 +663,14 @@ export function updateOlLayerProps(olLayer, newProps) {
   if (typeof newProps.name === "string") {
     olLayer.set("name", newProps.name);
   }
-  if (typeof newProps.opacity === "number") {
-    olLayer.setOpacity(newProps.opacity);
+  for (const [key, setter, defaultValue] of OL_NUMERIC_LAYER_PROPS) {
+    olLayer[setter](coerceOptionalNumber(newProps[key]) ?? defaultValue);
   }
-  if (typeof newProps.minResolution === "number") {
-    olLayer.setMinResolution(newProps.minResolution);
-  }
-  if (typeof newProps.maxResolution === "number") {
-    olLayer.setMaxResolution(newProps.maxResolution);
-  }
-  if (typeof newProps.minZoom === "number") {
-    olLayer.setMinZoom(newProps.minZoom);
-  }
-  if (typeof newProps.maxZoom === "number") {
-    olLayer.setMaxZoom(newProps.maxZoom);
+  const zoomLimit = coerceOptionalNumber(newProps.zoomLimit);
+  if (zoomLimit === undefined) {
+    olLayer.unset("zoomLimit");
+  } else {
+    olLayer.set("zoomLimit", zoomLimit);
   }
   // Stacking order. `zIndex` is stamped from the layer's position in the
   // dashboard's `layers` array, so reordering layers in the editor changes
@@ -1298,18 +1405,21 @@ export async function getStyleFields({
   sourceProps,
   layerProps,
   dashboard_uuid,
+  tileUUID,
   isDynamicMapLayer = false,
 }) {
   let fields = [];
   // Shapefile is deliberately absent: both panes take their fields from the
   // author-triggered read in the Source tab (see useShapefileDiscovery) and
   // return before reaching this function, because a discovery pass here would
-  // download and parse the whole archive on every source-props change.
+  // download and parse the whole archive for every source change it read.
   if (isDynamicMapLayer || sourceProps.type === "PMTiles Vector") {
     const attributes = await getLayerAttributes({
       sourceProps,
       layerName: layerProps?.name ?? "",
       dashboard_uuid,
+      tileUUID,
+      layerId: layerProps?.layerId,
       isDynamicMapLayer,
     });
     fields = [
@@ -1350,9 +1460,9 @@ export async function getStyleFields({
     // sqlite/wasm and parquet chains behind them -- into every one of them.
     //
     // Both readers memoize per url and evict rejections, which is what makes
-    // them safe to call from an effect that re-runs on every keystroke: a url
-    // still being typed fails fast and is not kept, and the finished one is
-    // read once. That is the concern the Shapefile note above describes.
+    // them safe to call for every source change: a url that fails is not
+    // kept, and a good one is read once. That is the concern the Shapefile
+    // note above describes.
     try {
       const { listGeoParquetColumns, listGeoPackageFields } =
         await import("components/map/ModuleLoader");
@@ -1370,10 +1480,18 @@ export async function getStyleFields({
   return fields;
 }
 
+/**
+ * The attributes a layer's features carry, by sublayer name. A dynamic layer's
+ * come from its plugin's scaffold, in a request naming `dashboard_uuid`, the
+ * Map tile (`tileUUID`) and the layer's `layerId`, which a layer not saved yet
+ * does not have.
+ */
 export async function getLayerAttributes({
   sourceProps,
   layerName,
   dashboard_uuid,
+  tileUUID,
+  layerId,
   isDynamicMapLayer,
 }) {
   // setup constants
@@ -1387,8 +1505,14 @@ export async function getLayerAttributes({
 
   if (isDynamicMapLayer) {
     const apiResponse = await appAPI.getVisualizationData({
+      dashboard: dashboard_uuid,
+      tile: tileUUID,
+      layer: layerId,
       source: sourceProps.source,
       args: sourceProps.args ?? {},
+      // Only the layer editor reads a plugin's attributes, and runs the
+      // editor's args as sent.
+      allArgs: true,
     });
     if (!apiResponse?.success) {
       throw new Error(
@@ -1887,12 +2011,7 @@ function getFirstCoordinate(geometry) {
   return findCoord(coords);
 }
 
-export async function saveLayerJSON({
-  stringJSON,
-  csrf,
-  check_crs,
-  dashboard_uuid,
-}) {
+export async function saveLayerJSON({ stringJSON, check_crs, dashboard_uuid }) {
   let parsedJSON;
   if (stringJSON.startsWith('"') && stringJSON.endsWith('"')) {
     stringJSON = stringJSON.slice(1, -1);
@@ -1940,7 +2059,7 @@ export async function saveLayerJSON({
       data: JSON.stringify(parsedJSON),
       dashboard_uuid,
     };
-    const apiResponse = await appAPI.uploadJSON(JSONInfo, csrf);
+    const apiResponse = await appAPI.uploadJSON(JSONInfo);
 
     return apiResponse;
   } else {
@@ -2082,6 +2201,10 @@ export const configurationPropType = PropTypes.shape({
     showClickTolerance: PropTypes.bool,
     snapToFeatures: PropTypes.bool,
     snapSublayer: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
+    // Optional; dynamic plugin layers only (see layerPropertiesOptions).
+    zoomToLayerOnChange: PropTypes.bool,
+    // Optional; the closest a zoom to this layer goes (see zoomToLayer).
+    zoomLimit: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
   }),
   type: PropTypes.string, // layer type
 });

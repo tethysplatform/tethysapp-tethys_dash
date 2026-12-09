@@ -321,6 +321,18 @@ describe("useSourceArgumentDiscovery", () => {
     expect(listArrays).toHaveBeenCalledWith({ url: "https://host/ida.zarr" });
   });
 
+  test("a url that slices a variable is read once that variable has a value", async () => {
+    const { result } = setup({
+      // eslint-disable-next-line no-template-curly-in-string
+      sourceProps: zarrProps({ url: "https://host/${Run:0:8}/fcst.zarr" }),
+      variableInputValues: { Run: "20261130T00" },
+    });
+    await act(async () => result.current.load("variable"));
+    expect(listArrays).toHaveBeenCalledWith({
+      url: "https://host/20261130/fcst.zarr",
+    });
+  });
+
   test("an s3 url is normalized so discovery targets what the renderer targets", async () => {
     const { result } = setup({
       sourceProps: zarrProps({ url: "s3://bucket/store.zarr" }),

@@ -50,6 +50,7 @@ import {
   mapSelectionLegendEntries,
 } from "components/map/mapSelection";
 import { rankQueriedFeatures } from "components/map/ranking";
+import { refreshServiceLayers } from "components/map/refreshServiceLayers";
 import { defaultStroke } from "components/inputs/RuleEditor";
 import {
   buildSnapFeatureResult,
@@ -73,6 +74,7 @@ import { getBaseMapLayer } from "components/visualizations/utilities";
 import { LAYER_STATE, parseProgress } from "components/map/layerStatus";
 import { WebsocketContext } from "components/contexts/WebSocketContext";
 import useRuntimeLayerFetcher from "components/visualizations/runtimeLayerFetcher";
+import { useStaticLayerZoom } from "components/visualizations/zoomOnChange";
 import { isRuntimeRasterConfig } from "components/map/runtimeRaster";
 import {
   AppContext,
@@ -571,17 +573,27 @@ const MapVisualization = ({
   }, [extentDrawMode, annotationSessionOpen, cancelHover]);
 
   const { getMessageForRequest } = useContext(WebsocketContext) ?? {};
+  const mapExtentVariable = readViewGroupSettings(mapExtent).variable;
   const { errorsByLayerId, loadingByLayerId, rasterLegendByLayerId } =
     useRuntimeLayerFetcher({
       layers,
+      dashboardUUID: uuid,
       gridItemUUID,
       sessionNonce,
       mapRef: visualizationRef,
       variableInputValues,
       variableInputDateFormats,
+      mapExtentVariable,
       onBeforeSwap: dismissPopupBeforeSwap,
       refreshTick: refreshCount,
     });
+  // zoomToLayerOnChange for every layer the fetcher does not drive.
+  const onLayerAdded = useStaticLayerZoom({
+    layers,
+    mapRef: visualizationRef,
+    variableInputValues,
+    mapExtentVariable,
+  });
 
   const runtimeLayerState = { errorsByLayerId };
 
@@ -979,7 +991,8 @@ const MapVisualization = ({
       // map rebuilds the vector layers, so one drawn from a URL or a feature
       // service fetches its features again. Saved style and GeoJSON files come
       // from the page's download cache: a saved file never changes. Plugin
-      // layers refetch on their own, in the fetcher.
+      // layers refetch on their own, in the fetcher. The ESRI image and WMS
+      // layers the map keeps are asked for a new image (refreshServiceLayers).
       const refreshed = refreshCount !== currentRefreshCount.current;
       if (layersChanged || baseMapChanged || refreshed) {
         const previousBaseMap = currentBaseMap.current;
@@ -1095,6 +1108,11 @@ const MapVisualization = ({
         newMapLayers.forEach((layer, index) => {
           layer.props.zIndex = index;
         });
+        // A kept ESRI or WMS layer would otherwise go on showing its first
+        // image.
+        if (refreshed) {
+          refreshServiceLayers(visualizationRef?.current);
+        }
         setMapLayers(newMapLayers);
         layersPublished.current = pass === layerPass.current;
 
@@ -2058,6 +2076,7 @@ const MapVisualization = ({
         onMapMoveEnd={
           inDataViewerMode ? () => {} : (map) => refreshSnapCaches(map)
         }
+        onLayerAdded={onLayerAdded}
         visualizationRef={visualizationRef}
         data-testid="backlayer-map"
         dataviewerViz={dataviewerViz}

@@ -1,7 +1,9 @@
 import appAPI from "services/api/app";
 import {
+  dataRequestArgs,
+  findGatingVariableInputNames,
   findSelectOptionByValue,
-  findUnresolvedVariableInputTokens,
+  findReferencedVariableInputNames,
   hasVariableInputValue,
   updateObjectWithVariableInputs,
   normalizeVariableInputValue,
@@ -44,19 +46,42 @@ export function collectPluginVariableInputs(tabs, visualizations) {
         gridItem,
         args,
         sourceArgs: visualization.args,
+        optionalArgs: visualization.optional_args ?? [],
       });
     }
   }
   return pluginVariableInputs;
 }
 
-// Runnable once every `${...}` its args reference holds a value. Uses the
-// substituter's own tokenizer and emptiness test, so "runnable" means exactly
-// "getVisualization would not warn that a variable is empty".
-function isRunnable({ args }, values) {
-  return findUnresolvedVariableInputTokens(args).every((token) =>
-    hasVariableInputValue(values[token]),
+// Runnable once every variable its args reference holds a value, less those
+// used only as an optional arg's whole value. Uses the gate's own name list
+// and emptiness test, so "runnable" means "getVisualization would not warn
+// that a variable is empty". A `feature.*` reference still blocks it: no
+// feature is in scope before the dashboard renders. Names, not raw tokens:
+// `${Site:0:3}` waits on Site.
+function isRunnable({ args, optionalArgs }, values) {
+  return findGatingVariableInputNames(args, optionalArgs, values).every(
+    (name) => hasVariableInputValue(values[name]),
   );
+}
+
+// Every variable its args reference holds a value, optional ones included.
+function hasEveryValue({ args }, values) {
+  return findReferencedVariableInputNames(args, values).every((name) =>
+    hasVariableInputValue(values[name]),
+  );
+}
+
+// The next wave: the inputs whose every variable has a value, or, once none
+// is left, those runnable only because an optional variable is empty. An
+// optional variable may be one another pending input is about to publish, so
+// it is waited for while anything else can run; one that nothing in the
+// preload sets (a map's drawn area) never blocks.
+function nextWave(pending, values) {
+  const resolved = pending.filter((item) => hasEveryValue(item, values));
+  return resolved.length > 0
+    ? resolved
+    : pending.filter((item) => isRunnable(item, values));
 }
 
 /**
@@ -77,6 +102,9 @@ function isRunnable({ args }, values) {
  * running when the budget ran out, which would otherwise run twice and
  * stream progress from both runs to the same tile.
  *
+ * Each request names `dashboardUUID` and its grid item's uuid, as the tile's
+ * own request would.
+ *
  * Returns only what the preload adds: `values` to merge into the variable
  * input values, normalized exactly as VariableInput would publish them, the
  * `dateFormats` those variable inputs would self-register, and `owners`, the
@@ -84,6 +112,7 @@ function isRunnable({ args }, values) {
  * dashboard can release them when that grid item goes away.
  */
 export async function preloadPluginVariableInputs({
+  dashboardUUID,
   tabs,
   visualizations,
   variableInputValues = {},
@@ -91,6 +120,7 @@ export async function preloadPluginVariableInputs({
   budgetMs = VARIABLE_INPUT_PRELOAD_BUDGET_MS,
   onProgress = () => {},
   isAbandoned = () => false,
+  allArgs = false,
 }) {
   let pending = collectPluginVariableInputs(tabs, visualizations);
   const values = {};
@@ -116,18 +146,26 @@ export async function preloadPluginVariableInputs({
     // The request getVisualization builds for this grid item.
     let response;
     try {
-      const itemData = {
+      const request = appAPI.getVisualizationData({
+        dashboard: dashboardUUID,
+        tile: gridItem.uuid,
         source: gridItem.source,
-        args: updateObjectWithVariableInputs({
-          args,
-          variableInputs: knownValues,
-          variableInputDateFormats: knownDateFormats,
-          sourceArgs,
-          returnDatesAsLocalISO: true,
+        args: dataRequestArgs({
+          rawArgs: args,
+          resolvedArgs: updateObjectWithVariableInputs({
+            args,
+            variableInputs: knownValues,
+            variableInputDateFormats: knownDateFormats,
+            sourceArgs,
+            returnDatesAsLocalISO: true,
+          }),
+          argTypes: sourceArgs,
+          kind: "tile",
+          allArgs,
         }),
         requestId: gridItem.uuid,
-      };
-      const request = appAPI.getVisualizationData(itemData);
+        allArgs,
+      });
       // Cached before it settles, keyed by what it was built from, so the
       // tile shares it even if the budget runs out first.
       setPreloadedVisualization(
@@ -199,7 +237,7 @@ export async function preloadPluginVariableInputs({
   onProgress({ completed, total });
   try {
     while (!isOver()) {
-      const wave = pending.filter((item) => isRunnable(item, knownValues));
+      const wave = nextWave(pending, knownValues);
       if (wave.length === 0) break;
       pending = pending.filter((item) => !wave.includes(item));
       await Promise.race([Promise.all(wave.map(run)), deadline]);

@@ -170,6 +170,39 @@ test("GeoJSON URL string source (URL-based VectorSource path)", async () => {
   expect(source.getUrl()).toBe("https://example.com/data.geojson");
 });
 
+test("a layer builds with its saved text numbers as numbers", async () => {
+  // The Layer tab saves number rows as text, and `convertType` leaves "0.80"
+  // and "14.0" as text because they do not print back the same. A text opacity
+  // stops OpenLayers building the layer at all.
+  const config = {
+    type: "VectorLayer",
+    props: {
+      name: "Gauges",
+      source: {
+        type: "GeoJSON",
+        props: {},
+        geojson: "https://example.com/data.geojson",
+      },
+      opacity: "0.80",
+      maxZoom: "14.0",
+      minResolution: "10.50",
+      minZoom: "abc",
+      zoomLimit: "13.0",
+    },
+  };
+
+  const layer = await moduleLoader(config, "EPSG:3857");
+
+  expect(layer.getOpacity()).toBe(0.8);
+  expect(layer.getMaxZoom()).toBe(14);
+  expect(layer.getMinResolution()).toBe(10.5);
+  // Unparsable: OpenLayers' own default, not a string the zoom would misread.
+  expect(layer.getMinZoom()).toBe(-Infinity);
+  expect(layer.get("zoomLimit")).toBe(13);
+  // The saved config is left as it was: the map compares the next one with it.
+  expect(config.props.opacity).toBe("0.80");
+});
+
 test("ArcGIS Feature Service Instance", async () => {
   const copiedConfig = {
     ...layerConfigArcGISFeatureService.configuration,
@@ -387,6 +420,77 @@ test("KML Layer Instance", async () => {
   expect(cachedLayerInstance instanceof VectorLayer).toBe(true);
 });
 
+describe("an ESRI service's TIME", () => {
+  const esriLayer = (time) => ({
+    type: "ImageLayer",
+    props: {
+      name: "ESRI Layer",
+      source: {
+        type: "ESRI Image and Map Service",
+        props: {
+          url: "https://example.com/arcgis/rest/services/radar/MapServer",
+          params: { TIME: time },
+        },
+      },
+    },
+  });
+
+  test("reaches the service as epoch milliseconds", async () => {
+    const layer = await moduleLoader(
+      esriLayer("2026-01-01T00:00:00Z, 2026-01-02T00:00:00Z"),
+    );
+
+    expect(layer.getSource().getParams().TIME).toBe(
+      `${Date.UTC(2026, 0, 1)},${Date.UTC(2026, 0, 2)}`,
+    );
+  });
+
+  test("passes a TIME already in epoch milliseconds through", async () => {
+    const layer = await moduleLoader(esriLayer("1767225600000,1767312000000"));
+
+    expect(layer.getSource().getParams().TIME).toBe(
+      "1767225600000,1767312000000",
+    );
+  });
+
+  test("reaches a feature service's query as epoch milliseconds", async () => {
+    // The query URL is built later, from whatever config loadESRIJSON was
+    // handed, so it has to be handed the converted copy.
+    const layer = await moduleLoader({
+      type: "VectorLayer",
+      props: {
+        name: "ESRI Features",
+        source: {
+          type: "ESRI Feature Service",
+          props: {
+            url: "https://example.com/arcgis/rest/services/radar/FeatureServer",
+            layer: "0",
+            params: { TIME: "2026-01-01T00:00:00Z" },
+          },
+        },
+      },
+    });
+
+    const url = layer.getSource().getUrl()([0, 0, 10, 10], 1, {
+      getCode: () => "EPSG:3857",
+    });
+
+    expect(url).toContain(`&time=${Date.UTC(2026, 0, 1)}`);
+  });
+
+  test("leaves the saved config as it was", async () => {
+    // The map compares the next config against this one to decide which
+    // layers to keep. Converted in place, the layer was rebuilt on every
+    // refresh, and the rebuilt source asked for the image the page already had.
+    const config = esriLayer("2026-01-01T00:00:00Z");
+    const saved = JSON.parse(JSON.stringify(config));
+
+    await moduleLoader(config);
+
+    expect(config).toEqual(saved);
+  });
+});
+
 describe("a projection an author names on a source", () => {
   // Every source type takes a `projection`, and OpenLayers resolves it by exact
   // string: an unregistered one resolves to nothing and the source quietly
@@ -415,11 +519,19 @@ describe("a projection an author names on a source", () => {
   });
 
   test("hands OpenLayers the code as registered, not as typed", async () => {
+    const layer = await moduleLoader(wmsLayer("epsg:2193"));
+
+    expect(layer.getSource().getProjection().getCode()).toBe("EPSG:2193");
+  });
+
+  test("leaves the saved config as typed", async () => {
+    // The map compares the next config against this one to decide which
+    // layers to keep, so rewriting it would rebuild the layer on every update.
     const config = wmsLayer("epsg:2193");
 
     await moduleLoader(config);
 
-    expect(config.props.source.props.projection).toBe("EPSG:2193");
+    expect(config.props.source.props.projection).toBe("epsg:2193");
   });
 
   test("fails the layer when the code cannot be placed", async () => {
@@ -4416,17 +4528,15 @@ describe("withProxiedImages", () => {
     expect(inner).toContain("MapServer/export");
   });
 
-  it("copies params so the loader's TIME conversion cannot reach the live config", () => {
-    const params = { TIME: "2026-01-01" };
+  it("leaves the live config's TIME alone when the copy is loaded", async () => {
     const config = imageLayer("ESRI Image and Map Service", {
       url: "https://example.com/MapServer",
-      params,
+      params: { TIME: "2026-01-01" },
     });
 
-    const proxied = withProxiedImages(config, proxiedUrl);
+    await moduleLoader(withProxiedImages(config, proxiedUrl));
 
-    expect(proxied.props.source.props.params).not.toBe(params);
-    expect(proxied.props.source.props.params).toEqual(params);
+    expect(config.props.source.props.params.TIME).toBe("2026-01-01");
   });
 
   it("names the layers it can proxy", () => {
