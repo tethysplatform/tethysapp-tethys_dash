@@ -3188,20 +3188,25 @@ describe("Click to Enlarge", () => {
   it("lets a viewer click the image", () => {
     renderImage();
 
-    expect(screen.getByRole("button", { name: "Plume" })).toBeInTheDocument();
+    expect(screen.getByAltText("Plume")).toHaveAttribute(
+      "data-enlargeable",
+      "true",
+    );
   });
 
   it("is off while the dashboard is being edited", () => {
     renderImage({ isEditing: true });
 
-    expect(screen.getByAltText("Plume")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByAltText("Plume")).not.toHaveAttribute(
+      "data-enlargeable",
+    );
   });
 
   it("is off in the editor's preview", () => {
     renderImage({ dataviewerViz: true });
 
-    expect(screen.getByAltText("Plume")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByAltText("Plume")).not.toHaveAttribute(
+      "data-enlargeable",
+    );
   });
 });

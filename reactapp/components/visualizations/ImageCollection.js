@@ -105,10 +105,7 @@ const ImageCollection = ({
                 alt={`image-${index}`}
                 onError={() => onError(url)}
                 {...(enlargeOnClick
-                  ? enlargeProps(
-                      () => setEnlargedIndex(index),
-                      `image-${index}`,
-                    )
+                  ? enlargeProps(() => setEnlargedIndex(index))
                   : {})}
               />
             )}

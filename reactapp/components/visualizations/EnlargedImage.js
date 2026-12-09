@@ -51,28 +51,21 @@ const EscapeBoundary = styled.div`
 // outside edit mode, so it takes clicks back; the selector outranks the
 // library's whichever stylesheet loads last.
 const EnlargeableCursor = createGlobalStyle`
-  img[data-enlargeable="true"][role="button"] {
+  img[data-enlargeable="true"] {
     cursor: zoom-in;
+  }
+
+  .react-grid-item img[data-enlargeable="true"] {
     pointer-events: auto;
   }
 `;
 
-// Props that make an image open the enlarged view: a zoom-in cursor, a click,
-// and Enter or Space for a keyboard user who tabs to it.
-export function enlargeProps(onEnlarge, alt) {
+// Props that make a click on an image open the enlarged view, under a zoom-in
+// cursor.
+export function enlargeProps(onEnlarge) {
   return {
-    role: "button",
-    tabIndex: 0,
-    "aria-haspopup": "dialog",
-    ...(alt ? {} : { "aria-label": "Enlarge image" }),
     "data-enlargeable": "true",
     onClick: onEnlarge,
-    onKeyDown: (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        onEnlarge();
-      }
-    },
   };
 }
 

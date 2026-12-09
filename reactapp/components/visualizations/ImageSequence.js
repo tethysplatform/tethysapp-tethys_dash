@@ -91,7 +91,7 @@ const ImageSequence = ({
             onLoad={() => onLoad(url)}
             onError={() => onError(url)}
             {...(enlargeOnClick && isShown
-              ? enlargeProps(() => setEnlarged(true), alt)
+              ? enlargeProps(() => setEnlarged(true))
               : {})}
             style={{
               visibility: isShown ? "visible" : "hidden",

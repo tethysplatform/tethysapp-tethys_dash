@@ -178,8 +178,11 @@ it("enlarges the current frame and follows the slider while open", async () => {
   images.forEach((img) => fireEvent.load(img));
 
   // Only the frame on show can be clicked.
-  expect(screen.getAllByRole("button", { name: "sequence" })).toHaveLength(1);
-  await user.click(screen.getByRole("button", { name: "sequence" }));
+  const shown = screen.getByRole("img", { name: "sequence" });
+  expect(
+    images.filter((img) => img.getAttribute("data-enlargeable") === "true"),
+  ).toEqual([shown]);
+  await user.click(shown);
 
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByAltText("sequence").src).toBe(urls[0]);
@@ -207,7 +210,9 @@ it("does not enlarge a frame that is still loading", () => {
     />,
   );
 
-  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  screen
+    .getAllByAltText("sequence")
+    .forEach((img) => expect(img).not.toHaveAttribute("data-enlargeable"));
 });
 
 it("keeps the last frame enlarged while the next one loads", async () => {
@@ -221,7 +226,7 @@ it("keeps the last frame enlarged while the next one loads", async () => {
     />,
   );
   fireEvent.load(screen.getAllByAltText("sequence")[0]);
-  await user.click(screen.getByRole("button", { name: "sequence" }));
+  await user.click(screen.getByRole("img", { name: "sequence" }));
   await screen.findByRole("dialog");
 
   rerender(
@@ -248,7 +253,7 @@ it("closes the enlarged view on a frame that fails", async () => {
     />,
   );
   fireEvent.load(screen.getAllByAltText("sequence")[0]);
-  await user.click(screen.getByRole("button", { name: "sequence" }));
+  await user.click(screen.getByRole("img", { name: "sequence" }));
   await screen.findByRole("dialog");
 
   rerender(

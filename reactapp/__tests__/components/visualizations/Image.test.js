@@ -74,7 +74,7 @@ it("Opens the image larger when clicked if Click to Enlarge is set", async () =>
   );
 
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Plume" }));
+  await user.click(screen.getByAltText("Plume"));
 
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByAltText("Plume").src).toBe(
@@ -87,25 +87,13 @@ it("Opens the image larger when clicked if Click to Enlarge is set", async () =>
   );
 });
 
-it("Opens the enlarged image from the keyboard", async () => {
-  const user = userEvent.setup();
-  render(
-    <Image source="https://example.com/plume.png" alt="Plume" enlargeOnClick />,
-  );
-
-  screen.getByRole("button", { name: "Plume" }).focus();
-  await user.keyboard("{Enter}");
-
-  expect(await screen.findByRole("dialog")).toBeInTheDocument();
-});
-
 it("Closes the enlarged image when the image itself is clicked", async () => {
   const user = userEvent.setup();
   render(
     <Image source="https://example.com/plume.png" alt="Plume" enlargeOnClick />,
   );
 
-  await user.click(screen.getByRole("button", { name: "Plume" }));
+  await user.click(screen.getByAltText("Plume"));
   const dialog = await screen.findByRole("dialog");
   await user.click(within(dialog).getByAltText("Plume"));
 
@@ -118,7 +106,7 @@ it("Does nothing on a click without Click to Enlarge", async () => {
   const user = userEvent.setup();
   render(<Image source="https://example.com/plume.png" alt="Plume" />);
 
-  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  expect(screen.getByAltText("Plume")).not.toHaveAttribute("data-enlargeable");
   await user.click(screen.getByAltText("Plume"));
 
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -129,7 +117,7 @@ it("Closes the enlarged image when Click to Enlarge is turned off", async () => 
   const { rerender } = render(
     <Image source="https://example.com/plume.png" alt="Plume" enlargeOnClick />,
   );
-  await user.click(screen.getByRole("button", { name: "Plume" }));
+  await user.click(screen.getByAltText("Plume"));
   expect(await screen.findByRole("dialog")).toBeInTheDocument();
 
   rerender(<Image source="https://example.com/plume.png" alt="Plume" />);
@@ -137,25 +125,6 @@ it("Closes the enlarged image when Click to Enlarge is turned off", async () => 
   await waitFor(() =>
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
   );
-});
-
-it("Opens the enlarged image with the Space key", async () => {
-  const user = userEvent.setup();
-  render(
-    <Image source="https://example.com/plume.png" alt="Plume" enlargeOnClick />,
-  );
-
-  screen.getByRole("button", { name: "Plume" }).focus();
-  await user.keyboard(" ");
-
-  expect(await screen.findByRole("dialog")).toBeInTheDocument();
-});
-
-it("Names an enlargeable image with no alt text", () => {
-  render(<Image source="https://example.com/plume.png" enlargeOnClick />);
-
-  const button = screen.getByRole("button", { name: "Enlarge image" });
-  expect(button).toHaveAttribute("aria-haspopup", "dialog");
 });
 
 it("Keeps Esc in the enlarged image from reaching what holds it", async () => {
@@ -171,7 +140,7 @@ it("Keeps Esc in the enlarged image from reaching what holds it", async () => {
     </div>,
   );
 
-  await user.click(screen.getByRole("button", { name: "Plume" }));
+  await user.click(screen.getByAltText("Plume"));
   await screen.findByRole("dialog");
   await user.keyboard("{Escape}");
 
@@ -189,7 +158,7 @@ it("Keeps the image in the enlarged view while it closes", async () => {
     <Image source="https://example.com/plume.png" alt="Plume" enlargeOnClick />,
   );
 
-  await user.click(screen.getByRole("button", { name: "Plume" }));
+  await user.click(screen.getByAltText("Plume"));
   const dialog = await screen.findByRole("dialog");
   await user.click(within(dialog).getByRole("button", { name: "Close" }));
 
@@ -205,7 +174,7 @@ it("Closes the enlarged image if it fails, and does not reopen it", async () => 
   const { rerender } = render(
     <Image source="https://example.com/a.png" alt="Plume" enlargeOnClick />,
   );
-  await user.click(screen.getByRole("button", { name: "Plume" }));
+  await user.click(screen.getByAltText("Plume"));
   await screen.findByRole("dialog");
 
   rerender(

@@ -59,9 +59,7 @@ const Image = ({
           onError={onImageError}
           ref={visualizationRef}
           $keepAspectRatio={keepAspectRatio}
-          {...(enlargeOnClick
-            ? enlargeProps(() => setEnlarged(true), alt)
-            : {})}
+          {...(enlargeOnClick ? enlargeProps(() => setEnlarged(true)) : {})}
         />
       )}
       {enlargeOnClick && (
