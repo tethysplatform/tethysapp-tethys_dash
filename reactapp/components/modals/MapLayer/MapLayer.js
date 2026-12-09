@@ -86,10 +86,26 @@ const StyledModalHeader = styled(Modal.Header)`
   height: 7%;
 `;
 
+// DataViewer.css, loaded with the app, makes every .tab-content and .tab-pane
+// as tall as its parent and scrollable. Here the parent is this body, so the
+// tab content was a whole body tall but sat below the tab headers: the tab
+// scrolled, and the body scrolled again by the headers' height to show the
+// tab's bottom. As a column, the body keeps the headers in place and gives the
+// tab content only the space beneath them, so the shown tab is the one thing
+// that scrolls.
 const StyledModalBody = styled(Modal.Body)`
   max-height: 70vh;
   height: 70vh;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+
+  & > .tab-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
+    overflow-y: auto;
+  }
 `;
 
 // Laid over the Layer Templates row rather than in the footer's flow, so a
@@ -774,6 +790,17 @@ const MapLayerModal = ({
       isRuntimeGeoTIFF ||
       (!isRuntime &&
         (sourceProps.type === "GeoTIFF" || sourceProps.type === "Zarr"));
+    // The layer's own stored style file, still named here while the Style tab
+    // is downloading it or when that download failed, is kept as saved, as
+    // the Source tab keeps its own: sent on to the save, a bare name would be
+    // fetched as an address and refused.
+    const styleText = typeof style === "string" ? style.trim() : "";
+    const isOwnStoredStyle =
+      styleText !== "" &&
+      style === layerInfo.style &&
+      !styleText.includes("/") &&
+      !styleText.startsWith("{") &&
+      !styleText.startsWith("[");
     if (isRasterLayer) {
       // The ramp settings are the whole saved style. The compiled OpenLayers
       // style, and the `normalize`/`interpolate` source behavior that goes with
@@ -787,6 +814,8 @@ const MapLayerModal = ({
       if (Object.keys(rasterStyleToSave).length > 0) {
         mapConfiguration.configuration.style = rasterStyleToSave;
       }
+    } else if (showStyleTab && isOwnStoredStyle) {
+      mapConfiguration.configuration.style = style;
     } else if (showStyleTab && style && style !== "{}") {
       // Only a source with a Style tab saves a style: one left over from an
       // earlier source type could no longer be seen or removed.

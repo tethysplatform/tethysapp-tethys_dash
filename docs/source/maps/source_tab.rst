@@ -479,23 +479,24 @@ The GeoParquet source renders a **vector** layer from a public `GeoParquet <http
 
 ------------------------------------------------------------------------------------------------------------------------
 
-+++++++++++++
-Custom Layers
-+++++++++++++
+++++++++++++++++++
+Dynamic Map Layers
+++++++++++++++++++
 
-Custom Layers are layers backed by a Python plugin that opts into runtime behavior by setting ``dynamic_map_layer = True``. The plugin's ``run()`` method produces the configure-time scaffold (source, style, legend, attribute metadata), and a second method supplies the layer's data at view time, including each time a bound variable input changes. The plugin declares which kind of layer it drives:
+Dynamic Map Layers are layers backed by a Python plugin that opts into runtime behavior by setting ``dynamic_map_layer = True``. The plugin's ``run()`` method produces the configure-time scaffold (source, style, legend, attribute metadata), and a second method supplies the layer's data at view time, including each time a bound variable input changes. The plugin declares which kind of layer it drives:
 
 - **GeoJSON** (the default): ``fetch_features()`` returns a GeoJSON ``FeatureCollection``, drawn in a vector layer.
-- **GeoTIFF**: ``fetch_source()`` returns the URL of a GeoTIFF file, and optionally a color ramp for it. The layer is repointed at that file on each fetch.
+- **GeoTIFF**: ``fetch_source()`` returns the URL of a GeoTIFF file. The layer is repointed at that file on each fetch.
 
 **Where it appears:**
 
-When adding a layer, dynamic plugins are listed under the **Custom Layers** group in the source-type dropdown. A GeoTIFF plugin opens as a raster layer, and its Style tab shows the color-ramp controls (see :ref:`raster_color_ramp`).
+When adding a layer, dynamic plugins are listed under the **Dynamic Map Layers** group in the source-type dropdown. A GeoTIFF plugin opens as a raster layer, and its Style tab shows the color-ramp controls (see :ref:`raster_color_ramp`).
 
 **Configure-time behavior:**
     - **Required arguments:** rendered automatically from the plugin's ``args`` schema. Variable inputs may be bound to args using the same syntax as other visualizations.
     - **Defaults:** after you pick the plugin, its style, legend, and attributes load once every argument has a value, including a secret once you enter it. If they can't be loaded, they're tried again when you change an argument. Click **Fetch defaults** to load them yourself at any time.
-    - **Style, legend, and attributes:** snapshot at save time so author edits are never silently overwritten by plugin updates. Click **Fetch defaults** to re-run the plugin and pick up updated defaults on demand.
+    - **Style, legend, and attributes:** once loaded, they are yours to change, and nothing the plugin returns later changes them. Click **Fetch defaults** to replace them with the plugin's current defaults.
+    - **Mask below (GeoTIFF):** set below the plugin's arguments on this tab. Values at or below it are not drawn. If the plugin sends its own mask value with a file, that value is used for that file.
 
 **Render-time behavior:**
     - GeoJSON features refresh in place. The underlying OpenLayers ``VectorLayer`` is preserved across updates, so popups and highlight selections survive re-fetches.
@@ -504,20 +505,13 @@ When adding a layer, dynamic plugins are listed under the **Custom Layers** grou
     - While a layer is loading, the map names it in its loading alert, with the percentage from ``self.send_update(...)`` when the plugin reports one. See :ref:`create_map`.
     - A layer that fails (an unreachable host, a plugin that is not installed on the server) is named in the map's failure alert and beside its entry in the layer control. The rest of the map still renders. A GeoTIFF layer whose fetch fails draws nothing until a later fetch succeeds, rather than keeping a file the layer no longer names.
 
-**GeoTIFF styling: Follow plugin styling**
-    A GeoTIFF plugin may return a color ramp with each file. The **Follow plugin styling** switch at the top of the layer's Style tab decides whether that ramp is used:
-
-    - **On** (the default): each fetch's ramp replaces the layer's saved ramp as a whole. The ramp settings on the Style tab are used only for a fetch that returns no styling.
-    - **Off** (the style is *pinned*): the layer always uses the ramp settings on the Style tab, and the plugin's ramp is ignored.
-
-    Editing any ramp setting (the ramp, Min, Max, Reverse, the class table, or **Mask below**) turns the switch off, so your edit sticks. Turn it back on to follow the plugin again. In both states an empty Min or Max is fitted to each file the plugin returns.
-
-    A GeoTIFF Custom Layer's **Mask below** is set on the Style tab. A static GeoTIFF layer's is set on this tab.
+**GeoTIFF styling**
+    A dynamic GeoTIFF layer draws every file the plugin returns with the color ramp or class table on its Style tab. An empty Min or Max is fitted to each file. See :ref:`raster_color_ramp`.
 
 For the plugin-author contract (``dynamic_map_layer``, ``dynamic_map_layer_source``, ``fetch_features``, ``fetch_source``, ``LayerConfigurationBuilder.set_plugin_source``, the return-shape validators, and progress streaming), see :ref:`visualizationplugins`. For GeoTIFF plugins in particular, see :ref:`dynamic_geotiff_layers`.
 
 .. tip::
-    If a GeoTIFF's URL only varies with a variable input, you do not need a plugin. Add a static **GeoTIFF** layer and put the variable in its URL, for example ``https://example.com/depth_${Year}.tif``. When the variable input changes, the layer is rebuilt on the new file. Leave the ramp's Min/Max empty to fit the ramp to each file. While the variable has no value, the map shows an "empty variable" warning instead of the map. Use a GeoTIFF Custom Layer when the file has to be discovered (the newest model run, a catalog search) or generated on demand.
+    If a GeoTIFF's URL only varies with a variable input, you do not need a plugin. Add a static **GeoTIFF** layer and put the variable in its URL, for example ``https://example.com/depth_${Year}.tif``. When the variable input changes, the layer is rebuilt on the new file. Leave the ramp's Min/Max empty to fit the ramp to each file. While the variable has no value, the map shows an "empty variable" warning instead of the map. Use a dynamic GeoTIFF layer when the file has to be discovered (the newest model run, a catalog search) or generated on demand.
 
 
 

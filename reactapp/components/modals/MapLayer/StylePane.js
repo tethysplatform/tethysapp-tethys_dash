@@ -247,31 +247,62 @@ const StylePane = ({
     }
   }, [isRaster, rasterStyle.rampName, setRasterStyle]);
 
+  // The last text the pane's own boxes wrote into `style`. What the author
+  // types is never reclassified: text part-way through an edit can hold a "/"
+  // without being a URL, and switching the radio would unmount the box being
+  // typed in.
+  const typedStyle = useRef();
+
   useEffect(() => {
-    const fetchJSON = async () => {
-      if (style.includes("/")) {
+    // The map logs a style URL it cannot load only to the console, and the
+    // save fetches it before keeping it, so it is checked here. Typing into
+    // the URL box runs this effect on every key, so a typed address is
+    // fetched only once it has reached its file name; one that arrives with
+    // the layer is fetched as it stands.
+    const checkStyleURL = async () => {
+      try {
         const response = await fetch(style);
-        if (!response.ok) {
-          setErrorMessage("Failed to retrieve JSON");
-        }
-        setStyle(style);
-        setStyleSource("url");
-      } else {
-        const apiResponse = await appAPI.downloadJSON({
-          filename: style,
-          dashboard_uuid: uuid,
-        });
-        setStyle(JSON.stringify(apiResponse.data, null, 4));
-        setStyleSource("custom");
+        if (response.ok) return;
+      } catch {
+        // Refused or unreachable: no status to read, but just as missing.
       }
+      setErrorMessage("Failed to retrieve JSON");
+    };
+    const downloadStoredStyle = async () => {
+      const apiResponse = await appAPI.downloadJSON({
+        filename: style,
+        dashboard_uuid: uuid,
+      });
+      // The stored name stays, so the layer keeps the style it was saved
+      // with (see MapLayer) rather than losing it unseen.
+      if (!apiResponse.success) {
+        setErrorMessage("Failed to retrieve JSON");
+        return;
+      }
+      setStyle(JSON.stringify(apiResponse.data, null, 4));
+      setStyleSource("custom");
     };
 
-    // if using already existing style, then load the json and set style accordingly
-    if (
-      typeof style === "string" &&
-      (style.endsWith(".json") || style.endsWith(".geojson"))
-    ) {
-      fetchJSON();
+    const text = typeof style === "string" ? style.trim() : "";
+    const namesJSONFile = text.endsWith(".json") || text.endsWith(".geojson");
+    if (style === typedStyle.current) {
+      if (styleSource === "url" && text.includes("/") && namesJSONFile) {
+        checkStyleURL();
+      }
+      return;
+    }
+    // Written from outside the boxes, so the boxes no longer hold the value.
+    typedStyle.current = undefined;
+
+    // JSON text first, since it may hold a URL of its own. Then a URL by the
+    // "/" in it, as the map reads one, whatever it ends with (a query
+    // string); otherwise the name of one of the dashboard's stored files.
+    if (text.startsWith("{") || text.startsWith("[")) return;
+    if (text.includes("/")) {
+      setStyleSource("url");
+      checkStyleURL();
+    } else if (namesJSONFile) {
+      downloadStoredStyle();
     } else if (typeof style === "object" && style !== null) {
       setStyle(JSON.stringify(style, null, 4));
       setStyleSource("custom");
@@ -319,10 +350,12 @@ const StylePane = ({
   }, [rules, defaultStyle, styleMode, setStyle]);
 
   function handleStyleJSONUpload({ fileContent }) {
+    typedStyle.current = fileContent;
     setStyle(fileContent);
   }
 
   function handleStyleJSONChange(e) {
+    typedStyle.current = e.target.value;
     setStyle(e.target.value);
   }
 

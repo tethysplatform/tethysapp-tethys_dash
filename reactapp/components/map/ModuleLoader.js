@@ -17,6 +17,7 @@ import {
   readFeatureCollection,
   coerceOptionalBoolean,
   coerceOptionalNumber,
+  coerceNumericLayerProps,
 } from "components/map/utilities";
 import { acquireComponents } from "components/map/shapefile/acquire";
 import { interpretShapefile } from "components/map/shapefile/index";
@@ -200,12 +201,34 @@ export function withProxiedImages(config, proxiedUrl) {
   };
 }
 
+// The layer classes, as opposed to sources, formats and styles, which share
+// this loader.
+const OL_LAYER_TYPES = new Set([
+  "VectorLayer",
+  "VectorImageLayer",
+  "VectorTileLayer",
+  "ImageLayer",
+  "TileLayer",
+  "WebGLTile",
+]);
+
+// A layer's opacity, visible range and Zoom Limit as numbers. `convertType`
+// leaves a saved "0.80" or "14.0" as text, and OpenLayers refuses to build a
+// layer whose opacity is not a number.
+function withNumericLayerProps(type, props) {
+  if (!OL_LAYER_TYPES.has(type)) return props;
+  return coerceNumericLayerProps(props);
+}
+
 async function prepareProps(type, props) {
-  return withLabelRenderBuffer(
+  return withNumericLayerProps(
     type,
-    withIsolatedCanvas(
+    withLabelRenderBuffer(
       type,
-      await withAutoCrossOrigin(type, withAntimeridianFix(type, props)),
+      withIsolatedCanvas(
+        type,
+        await withAutoCrossOrigin(type, withAntimeridianFix(type, props)),
+      ),
     ),
   );
 }

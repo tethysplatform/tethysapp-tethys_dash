@@ -37,7 +37,7 @@ Determines whether a layer control panel is shown. Each layer in the panel has a
 - **Tile layers**, including the basemap, zoom to their full tile coverage, which for a basemap is the whole world.
 - **ESRI Image and Map Service** and **WMS** layers cannot be zoomed to, so their button is disabled.
 
-A layer that is a single point, or very small, is zoomed to no closer than zoom level 16.
+A layer that is a single point, or very small, is zoomed to no closer than its **Zoom Limit**, set on the layer's :ref:`Layer tab <layer_tab>` (zoom level 16 when left blank). The map never zooms to where the layer is hidden by its own **Min Zoom**, **Max Zoom**, **Min Resolution** or **Max Resolution**.
 
 -----------------
 Layers
