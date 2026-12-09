@@ -206,6 +206,10 @@ export const Visualization = memo(
             baseMap={vizData.baseMap}
             layers={vizData.layers}
             layerControl={vizData.layerControl}
+            // Placement follows the plotly settings' rule: the dashboard's
+            // grid-item metadata wins over what the plugin returned.
+            mapControls={vizMetadata.mapControls}
+            pluginMapControls={vizData.mapControls}
             mapExtent={vizData.map_extent}
             mapConfig={vizData.mapConfig}
             mapDrawing={vizData.mapDrawing}

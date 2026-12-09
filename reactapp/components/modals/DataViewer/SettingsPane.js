@@ -7,6 +7,7 @@ import BackgroundSettings from "components/modals/DataViewer/BackgroundSettings"
 import Alert from "react-bootstrap/Alert";
 import CustomMessaging from "components/modals/DataViewer/CustomMessaging";
 import PlotlySettings from "components/modals/DataViewer/PlotlySettings";
+import MapControlsSettings from "components/modals/DataViewer/MapControlsSettings";
 import "components/modals/wideModal.css";
 
 function checkTransparency(color) {
@@ -105,6 +106,7 @@ function SettingsPane({
   visualizationRef,
   vizInputsValues,
   vizType,
+  vizData,
   optionalArgs,
 }) {
   const settingsPaneRef = useRef(null);
@@ -275,7 +277,17 @@ function SettingsPane({
       />
       {/* Text has no settings that wait on a loaded visualization, and its
           preview is the editor -- which would leave the load warning up forever. */}
-      {vizType === "text" ? null : visualizationRef.current?.tagName ? (
+      {vizType === "text" ? null : vizType === "map" ? (
+        // A map's settings need its data, for the plugin's own placements,
+        // but not the map itself -- so no load warning, which a map never
+        // cleared anyway: its ref holds an OpenLayers map, not an element.
+        <MapControlsSettings
+          mapControls={settings.mapControls}
+          pluginDefaults={vizData?.mapControls}
+          layerControl={vizData?.layerControl}
+          setSettings={setSettings}
+        />
+      ) : visualizationRef.current?.tagName ? (
         <>
           {visualizationRef.current.tagName.toLowerCase() === "img" &&
             visualizationRef.current.naturalWidth && (
@@ -308,6 +320,9 @@ SettingsPane.propTypes = {
   settings: PropTypes.object,
   setSettings: PropTypes.func,
   vizType: PropTypes.string,
+  // The previewed visualization's data; a map's carries its plugin's own
+  // control placements and its legacy layerControl.
+  vizData: PropTypes.object,
   vizInputsValues: PropTypes.object,
   optionalArgs: PropTypes.arrayOf(PropTypes.string), // the plugin's optional args
   visualizationRef: PropTypes.oneOfType([

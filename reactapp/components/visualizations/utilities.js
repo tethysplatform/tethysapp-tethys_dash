@@ -550,7 +550,10 @@ export async function getVisualization({
     setVizData({
       baseMap: itemData.args.baseMap,
       layers,
-      layerControl: itemData.args.layerControl,
+      // Every built-in map saved while the editor had a layerControl checkbox
+      // carries it, true unless unticked. One made since has none, and gets
+      // what the checkbox defaulted to: the layers list, bottom right.
+      layerControl: itemData.args.layerControl ?? true,
       map_extent: itemData.args.map_extent,
       mapConfig: itemData.args.mapConfig,
       mapDrawing: itemData.args.mapDrawing,
@@ -761,6 +764,9 @@ export async function getVisualization({
         layers: responseData.layers,
         baseMap: responseData.baseMap,
         layerControl: responseData.layerControl,
+        // The plugin's preferred control placements; the grid item's own
+        // `mapControls` metadata overrides them.
+        mapControls: responseData.mapControls,
       });
     } else if (apiResponse.viz_type === "custom") {
       setVizType("custom");
