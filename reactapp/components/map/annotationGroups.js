@@ -16,7 +16,10 @@ import { BUILT_IN_MAP_SOURCE } from "components/map/viewGroup";
 // break it; every map type has settings. `defaults` and `items` are the shape
 // `annotations.js` already reads and writes. `layerVisibility` and `layerProps`
 // are carried over from an Annotations layer when it is migrated, so a
-// converted dashboard opens looking exactly as it did.
+// converted layer keeps its visibility, opacity and zoom limits. Not its place
+// in the stack: groups always draw above the map's own layers, so one that sat
+// under a data layer is drawn over it once converted. And the group's name,
+// not any separate title the layer had, is what the layers control shows.
 //
 // At render time each group becomes an ordinary Annotations decoration layer,
 // appended after the map's own layers, so everything decoration layers already
@@ -36,6 +39,13 @@ export const ANNOTATION_GROUP_KEY = "annotationGroup";
 // control shows its `title`), so a group may share a name with a map layer
 // without the two being taken for one layer by anything keyed on the name.
 const GROUP_LAYER_NAME_PREFIX = "annotation-group:";
+
+// What starts a variable input's reference. A group name never holds one: the
+// map draws its groups from the settings after variable substitution, names
+// included, while the annotation button works from them as saved, so a name
+// with a reference would name two different layers -- and an empty variable
+// would leave a group with no name at all.
+const VARIABLE_REFERENCE_START = "${";
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -67,6 +77,14 @@ export function annotationGroupLayerName(name) {
   return `${GROUP_LAYER_NAME_PREFIX}${name}`;
 }
 
+// The first `Annotations N` not in `taken`: the name a group gets when it has
+// none of its own.
+function firstFreeGroupName(taken) {
+  let number = 1;
+  while (taken.has(`Annotations ${number}`)) number += 1;
+  return `Annotations ${number}`;
+}
+
 /**
  * The name the GUI offers a new group: the first free `Annotations N`.
  *
@@ -74,12 +92,9 @@ export function annotationGroupLayerName(name) {
  * @returns {string}
  */
 export function nextGroupName(groups) {
-  const taken = new Set(
-    normalizeAnnotationGroups(groups).map((group) => group.name),
+  return firstFreeGroupName(
+    new Set(normalizeAnnotationGroups(groups).map((group) => group.name)),
   );
-  let number = 1;
-  while (taken.has(`Annotations ${number}`)) number += 1;
-  return `Annotations ${number}`;
 }
 
 /**
@@ -95,6 +110,9 @@ export function nextGroupName(groups) {
 export function groupNameError(name, groups, currentName) {
   const trimmed = typeof name === "string" ? name.trim() : "";
   if (trimmed === "") return "Enter a name for the group.";
+  if (trimmed.includes(VARIABLE_REFERENCE_START)) {
+    return `A group name cannot contain "${VARIABLE_REFERENCE_START}".`;
+  }
   const clash = normalizeAnnotationGroups(groups).some(
     (group) => group.name === trimmed && group.name !== currentName,
   );
@@ -199,7 +217,8 @@ function carriedLayerProps(props) {
 /**
  * Move a built-in map's Annotations layers out of its args and into its
  * settings as annotation groups, appended after any groups already there.
- * Each group takes its layer's name, suffixed if a group already has it.
+ * Each group takes its layer's name, suffixed if a group already has it, with
+ * any `${` in it turned into `{`.
  *
  * @param {object} args the map's parsed args
  * @param {object} metadata the map's parsed settings
@@ -224,11 +243,11 @@ export function migrateMapAnnotationLayers(args, metadata) {
     const layerName = configuration.props.name;
     let name;
     if (isNonEmptyString(layerName)) {
-      name = uniqueGroupName(layerName.trim(), taken);
+      // A layer name could hold a variable reference; a group name cannot.
+      const plain = layerName.trim().replaceAll(VARIABLE_REFERENCE_START, "{");
+      name = uniqueGroupName(plain, taken);
     } else {
-      let number = 1;
-      while (taken.has(`Annotations ${number}`)) number += 1;
-      name = `Annotations ${number}`;
+      name = firstFreeGroupName(taken);
     }
     taken.add(name);
     const saved = isPlainObject(configuration.annotations)

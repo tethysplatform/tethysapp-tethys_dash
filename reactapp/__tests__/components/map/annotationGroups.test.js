@@ -218,6 +218,15 @@ describe("migrateMapAnnotationLayers", () => {
     ]);
   });
 
+  it("turns a variable reference in a layer's name into plain text", () => {
+    const { metadata } = migrateMapAnnotationLayers(
+      // eslint-disable-next-line no-template-curly-in-string
+      { layers: [annotationLayer({ name: "Site ${Site} notes" })] },
+      {},
+    );
+    expect(metadata.annotations[0].name).toBe("Site {Site} notes");
+  });
+
   it("names unnamed layers with the first free numbers", () => {
     const { metadata } = migrateMapAnnotationLayers(
       {
@@ -431,6 +440,16 @@ describe("groupNameError", () => {
       'This map already has a group named "Site visits".',
     );
     expect(groupNameError("Flood notes", groups, "Flood notes")).toBeNull();
+  });
+
+  // The map draws its groups after variable substitution, names included,
+  // while the annotation button works from the names as saved.
+  it("rejects a name holding a variable reference", () => {
+    // eslint-disable-next-line no-template-curly-in-string
+    expect(groupNameError("Site ${Site}", groups)).toBe(
+      'A group name cannot contain "${".',
+    );
+    expect(groupNameError("Cost $5 {approx}", groups)).toBeNull();
   });
 });
 

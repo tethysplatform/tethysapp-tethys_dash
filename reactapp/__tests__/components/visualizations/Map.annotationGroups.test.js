@@ -46,33 +46,35 @@ const groups = [
   { name: "Site visits", defaults: {}, items: [] },
 ];
 
-const renderMap = (annotationGroups) =>
-  render(
-    <AppContext.Provider value={{ sessionNonce: "test-nonce" }}>
-      <LayoutContext.Provider value={{ uuid: "dashboard-uuid" }}>
-        <DataViewerModeContext.Provider value={{ inDataViewerMode: false }}>
-          <VariableInputsContext.Provider
-            value={{
-              variableInputValues: {},
-              variableInputDateFormats: {},
-              setVariableInputValues: jest.fn(),
-            }}
-          >
-            <TabContext.Provider value={{ activeTabId: "tab-1" }}>
-              <MapContextProvider>
-                <MapVisualization
-                  mapConfig={{}}
-                  mapExtent={{}}
-                  layers={[stationsLayer()]}
-                  annotationGroups={annotationGroups}
-                />
-              </MapContextProvider>
-            </TabContext.Provider>
-          </VariableInputsContext.Provider>
-        </DataViewerModeContext.Provider>
-      </LayoutContext.Provider>
-    </AppContext.Provider>,
-  );
+// `layers` stands for one fetch's saved layers: a refetch hands new objects.
+const tree = (annotationGroups, layers = [stationsLayer()]) => (
+  <AppContext.Provider value={{ sessionNonce: "test-nonce" }}>
+    <LayoutContext.Provider value={{ uuid: "dashboard-uuid" }}>
+      <DataViewerModeContext.Provider value={{ inDataViewerMode: false }}>
+        <VariableInputsContext.Provider
+          value={{
+            variableInputValues: {},
+            variableInputDateFormats: {},
+            setVariableInputValues: jest.fn(),
+          }}
+        >
+          <TabContext.Provider value={{ activeTabId: "tab-1" }}>
+            <MapContextProvider>
+              <MapVisualization
+                mapConfig={{}}
+                mapExtent={{}}
+                layers={layers}
+                annotationGroups={annotationGroups}
+              />
+            </MapContextProvider>
+          </TabContext.Provider>
+        </VariableInputsContext.Provider>
+      </DataViewerModeContext.Provider>
+    </LayoutContext.Provider>
+  </AppContext.Provider>
+);
+
+const renderMap = (annotationGroups) => render(tree(annotationGroups));
 
 // No base map is configured, so every config handed down is a layer's.
 const nonBaseLayers = () => receivedLayers.current ?? [];
@@ -95,6 +97,43 @@ test("annotation groups are drawn after the map's layers, in group order", async
   expect(visits.props.title).toBe("Site visits");
   expect(stations.props.zIndex).toBeLessThan(flood.props.zIndex);
   expect(flood.props.zIndex).toBeLessThan(visits.props.zIndex);
+});
+
+// The layer pass writes into the configs it prepares (each layer's zIndex, its
+// resolved files). A refetch bringing the same layers must still compare equal:
+// otherwise the map is handed new configs and rebuilds every vector layer,
+// downloading each one's features again.
+describe("a refetch that brings the same layers", () => {
+  const settle = () =>
+    act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  const copy = (value) => JSON.parse(JSON.stringify(value));
+
+  it("hands the map nothing new after the first load", async () => {
+    const view = render(tree(groups));
+    await waitFor(() => expect(nonBaseLayers()).toHaveLength(3));
+    const published = receivedLayers.current;
+
+    view.rerender(tree(copy(groups)));
+    await settle();
+
+    expect(receivedLayers.current).toBe(published);
+  });
+
+  it("hands the map nothing new after an annotation edit", async () => {
+    const saved = [stationsLayer()];
+    const view = render(tree(groups, saved));
+    await waitFor(() => expect(nonBaseLayers()).toHaveLength(3));
+    // An edit changes only the settings, so the same fetch's layers stay.
+    const edited = [{ ...groups[0], defaults: { lineColor: "#ff0000" } }];
+    view.rerender(tree(edited, saved));
+    await waitFor(() => expect(nonBaseLayers()).toHaveLength(2));
+    const published = receivedLayers.current;
+
+    view.rerender(tree(copy(edited)));
+    await settle();
+
+    expect(receivedLayers.current).toBe(published);
+  });
 });
 
 test("a map with no annotation groups gets only its own layers", async () => {

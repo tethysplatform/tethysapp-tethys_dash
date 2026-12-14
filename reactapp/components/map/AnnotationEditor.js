@@ -277,6 +277,9 @@ const AnnotationEditor = ({
   const projectionRef = useRef(null);
   const selectRef = useRef(null);
   const drawRef = useRef(null);
+  // The line or arrow being drawn, from its first click until it is finished
+  // or abandoned.
+  const sketchRef = useRef(null);
   const selectedIdRef = useRef(null);
   const textEditRef = useRef(null);
   // The text box's container: handed to an ol/Overlay, which positions it on
@@ -286,8 +289,10 @@ const AnnotationEditor = ({
   const lastBlurAtRef = useRef(0);
   // Whether keys are this editor's: true from the start of the session (it was
   // opened from this map) until a pointer goes down outside this map, and true
-  // again when one goes down inside it. Two maps on one dashboard can each have
-  // a session open, and both listen on the document.
+  // again when one goes down inside it. A press in a color picker changes
+  // nothing: the picker is drawn over the page, outside the map, for the side
+  // panel that opened it. Two maps on one dashboard can each have a session
+  // open, and both listen on the document.
   const keysOwnedRef = useRef(true);
   const toolRef = useRef(tool);
   toolRef.current = tool;
@@ -333,6 +338,24 @@ const AnnotationEditor = ({
     return () => unByKey(key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, session]);
+
+  // Finish the line or arrow being drawn, for a way out that does not wait for
+  // the author's double-click: Done, or a press or focus move off the map --
+  // the header's Save or a tab switch ends the session, and the sketch with
+  // it. Fewer than two points placed is abandoned rather than finished: that
+  // would be a one-point line, and the session can end before the drawend
+  // handler's deferred removal of one is reported.
+  const finishSketch = () => {
+    const sketch = sketchRef.current;
+    if (!drawRef.current || !sketch) return;
+    // The sketch's last point follows the pointer; the others were placed.
+    const placed = sketch.getGeometry().getCoordinates().length - 1;
+    if (placed >= 2) {
+      drawRef.current.finishDrawing();
+    } else {
+      drawRef.current.abortDrawing();
+    }
+  };
 
   // --- The session: working layer, hidden real layer, view swaps ----------
   useEffect(() => {
@@ -425,14 +448,25 @@ const AnnotationEditor = ({
 
     // The map div holds the viewport and this editor's toolbar and panel.
     keysOwnedRef.current = true;
+    const inMap = (target) => Boolean(map.getTargetElement()?.contains(target));
+    // Heard in the capture phase, so a line is finished, and reported, before
+    // the press's click reaches the header's Save -- as usePendingCommit does
+    // for a style edit.
     const onPointerDown = (event) => {
-      const element = map.getTargetElement();
-      keysOwnedRef.current = Boolean(element?.contains(event.target));
+      if (event.target?.closest?.(".color-picker-popover")) return;
+      keysOwnedRef.current = inMap(event.target);
+      if (!keysOwnedRef.current) finishSketch();
+    };
+    // The keyboard's way off the map: focus reaches Save before its key does.
+    const onFocusIn = (event) => {
+      if (!inMap(event.target)) finishSketch();
     };
     document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("focusin", onFocusIn, true);
 
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("focusin", onFocusIn, true);
       unByKey(featureKeys);
       unByKey(addKey);
       unByKey(viewKey);
@@ -575,7 +609,14 @@ const AnnotationEditor = ({
 
       const draw = add(new Draw({ source, type: "LineString" }));
       drawRef.current = draw;
+      draw.on("drawstart", (event) => {
+        sketchRef.current = event.feature;
+      });
+      draw.on("drawabort", () => {
+        sketchRef.current = null;
+      });
       draw.on("drawend", (event) => {
+        sketchRef.current = null;
         const { feature } = event;
         const existing = featuresToItems(
           source.getFeatures(),
@@ -595,6 +636,7 @@ const AnnotationEditor = ({
       });
       cleanups.push(() => {
         drawRef.current = null;
+        sketchRef.current = null;
       });
     }
 
@@ -675,7 +717,7 @@ const AnnotationEditor = ({
 
   // --- Save and Cancel ---------------------------------------------------
   const handleSave = () => {
-    drawRef.current?.finishDrawing();
+    finishSketch();
     closeTextEdit(true);
     // With no working copy (the map was not there when the session opened)
     // nothing was edited: hand the items back as they came, not as an empty

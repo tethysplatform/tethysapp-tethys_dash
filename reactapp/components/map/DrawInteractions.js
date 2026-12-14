@@ -100,6 +100,18 @@ const DrawInteractions = ({ mapDrawing, visualizationRef, drawing }) => {
     drawing.current = false;
   };
 
+  // The flag belongs to the map, which ignores clicks while it is set, and it
+  // outlives this toolbar. A toolbar taken off the map mid-drawing (an
+  // annotation session hides it) comes back with no tool on, so the flag is
+  // cleared as it goes; left set, the map would ignore every click after.
+  useEffect(
+    () => () => {
+      drawing.current = false;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
   useEffect(() => {
     if (!mapDrawing || !visualizationRef.current || !drawType) return;
 

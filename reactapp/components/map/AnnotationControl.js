@@ -591,8 +591,8 @@ export const annotationControlPropType = PropTypes.shape({
     }),
   ).isRequired,
   /**
-   * Writes the groups into the dashboard's unsaved edits: a new list, or an
-   * updater `(groups) => groups` applied to the groups as they are then.
+   * Writes the groups into the dashboard's unsaved edits, through an updater
+   * `(groups) => groups` applied to the groups as they are then.
    */
   onGroupsChange: PropTypes.func.isRequired,
   /** The open drawing session, or null. */

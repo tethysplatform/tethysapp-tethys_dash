@@ -1381,4 +1381,88 @@ describe("keys with more than one map", () => {
     fireEvent.keyDown(document, { key: "Delete" });
     expect(workingFeatures()).toHaveLength(1);
   });
+
+  it("keeps the keys after a press in the selection's color picker", () => {
+    // No map frame may be drawn: jsdom's canvas stub cannot draw one.
+    jest.spyOn(window, "requestAnimationFrame").mockImplementation(() => 0);
+    olMap.renderSync();
+    mount(session({ items: [line, text] }));
+    selectFeature(featureById("a1"));
+
+    fireEvent.click(screen.getByLabelText("Line Color color popover square"));
+    // The picker opens over the page, outside the map's element.
+    const picker = screen.getByRole("tooltip");
+    expect(picker).toHaveClass("color-picker-popover");
+    expect(olMap.getTargetElement()).not.toContainElement(picker);
+    fireEvent.pointerDown(picker);
+    fireEvent.keyDown(document, { key: "Delete" });
+
+    expect(workingFeatures()).toHaveLength(1);
+    expect(changes[changes.length - 1]).toEqual([text]);
+  });
+});
+
+// The header's Save and a tab switch end the session from outside the map.
+// A line still being drawn is finished as the author leaves the map, so it is
+// reported -- and reaches the dashboard -- before that click lands. Draw's
+// appendCoordinates places the points given and adds the one that follows the
+// pointer, as clicks do.
+describe("leaving the map while a line is being drawn", () => {
+  const sketch = (...placed) =>
+    act(() => {
+      interaction(Draw).appendCoordinates(placed);
+    });
+  const outside = () => {
+    const element = document.createElement("button");
+    document.body.appendChild(element);
+    return element;
+  };
+
+  it("finishes a line on a press outside the map", () => {
+    mount(session());
+    sketch([0, 0], [10000, 0]);
+    expect(changes).toHaveLength(0);
+
+    fireEvent.pointerDown(outside());
+
+    expect(changes).toEqual([
+      [expect.objectContaining({ id: "a1", kind: "line" })],
+    ]);
+    expect(changes[0][0].coordinates).toHaveLength(2);
+  });
+
+  it("finishes a line when focus moves off the map", () => {
+    mount(session());
+    sketch([0, 0], [10000, 0]);
+
+    fireEvent.focusIn(outside());
+
+    expect(changes).toHaveLength(1);
+  });
+
+  it("leaves the line alone on a press inside the map", () => {
+    mount(session());
+    sketch([0, 0], [10000, 0]);
+
+    const inside = document.createElement("div");
+    olMap.getTargetElement().appendChild(inside);
+    fireEvent.pointerDown(inside);
+    fireEvent.focusIn(inside);
+
+    expect(changes).toHaveLength(0);
+    expect(workingFeatures()).toHaveLength(0);
+  });
+
+  it("abandons a line with a single point placed rather than keeping one point", () => {
+    mount(session());
+    sketch([0, 0]);
+
+    fireEvent.pointerDown(outside());
+
+    expect(changes).toHaveLength(0);
+    expect(workingFeatures()).toHaveLength(0);
+    // Nothing is left to finish: Done hands back no line either.
+    save();
+    expect(context.doneItems).toEqual([]);
+  });
 });

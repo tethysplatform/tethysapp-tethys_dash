@@ -369,6 +369,28 @@ const MapVisualization = ({
         : savedLayers,
     [savedLayers, annotationLayers],
   );
+  // The layers as they arrived, which the layer pass compares the next ones
+  // with. The pass writes into the configs it prepares -- each layer's
+  // zIndex, its resolved files -- so comparing with those would find a change
+  // in the next fetch even when nothing changed, and hand the map new configs
+  // that rebuild every vector layer. Copied here, during render and before
+  // any pass has touched them: the saved layers once per fetch, the groups'
+  // layers once per change, since an annotation edit reuses the saved ones.
+  const pristineSavedLayers = useMemo(
+    () => savedLayers && JSON.parse(JSON.stringify(savedLayers)),
+    [savedLayers],
+  );
+  const pristineAnnotationLayers = useMemo(
+    () => JSON.parse(JSON.stringify(annotationLayers)),
+    [annotationLayers],
+  );
+  const pristineLayers = useMemo(
+    () =>
+      pristineSavedLayers && pristineAnnotationLayers.length > 0
+        ? [...pristineSavedLayers, ...pristineAnnotationLayers]
+        : pristineSavedLayers,
+    [pristineSavedLayers, pristineAnnotationLayers],
+  );
   const [mapLegend, setMapLegend] = useState();
   const [mapLayers, setMapLayers] = useState();
   // Which layers are still being prepared (style fetch, raster header read).
@@ -985,7 +1007,7 @@ const MapVisualization = ({
   useEffect(() => {
     const updateLayers = async () => {
       const layersChanged =
-        layers && !valuesEqual(layers, currentLayers.current);
+        layers && !valuesEqual(pristineLayers, currentLayers.current);
       const baseMapChanged = !valuesEqual(baseMap, currentBaseMap.current);
       // A refresh prepares every layer again from its saved config, and the
       // map rebuilds the vector layers, so one drawn from a URL or a feature
@@ -998,7 +1020,7 @@ const MapVisualization = ({
         const previousBaseMap = currentBaseMap.current;
         currentBaseMap.current = baseMap;
         currentRefreshCount.current = refreshCount;
-        currentLayers.current = JSON.parse(JSON.stringify(layers));
+        currentLayers.current = pristineLayers;
         const newMapLegend = [];
 
         const baseMapLayer = baseMap ? getBaseMapLayer(baseMap) : null;

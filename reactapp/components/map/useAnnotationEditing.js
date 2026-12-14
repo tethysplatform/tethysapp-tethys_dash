@@ -87,16 +87,13 @@ export default function useAnnotationEditing({ dataviewerViz }) {
   }, [activeTabId]);
 
   const onGroupsChange = useCallback(
-    (next) => {
+    (update) => {
       // Only the tab on screen can be edited, so it is the one this tile is
       // on; a tile it does not hold is not written at all.
       updateGridItem(activeTabId, gridItemUUID, (item) => {
-        // An updater gets the groups as they are now, not as they rendered:
-        // two writes from this map in one tick then both land.
-        const nextGroups =
-          typeof next === "function"
-            ? next(readGroups(item.metadata_string))
-            : next;
+        // Always an updater, given the groups as they are now rather than as
+        // they rendered: two writes from this map in one tick then both land.
+        const nextGroups = update(readGroups(item.metadata_string));
         const metadataString = withAnnotationGroups(
           item.metadata_string,
           nextGroups,

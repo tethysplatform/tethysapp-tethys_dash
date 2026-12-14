@@ -103,7 +103,7 @@ describe("writing groups", () => {
 
   it("asks for this tile, by uuid on the tab on screen, to be changed", () => {
     const { result } = renderEditing();
-    act(() => result.current.annotationControl.onGroupsChange(added));
+    act(() => result.current.annotationControl.onGroupsChange(() => added));
 
     expect(updateGridItem).toHaveBeenCalledTimes(1);
     const [tabId, uuid] = updateGridItem.mock.calls[0];
@@ -113,7 +113,7 @@ describe("writing groups", () => {
 
   it("changes only the groups in the tile's settings", () => {
     const { result } = renderEditing();
-    act(() => result.current.annotationControl.onGroupsChange(added));
+    act(() => result.current.annotationControl.onGroupsChange(() => added));
 
     const written = applyWrite(mapItem());
     expect(written).not.toBe(mapItem());
@@ -126,7 +126,7 @@ describe("writing groups", () => {
 
   it("applies to the item as it is when the write lands, not as it rendered", () => {
     const { result } = renderEditing();
-    act(() => result.current.annotationControl.onGroupsChange(added));
+    act(() => result.current.annotationControl.onGroupsChange(() => added));
 
     // Another write got there first and changed a different setting.
     const latest = {
@@ -163,7 +163,7 @@ describe("writing groups", () => {
 
   it("leaves the item alone when nothing changed or its settings cannot be read", () => {
     const { result } = renderEditing();
-    act(() => result.current.annotationControl.onGroupsChange(groups));
+    act(() => result.current.annotationControl.onGroupsChange(() => groups));
     expect(applyWrite(mapItem())).toBe(mapItem());
 
     const unreadable = { ...mapItem(), metadata_string: "{oops" };
