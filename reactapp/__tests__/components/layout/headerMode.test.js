@@ -5,6 +5,7 @@ import {
   TOOLBAR_HEIGHT_VAR,
   getHeaderMode,
   measureContentArea,
+  readPx,
   readContentArea,
   readContentTop,
   readToolbarClearance,
@@ -138,6 +139,31 @@ describe("readContentTop", () => {
       global.window = savedWindow;
     }
     expect(top).toBe(0);
+  });
+});
+
+describe("readPx", () => {
+  test("reads a variable declared on <html> as pixels", () => {
+    rootStyle().setProperty("--ts-header-height", "56px");
+    expect(readPx("--ts-header-height")).toBe(56);
+  });
+
+  test("falls back when the variable is missing or not a number", () => {
+    expect(readPx("--ts-header-height", 44)).toBe(44);
+    rootStyle().setProperty("--ts-header-height", "auto");
+    expect(readPx("--ts-header-height")).toBe(0);
+  });
+
+  test("falls back when window is not defined", () => {
+    const savedWindow = global.window;
+    delete global.window;
+    let px;
+    try {
+      px = readPx("--ts-header-height", 56);
+    } finally {
+      global.window = savedWindow;
+    }
+    expect(px).toBe(56);
   });
 });
 

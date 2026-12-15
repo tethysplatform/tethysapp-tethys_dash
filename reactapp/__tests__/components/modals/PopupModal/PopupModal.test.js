@@ -1030,6 +1030,28 @@ describe("PopupModal — floating controls", () => {
     expect(screen.getByRole("dialog").style.height).toBe("330px");
   });
 
+  it("measures again when the window resizes while it is open", () => {
+    floatControls({ top: 100, height: 600 });
+    // A closed popup, as every map mounts, has nothing to measure.
+    const { rerender } = render(
+      <PopupModal show={false} onClose={() => {}} position={CENTERED} />,
+    );
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    rerender(<PopupModal show onClose={() => {}} position={CENTERED} />);
+    expect(screen.getByRole("dialog").style.top).toBe("220px");
+
+    // The window shrinks and the page scrolls the header away.
+    rootBox.top = -50;
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(screen.getByRole("dialog").style.top).toBe("110px");
+  });
+
   it("keeps a phone's popup clear of the toolbar", () => {
     setViewportWidth(400);
     floatControls({ top: 0, height: 2000 });
