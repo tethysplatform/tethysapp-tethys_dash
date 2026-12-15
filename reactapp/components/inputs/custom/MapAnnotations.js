@@ -9,7 +9,7 @@ import {
   FaChevronRight,
   FaPlus,
 } from "react-icons/fa";
-import AnnotationEditor from "components/map/AnnotationEditor";
+import CollapsibleSection from "components/inputs/CollapsibleSection";
 import AnnotationStyleControl, {
   FIELDS_BY_KIND,
   FIELD_LABELS,
@@ -22,15 +22,17 @@ import {
   annotationGroupLayerName,
   groupNameError,
   nextGroupName,
+  replaceAnnotationGroup,
 } from "components/map/annotationGroups";
 import usePendingCommit from "components/map/usePendingCommit";
 
 // The data viewer's Map Annotations section: a collapsible section among the
 // map's inputs, just above Map Selection, that lists the map's annotation
-// groups and starts drawing into one. Drawing happens on the preview map, in
-// AnnotationDrawingSession below, while the data viewer shows only the map.
-// The data viewer owns the groups and the session (see
-// map/useAnnotationEditing.js); these components only present them.
+// groups and starts drawing into one. It sits beside the map's arg inputs but
+// is not one (the groups are settings), so it is not among inputs/Custom.js's
+// exports. Drawing happens on the preview map (map/AnnotationDrawingSession.js)
+// while the data viewer shows only the map. The data viewer owns the groups
+// and the session (see map/useAnnotationEditing.js); this only presents them.
 //
 // Changes go out through `onGroupsChange` into the settings the data viewer is
 // editing: its Save keeps them and its Close throws them away, as for any
@@ -39,35 +41,10 @@ import usePendingCommit from "components/map/usePendingCommit";
 // count.
 // Adding, renaming and deleting go out at once; a default style is held as a
 // draft while it is being edited and goes out once the edit is finished (see
-// usePendingCommit) -- the panel shows the draft, the map shows it from then.
+// usePendingCommit) -- the section shows the draft, the map shows it from
+// then.
 // A drawing session's own Cancel puts back the group as it was when the
 // session started.
-
-// The section's frame and header match the map's other collapsible inputs
-// (inputs/custom/MapSelection.js).
-const Section = styled.div`
-  border: 1px solid #dedddd;
-`;
-
-const SectionHeader = styled.button`
-  width: 100%;
-  border: none;
-  cursor: pointer;
-  font-weight: bold;
-  background: #f2f2f2;
-  padding: 0.5rem 1rem;
-  border-radius: 4px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  user-select: none;
-`;
-
-const ArrowIcon = styled.span`
-  font-size: 1.5rem;
-  line-height: 1;
-  user-select: none;
-`;
 
 const SectionBody = styled.div`
   padding: 0.5rem 1rem;
@@ -214,44 +191,7 @@ const DEFAULT_SECTIONS = [
   { key: "text", title: "Text" },
 ];
 
-const replaceGroup = (groups, name, update) =>
-  groups.map((group) => (group.name === name ? update(group) : group));
-
-// The open drawing session's editor, on the preview map. Writes the group's
-// items as the editor reports them, and puts them back as the session found
-// them on Cancel.
-export const AnnotationDrawingSession = ({
-  visualizationRef,
-  session,
-  onGroupsChange,
-  onSessionChange,
-}) => {
-  const writeItems = (items) =>
-    onGroupsChange((latest) =>
-      replaceGroup(latest, session.groupName, (group) => ({
-        ...group,
-        items,
-      })),
-    );
-  return (
-    <AnnotationEditor
-      visualizationRef={visualizationRef}
-      session={session}
-      onChange={writeItems}
-      onDone={(items) => {
-        writeItems(items);
-        onSessionChange(null);
-      }}
-      onCancel={() => {
-        writeItems(session.startItems);
-        onSessionChange(null);
-      }}
-    />
-  );
-};
-
-const AnnotationControl = ({ groups, onGroupsChange, onSessionChange }) => {
-  const [isOpen, setIsOpen] = useState(false);
+export const MapAnnotations = ({ groups, onGroupsChange, onSessionChange }) => {
   // The group being renamed: {name, value, error}.
   const [renaming, setRenaming] = useState(null);
   // The group whose delete is waiting for confirmation.
@@ -274,7 +214,7 @@ const AnnotationControl = ({ groups, onGroupsChange, onSessionChange }) => {
       draftRef.current = null;
       setDraftDefaults(null);
       onGroupsChange((latest) =>
-        replaceGroup(latest, draft.groupName, (group) => ({
+        replaceAnnotationGroup(latest, draft.groupName, (group) => ({
           ...group,
           defaults: draft.defaults,
         })),
@@ -316,7 +256,7 @@ const AnnotationControl = ({ groups, onGroupsChange, onSessionChange }) => {
       flushDefaults();
       const from = renaming.name;
       onGroupsChange((latest) =>
-        replaceGroup(latest, from, (group) => ({ ...group, name })),
+        replaceAnnotationGroup(latest, from, (group) => ({ ...group, name })),
       );
       if (defaultsOpen === from) setDefaultsOpen(name);
     }
@@ -542,82 +482,37 @@ const AnnotationControl = ({ groups, onGroupsChange, onSessionChange }) => {
   };
 
   return (
-    <Section>
-      <SectionHeader
-        type="button"
-        aria-expanded={isOpen}
-        onClick={() => setIsOpen(!isOpen)}
+    <CollapsibleSection title="Map Annotations">
+      {/* Escape in the section, its color pickers included, closes only
+          what is open in it: never the dialog around it, which would throw
+          away every setting not yet saved. */}
+      <SectionBody
+        onKeyDown={(event) => {
+          if (event.key === "Escape") event.stopPropagation();
+        }}
       >
-        <span>Map Annotations</span>
-        <ArrowIcon aria-hidden="true">{isOpen ? "▾" : "▸"}</ArrowIcon>
-      </SectionHeader>
-      {isOpen && (
-        // Escape in the section, its color pickers included, closes only
-        // what is open in it: never the dialog around it, which would throw
-        // away every setting not yet saved.
-        <SectionBody
-          onKeyDown={(event) => {
-            if (event.key === "Escape") event.stopPropagation();
-          }}
-        >
-          {groups.length === 0 ? (
-            <Help>
-              This map has no annotations yet. Add a group, then draw lines,
-              arrows and text on the map.
-            </Help>
-          ) : (
-            <GroupList aria-label="Annotation groups">
-              {groups.map(renderGroup)}
-            </GroupList>
-          )}
-          <AddButton type="button" onClick={addGroup}>
-            <FaPlus aria-hidden="true" />
-            Add group
-          </AddButton>
-        </SectionBody>
-      )}
-    </Section>
+        {groups.length === 0 ? (
+          <Help>
+            This map has no annotations yet. Add a group, then draw lines,
+            arrows and text on the map.
+          </Help>
+        ) : (
+          <GroupList aria-label="Annotation groups">
+            {groups.map(renderGroup)}
+          </GroupList>
+        )}
+        <AddButton type="button" onClick={addGroup}>
+          <FaPlus aria-hidden="true" />
+          Add group
+        </AddButton>
+      </SectionBody>
+    </CollapsibleSection>
   );
 };
 
-export const annotationControlPropType = PropTypes.shape({
-  /** The map's groups as saved, before variable substitution. */
-  groups: PropTypes.arrayOf(
-    PropTypes.shape({
-      name: PropTypes.string.isRequired,
-      defaults: PropTypes.object.isRequired,
-      items: PropTypes.array.isRequired,
-    }),
-  ).isRequired,
-  /**
-   * Writes the groups into the settings being edited, through an updater
-   * `(groups) => groups` applied to the groups as they are then.
-   */
-  onGroupsChange: PropTypes.func.isRequired,
-  /** The open drawing session, or null. */
-  session: PropTypes.shape({
-    groupName: PropTypes.string.isRequired,
-    layerName: PropTypes.string.isRequired,
-    title: PropTypes.string,
-    defaults: PropTypes.object,
-    items: PropTypes.array,
-    startItems: PropTypes.array,
-  }),
-  onSessionChange: PropTypes.func.isRequired,
-});
-
-// See annotationControlPropType for what each of these is.
-AnnotationDrawingSession.propTypes = {
-  visualizationRef: PropTypes.shape({ current: PropTypes.any }),
-  session: PropTypes.object.isRequired,
-  onGroupsChange: PropTypes.func.isRequired,
-  onSessionChange: PropTypes.func.isRequired,
-};
-
-AnnotationControl.propTypes = {
+MapAnnotations.propTypes = {
+  // See annotationEditingPropType (map/useAnnotationEditing.js).
   groups: PropTypes.array.isRequired,
   onGroupsChange: PropTypes.func.isRequired,
   onSessionChange: PropTypes.func.isRequired,
 };
-
-export default AnnotationControl;

@@ -2447,7 +2447,7 @@ test("VisualizationArguments", async () => {
 });
 
 describe("the Map Annotations section", () => {
-  const annotationControl = {
+  const annotationEditing = {
     groups: [{ name: "Flood notes", defaults: {}, items: [] }],
     onGroupsChange: jest.fn(),
     session: null,
@@ -2465,7 +2465,7 @@ describe("the Map Annotations section", () => {
             setShowingSubModal={jest.fn()}
             gridItemIndex={0}
             visualizationRef={jest.fn()}
-            annotationControl={annotationControl}
+            annotationEditing={annotationEditing}
           />
         ),
         options: { inDataViewerMode: true },

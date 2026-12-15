@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useContext } from "react";
 import DataRadioSelect from "components/inputs/DataRadioSelect";
+import CollapsibleSection from "components/inputs/CollapsibleSection";
 import InfoTip from "components/inputs/InfoTip";
 import PropTypes from "prop-types";
 import styled from "styled-components";
@@ -30,10 +31,6 @@ const FullInput = styled.input`
   &:focus {
     border-color: ${({ isValid }) => (isValid ? "#888" : "red")};
   }
-`;
-
-const StyledDiv = styled.div`
-  border: 1px solid #dedddd;
 `;
 
 const InputRow = styled.div`
@@ -80,24 +77,6 @@ const CheckboxLabel = styled.label`
   opacity: ${({ $disabled }) => ($disabled ? 0.6 : 1)};
 `;
 
-const CollapsibleHeader = styled.div`
-  cursor: pointer;
-  font-weight: bold;
-  background: #f2f2f2;
-  padding: 0.5rem 1rem;
-  border-radius: 4px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  user-select: none;
-`;
-
-const ArrowIcon = styled.span`
-  font-size: 1.5rem;
-  line-height: 1;
-  user-select: none;
-`;
-
 // Anything that still cannot fit a narrow column scrolls inside the section
 // rather than spilling past its border.
 const CollapsibleContent = styled.div`
@@ -130,7 +109,6 @@ export const MapExtent = ({ onChange, values, visualizationRef }) => {
   const [extentMode, setExtentMode] = useState("customExtent");
   const [customExtent, setCustomExtent] = useState(initialValue.extent);
   const [customExtentValid, setCustomExtentValid] = useState(true);
-  const [isOpen, setIsOpen] = useState(false);
   const { mapReady } = useMapContext();
   // R27: the popup modal and the popup layout editor mount their reused
   // dashboard layout under a synthetic tab, and maps there can never join a
@@ -382,105 +360,98 @@ export const MapExtent = ({ onChange, values, visualizationRef }) => {
       : null;
 
   return (
-    <StyledDiv>
-      <CollapsibleHeader onClick={() => setIsOpen(!isOpen)}>
-        <span>Map Extent</span>
-        <ArrowIcon>{isOpen ? "▾" : "▸"}</ArrowIcon>
-      </CollapsibleHeader>
-      {isOpen && (
-        <CollapsibleContent>
-          <DataRadioSelect
-            aria-label={"Map Extent Input"}
-            selectedRadio={extentMode}
-            radioOptions={valueOptions}
-            onChange={setExtentMode}
-            divProps={{
-              style: {
-                "margin-bottom": 0,
-                gap: 0,
-                "align-items": "normal",
-                "flex-direction": "column",
-              },
-            }}
-          />
-          {extentMode === "customExtent" && (
-            <InputRow>
-              <InputLabel>
-                Custom Extent
-                <FullInput
-                  value={customExtent}
-                  onChange={(e) => onCustomExtentChange(e.target.value)}
-                  placeholder="minX, minY, maxX, maxY OR Lon, Lat, Zoom"
-                  isValid={customExtentValid}
-                  aria-label="Custom Extent Input"
+    <CollapsibleSection title="Map Extent">
+      <CollapsibleContent>
+        <DataRadioSelect
+          aria-label={"Map Extent Input"}
+          selectedRadio={extentMode}
+          radioOptions={valueOptions}
+          onChange={setExtentMode}
+          divProps={{
+            style: {
+              "margin-bottom": 0,
+              gap: 0,
+              "align-items": "normal",
+              "flex-direction": "column",
+            },
+          }}
+        />
+        {extentMode === "customExtent" && (
+          <InputRow>
+            <InputLabel>
+              Custom Extent
+              <FullInput
+                value={customExtent}
+                onChange={(e) => onCustomExtentChange(e.target.value)}
+                placeholder="minX, minY, maxX, maxY OR Lon, Lat, Zoom"
+                isValid={customExtentValid}
+                aria-label="Custom Extent Input"
+              />
+            </InputLabel>
+          </InputRow>
+        )}
+        {!inPopupLayout && (
+          <>
+            <InlineFieldRow>
+              <InfoTip label="View Group">
+                Every map in the view group opens at this map&apos;s extent.
+              </InfoTip>
+              <label>
+                <b>View Group:</b>{" "}
+                <FittingInput
+                  type="text"
+                  value={viewGroupDraft}
+                  onChange={(e) => setViewGroupDraft(e.target.value)}
+                  onBlur={commitViewGroup}
+                  aria-label="View Group Input"
                 />
-              </InputLabel>
+              </label>
+            </InlineFieldRow>
+            <InputRow>
+              {initialExtentDisabledReason && (
+                <InfoTip label="View Group Initial Extent">
+                  {initialExtentDisabledReason}
+                </InfoTip>
+              )}
+              <CheckboxLabel $disabled={Boolean(initialExtentDisabledReason)}>
+                <input
+                  type="checkbox"
+                  checked={isGroupInitialExtent}
+                  disabled={Boolean(initialExtentDisabledReason)}
+                  onChange={handleGroupInitialExtentChange}
+                  aria-label="View Group Initial Extent Input"
+                />
+                Use as the view group&apos;s initial extent
+              </CheckboxLabel>
             </InputRow>
-          )}
-          {!inPopupLayout && (
-            <>
-              <InlineFieldRow>
-                <InfoTip label="View Group">
-                  Every map in the view group opens at this map&apos;s extent.
-                </InfoTip>
-                <label>
-                  <b>View Group:</b>{" "}
-                  <FittingInput
-                    type="text"
-                    value={viewGroupDraft}
-                    onChange={(e) => setViewGroupDraft(e.target.value)}
-                    onBlur={commitViewGroup}
-                    aria-label="View Group Input"
-                  />
-                </label>
-              </InlineFieldRow>
-              <InputRow>
-                {initialExtentDisabledReason && (
-                  <InfoTip label="View Group Initial Extent">
-                    {initialExtentDisabledReason}
-                  </InfoTip>
-                )}
-                <CheckboxLabel $disabled={Boolean(initialExtentDisabledReason)}>
-                  <input
-                    type="checkbox"
-                    checked={isGroupInitialExtent}
-                    disabled={Boolean(initialExtentDisabledReason)}
-                    onChange={handleGroupInitialExtentChange}
-                    aria-label="View Group Initial Extent Input"
-                  />
-                  Use as the view group&apos;s initial extent
-                </CheckboxLabel>
-              </InputRow>
-              <InlineFieldRow>
-                <InfoTip label="Linked Extent Group">
-                  Maps in a linked extent group keep their own views. Add a
-                  Linked Extents layer to a map to outline where the others are
-                  looking.
-                </InfoTip>
-                <label>
-                  <b>Linked Extent Group:</b>{" "}
-                  <FittingInput
-                    type="text"
-                    value={linkedExtentGroupDraft}
-                    onChange={(e) => setLinkedExtentGroupDraft(e.target.value)}
-                    onBlur={commitLinkedExtentGroup}
-                    aria-label="Linked Extent Group Input"
-                  />
-                </label>
-              </InlineFieldRow>
-            </>
-          )}
-          <label>
-            <b>Extent Variable Name:</b>{" "}
-            <FittingInput
-              type="text"
-              value={extentVariable}
-              onChange={handleVariableChange}
-            />
-          </label>
-        </CollapsibleContent>
-      )}
-    </StyledDiv>
+            <InlineFieldRow>
+              <InfoTip label="Linked Extent Group">
+                Maps in a linked extent group keep their own views. Add a Linked
+                Extents layer to a map to outline where the others are looking.
+              </InfoTip>
+              <label>
+                <b>Linked Extent Group:</b>{" "}
+                <FittingInput
+                  type="text"
+                  value={linkedExtentGroupDraft}
+                  onChange={(e) => setLinkedExtentGroupDraft(e.target.value)}
+                  onBlur={commitLinkedExtentGroup}
+                  aria-label="Linked Extent Group Input"
+                />
+              </label>
+            </InlineFieldRow>
+          </>
+        )}
+        <label>
+          <b>Extent Variable Name:</b>{" "}
+          <FittingInput
+            type="text"
+            value={extentVariable}
+            onChange={handleVariableChange}
+          />
+        </label>
+      </CollapsibleContent>
+    </CollapsibleSection>
   );
 };
 

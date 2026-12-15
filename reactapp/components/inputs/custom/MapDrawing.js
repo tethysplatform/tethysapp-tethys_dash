@@ -3,6 +3,7 @@ import PropTypes from "prop-types";
 import styled from "styled-components";
 import { mapDrawingPropType } from "components/map/utilities";
 import { drawTypes } from "components/map/DrawInteractions";
+import CollapsibleSection from "components/inputs/CollapsibleSection";
 
 const Container = styled.div`
   margin-left: 1.5rem;
@@ -13,30 +14,7 @@ const Container = styled.div`
   padding: 0.5rem 0;
 `;
 
-const CollapsibleHeader = styled.div`
-  cursor: pointer;
-  font-weight: bold;
-  background: #f2f2f2;
-  padding: 0.5rem 1rem;
-  border-radius: 4px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  user-select: none;
-`;
-
-const ArrowIcon = styled.span`
-  font-size: 1.5rem;
-  line-height: 1;
-  user-select: none;
-`;
-
-const StyledDiv = styled.div`
-  border: 1px solid #dedddd;
-`;
-
 export const MapDrawing = ({ onChange, values }) => {
-  const [isOpen, setIsOpen] = useState(false);
   const [selected, setSelected] = useState(values?.options ?? []);
   const [featureLimit, setFeatureLimit] = useState(values?.limit ?? 0);
   const [geometryVariable, setGeometryVariable] = useState(
@@ -89,44 +67,37 @@ export const MapDrawing = ({ onChange, values }) => {
   };
 
   return (
-    <StyledDiv>
-      <CollapsibleHeader onClick={() => setIsOpen(!isOpen)}>
-        <span>Map Drawing</span>
-        <ArrowIcon>{isOpen ? "▾" : "▸"}</ArrowIcon>
-      </CollapsibleHeader>
-
-      {isOpen && (
-        <Container>
-          {Object.keys(drawTypes).map((option) => (
-            <label key={option}>
-              {option}{" "}
-              <input
-                type="checkbox"
-                checked={selected.includes(option)}
-                onChange={() => handleToggle(option)}
-              />
-            </label>
-          ))}
-          <label>
-            <b>Drawn Feature Limit:</b>{" "}
+    <CollapsibleSection title="Map Drawing">
+      <Container>
+        {Object.keys(drawTypes).map((option) => (
+          <label key={option}>
+            {option}{" "}
             <input
-              type="number"
-              min="0"
-              value={featureLimit}
-              onChange={handleLimitChange}
+              type="checkbox"
+              checked={selected.includes(option)}
+              onChange={() => handleToggle(option)}
             />
           </label>
-          <label>
-            <b>Geometry Variable Name:</b>{" "}
-            <input
-              type="text"
-              value={geometryVariable}
-              onChange={handleVariableChange}
-            />
-          </label>
-        </Container>
-      )}
-    </StyledDiv>
+        ))}
+        <label>
+          <b>Drawn Feature Limit:</b>{" "}
+          <input
+            type="number"
+            min="0"
+            value={featureLimit}
+            onChange={handleLimitChange}
+          />
+        </label>
+        <label>
+          <b>Geometry Variable Name:</b>{" "}
+          <input
+            type="text"
+            value={geometryVariable}
+            onChange={handleVariableChange}
+          />
+        </label>
+      </Container>
+    </CollapsibleSection>
   );
 };
 

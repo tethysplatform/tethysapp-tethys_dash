@@ -257,7 +257,7 @@ export function DataViewerContent({
   // like any other here: this Save keeps them and Close discards them. A map
   // inside a popup layout is not offered them, and neither is a map whose
   // static image extent is being drawn.
-  const annotationControl = useAnnotationEditing({
+  const annotationEditing = useAnnotationEditing({
     settings,
     setSettings,
     offered:
@@ -270,7 +270,7 @@ export function DataViewerContent({
   // map. Only the map and its own Done/Cancel stay on screen, so the author is
   // never offered the visualization's inputs or Save mid-edit.
   const editingOnMap = Boolean(
-    mapContext?.extentDrawMode || annotationControl?.session,
+    mapContext?.extentDrawMode || annotationEditing?.session,
   );
 
   function saveChanges(e) {
@@ -522,7 +522,7 @@ export function DataViewerContent({
                       visualizationRef={visualizationRef}
                       setShowingSubModal={setShowingSubModal}
                       requestId={requestId.current}
-                      annotationControl={annotationControl}
+                      annotationEditing={annotationEditing}
                     />
                   </Tab>
                   <Tab
@@ -587,7 +587,7 @@ export function DataViewerContent({
                     variableInputDateFormats,
                   })}
                   progressMessage={getMessageForRequest(requestId.current)}
-                  annotationControl={annotationControl}
+                  annotationEditing={annotationEditing}
                 />
               )}
             </StyledVizCol>

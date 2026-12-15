@@ -36,9 +36,8 @@ import TooltipButton from "components/buttons/TooltipButton";
 import { BsSearch } from "react-icons/bs";
 import VisualizationSelector from "components/modals/DataViewer/VisualizationSelector";
 import { useAppTourContext } from "components/contexts/AppTourContext";
-import AnnotationControl, {
-  annotationControlPropType,
-} from "components/map/AnnotationControl";
+import { MapAnnotations } from "components/inputs/custom/MapAnnotations";
+import { annotationEditingPropType } from "components/map/useAnnotationEditing";
 import "components/modals/wideModal.css";
 
 const DropdownDiv = styled.div`
@@ -70,7 +69,7 @@ export const VisualizationArguments = ({
   gridItemIndex,
   visualizationRef,
   secretPlace,
-  annotationControl,
+  annotationEditing,
 }) => {
   const renderInput = useCallback(
     (obj, key) => {
@@ -168,12 +167,12 @@ export const VisualizationArguments = ({
   // A map preview's Map Annotations section sits just above Map Selection,
   // or after the inputs of a plugin's map, which has none. The groups are
   // settings, not args, so a plugin's map has them too.
-  const annotationSection = annotationControl && (
+  const annotationSection = annotationEditing && (
     <SectionDiv key="map-annotations">
-      <AnnotationControl
-        groups={annotationControl.groups}
-        onGroupsChange={annotationControl.onGroupsChange}
-        onSessionChange={annotationControl.onSessionChange}
+      <MapAnnotations
+        groups={annotationEditing.groups}
+        onGroupsChange={annotationEditing.onGroupsChange}
+        onSessionChange={annotationEditing.onSessionChange}
       />
     </SectionDiv>
   );
@@ -216,7 +215,7 @@ function VisualizationPane({
   visualizationRef,
   setShowingSubModal,
   requestId,
-  annotationControl,
+  annotationEditing,
 }) {
   const [showVisualizationSelectorModal, setShowVisualizationSelectorModal] =
     useState(false);
@@ -556,7 +555,7 @@ function VisualizationPane({
         gridItemIndex={gridItemIndex}
         visualizationRef={visualizationRef}
         secretPlace={secretPlace}
-        annotationControl={annotationControl}
+        annotationEditing={annotationEditing}
       />
 
       {showVisualizationSelectorModal && (
@@ -593,7 +592,7 @@ VisualizationArguments.propTypes = {
   }),
   // The preview map's annotation groups and their writers, for the Map
   // Annotations section, or null. See useAnnotationEditing.
-  annotationControl: annotationControlPropType,
+  annotationEditing: annotationEditingPropType,
 };
 
 VisualizationPane.propTypes = {
@@ -620,7 +619,7 @@ VisualizationPane.propTypes = {
   requestId: PropTypes.string,
   // The preview map's annotation groups and their writers, or null when the
   // preview is not a map that can be annotated. See useAnnotationEditing.
-  annotationControl: annotationControlPropType,
+  annotationEditing: annotationEditingPropType,
 };
 
 export default memo(VisualizationPane);

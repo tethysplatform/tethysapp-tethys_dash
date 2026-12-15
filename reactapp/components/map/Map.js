@@ -8,10 +8,8 @@ import moduleLoader, {
 import { isDecorationLayerConfig } from "components/map/decorationLayers";
 import useLinkedExtentPublisher from "components/map/useLinkedExtentPublisher";
 import useLinkedExtentOutlines from "components/map/useLinkedExtentOutlines";
-import {
-  AnnotationDrawingSession,
-  annotationControlPropType,
-} from "components/map/AnnotationControl";
+import AnnotationDrawingSession from "components/map/AnnotationDrawingSession";
+import { annotationEditingPropType } from "components/map/useAnnotationEditing";
 import { registerCaptureMap } from "components/map/captureLockedLayers";
 // Importing this registers the coordinate reference systems that layers name by
 // code. Module evaluation completes before any render, so registration is in
@@ -572,7 +570,7 @@ const MapComponent = ({
   runtimeLayerState,
   layerPrepStatus,
   runtimeLayerFetchStatus,
-  annotationControl,
+  annotationEditing,
 }) => {
   const [errorMessage, setErrorMessage] = useState("");
   // Per-layer load state, keyed on layer name, for every source read in the
@@ -2009,7 +2007,7 @@ const MapComponent = ({
         )}
         {/* The viewer drawing tool would claim clicks meant for an annotation
             editing session, so it steps aside while one is open. */}
-        {mapDrawing && !annotationControl?.session && (
+        {mapDrawing && !annotationEditing?.session && (
           <DrawInteractions
             mapDrawing={mapDrawing}
             visualizationRef={visualizationRef}
@@ -2021,12 +2019,12 @@ const MapComponent = ({
         )}
         {/* An annotation group being drawn, from the data viewer's
             Map Annotations section (see map/useAnnotationEditing.js). */}
-        {annotationControl?.session && (
+        {annotationEditing?.session && (
           <AnnotationDrawingSession
             visualizationRef={visualizationRef}
-            session={annotationControl.session}
-            onGroupsChange={annotationControl.onGroupsChange}
-            onSessionChange={annotationControl.onSessionChange}
+            session={annotationEditing.session}
+            onGroupsChange={annotationEditing.onGroupsChange}
+            onSessionChange={annotationEditing.onSessionChange}
           />
         )}
         {layerControl && (
@@ -2087,8 +2085,9 @@ MapComponent.propTypes = {
     }),
   ),
   // The data viewer's annotation groups, writer and session, given only to
-  // its preview map, which draws the session's editor. See AnnotationControl.
-  annotationControl: annotationControlPropType,
+  // its preview map, which draws the session's editor. See
+  // map/useAnnotationEditing.js.
+  annotationEditing: annotationEditingPropType,
   layerPrepStatus: PropTypes.objectOf(
     PropTypes.shape({
       state: PropTypes.string,

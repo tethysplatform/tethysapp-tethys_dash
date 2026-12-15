@@ -1,32 +1,5 @@
 import { render, screen, fireEvent, within } from "@testing-library/react";
-import AnnotationControl, {
-  AnnotationDrawingSession,
-} from "components/map/AnnotationControl";
-
-// The editor is exercised in AnnotationEditor.test.js. Here it stands in with
-// buttons for its three callbacks, so the hand-off can be driven directly.
-const editorProps = { current: null };
-jest.mock("components/map/AnnotationEditor", () => {
-  /* eslint-disable react/prop-types -- a test stand-in, not a component. */
-  const MockEditor = (props) => {
-    editorProps.current = props;
-    return (
-      <div data-testid="annotation-editor">
-        <button type="button" onClick={() => props.onChange(["changed"])}>
-          report change
-        </button>
-        <button type="button" onClick={() => props.onDone(["final"])}>
-          done
-        </button>
-        <button type="button" onClick={() => props.onCancel()}>
-          cancel
-        </button>
-      </div>
-    );
-  };
-  /* eslint-enable react/prop-types */
-  return MockEditor;
-});
+import { MapAnnotations } from "components/inputs/custom/MapAnnotations";
 
 global.ResizeObserver = require("resize-observer-polyfill");
 
@@ -53,29 +26,16 @@ let onSessionChange;
 let currentGroups;
 
 const section = (groups) => (
-  <AnnotationControl
+  <MapAnnotations
     groups={groups}
     onGroupsChange={onGroupsChange}
     onSessionChange={onSessionChange}
   />
 );
 
-const renderControl = ({ groups = [floodNotes(), siteVisits()] } = {}) => {
+const renderSection = ({ groups = [floodNotes(), siteVisits()] } = {}) => {
   currentGroups = groups;
   return render(section(groups));
-};
-
-// The session's editor, as the preview map draws it.
-const renderSession = ({ session, groups = [floodNotes(), siteVisits()] }) => {
-  currentGroups = groups;
-  return render(
-    <AnnotationDrawingSession
-      visualizationRef={{ current: null }}
-      session={session}
-      onGroupsChange={onGroupsChange}
-      onSessionChange={onSessionChange}
-    />,
-  );
 };
 
 const header = () => screen.getByRole("button", { name: "Map Annotations" });
@@ -91,12 +51,11 @@ const resolveFrom = (groups, write) =>
 beforeEach(() => {
   onGroupsChange = jest.fn();
   onSessionChange = jest.fn();
-  editorProps.current = null;
 });
 
 describe("the section", () => {
   it("opens to the map's groups and closes again", () => {
-    renderControl();
+    renderSection();
     expect(header()).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Flood notes")).toBeNull();
 
@@ -111,7 +70,7 @@ describe("the section", () => {
   });
 
   it("explains how to start on a map with no groups", () => {
-    renderControl({ groups: [] });
+    renderSection({ groups: [] });
     open();
     expect(
       screen.getByText(/This map has no annotations yet/),
@@ -124,7 +83,7 @@ describe("the section", () => {
 
 describe("managing groups", () => {
   it("adds a group under the first free name", () => {
-    renderControl({
+    renderSection({
       groups: [{ name: "Annotations 1", defaults: {}, items: [] }],
     });
     open();
@@ -136,7 +95,7 @@ describe("managing groups", () => {
   });
 
   it("renames a group, trimming the name", () => {
-    renderControl();
+    renderSection();
     open();
     fireEvent.click(screen.getByRole("button", { name: "Rename Flood notes" }));
     const input = screen.getByLabelText("New name for Flood notes");
@@ -152,7 +111,7 @@ describe("managing groups", () => {
   });
 
   it("refuses an empty or taken name and says why", () => {
-    renderControl();
+    renderSection();
     open();
     fireEvent.click(screen.getByRole("button", { name: "Rename Flood notes" }));
     const input = screen.getByLabelText("New name for Flood notes");
@@ -179,7 +138,7 @@ describe("managing groups", () => {
   });
 
   it("writes nothing when a group keeps its name, or renaming is abandoned", () => {
-    renderControl();
+    renderSection();
     open();
     fireEvent.click(screen.getByRole("button", { name: "Rename Flood notes" }));
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
@@ -198,14 +157,14 @@ describe("managing groups", () => {
   });
 
   it("deletes an empty group at once", () => {
-    renderControl();
+    renderSection();
     open();
     fireEvent.click(screen.getByRole("button", { name: "Delete Site visits" }));
     expect(lastWrite()).toEqual([floodNotes()]);
   });
 
   it("asks before deleting a group with annotations, and can keep it", () => {
-    renderControl();
+    renderSection();
     open();
     fireEvent.click(screen.getByRole("button", { name: "Delete Flood notes" }));
     const confirm = screen.getByRole("alertdialog", {
@@ -237,7 +196,7 @@ describe("managing groups", () => {
   });
 
   it("counts several annotations in the plural", () => {
-    renderControl({
+    renderSection({
       groups: [{ ...floodNotes(), items: [line, { ...line, id: "a2" }] }],
     });
     open();
@@ -250,7 +209,7 @@ describe("managing groups", () => {
 
 describe("default styles", () => {
   it("shows one group's defaults at a time", () => {
-    renderControl();
+    renderSection();
     open();
     const toggle = screen.getByRole("button", {
       name: "Flood notes default styles",
@@ -276,7 +235,7 @@ describe("default styles", () => {
   });
 
   it("writes a changed default once the edit is finished, and clearing removes it", () => {
-    renderControl();
+    renderSection();
     open();
     fireEvent.click(
       screen.getByRole("button", { name: "Site visits default styles" }),
@@ -298,7 +257,7 @@ describe("default styles", () => {
   });
 
   it("writes a cleared default as removed", () => {
-    renderControl({
+    renderSection({
       groups: [floodNotes(), { ...siteVisits(), defaults: { lineWidth: 4 } }],
     });
     open();
@@ -312,7 +271,7 @@ describe("default styles", () => {
   });
 
   it("writes a pending default before the next press anywhere", () => {
-    renderControl();
+    renderSection();
     open();
     fireEvent.click(
       screen.getByRole("button", { name: "Site visits default styles" }),
@@ -326,7 +285,7 @@ describe("default styles", () => {
   });
 
   it("writes a pending default when focus moves on, as a keyboard exit does", () => {
-    renderControl();
+    renderSection();
     open();
     fireEvent.click(
       screen.getByRole("button", { name: "Site visits default styles" }),
@@ -343,7 +302,7 @@ describe("default styles", () => {
   });
 
   it("writes a pending default under the old name before a rename", () => {
-    renderControl();
+    renderSection();
     open();
     fireEvent.click(
       screen.getByRole("button", { name: "Site visits default styles" }),
@@ -370,7 +329,7 @@ describe("default styles", () => {
   });
 
   it("finishes one group's pending default when another group's is started", () => {
-    renderControl();
+    renderSection();
     open();
     fireEvent.click(
       screen.getByRole("button", { name: "Site visits default styles" }),
@@ -403,7 +362,7 @@ describe("default styles", () => {
   });
 
   it("writes a choice from a list at once", () => {
-    renderControl();
+    renderSection();
     open();
     fireEvent.click(
       screen.getByRole("button", { name: "Site visits default styles" }),
@@ -420,7 +379,7 @@ describe("default styles", () => {
   });
 
   it("never offers no arrowheads as a default: a line with none is a line", () => {
-    renderControl();
+    renderSection();
     open();
     fireEvent.click(
       screen.getByRole("button", { name: "Site visits default styles" }),
@@ -432,7 +391,7 @@ describe("default styles", () => {
   });
 
   it("keeps a renamed group's defaults open", () => {
-    const { rerender } = renderControl();
+    const { rerender } = renderSection();
     open();
     fireEvent.click(
       screen.getByRole("button", { name: "Flood notes default styles" }),
@@ -457,7 +416,7 @@ describe("default styles", () => {
 
 describe("drawing", () => {
   it("starts a session on the chosen group", () => {
-    renderControl();
+    renderSection();
     open();
     fireEvent.click(
       screen.getByRole("button", { name: "Draw in Flood notes" }),
@@ -470,47 +429,5 @@ describe("drawing", () => {
       items: [line],
       startItems: [line],
     });
-  });
-
-  const session = {
-    groupName: "Flood notes",
-    layerName: "annotation-group:Flood notes",
-    title: "Flood notes",
-    defaults: {},
-    items: [line],
-    startItems: [line],
-  };
-
-  it("hands the open session to the editor", () => {
-    renderSession({ session });
-    expect(screen.getByTestId("annotation-editor")).toBeInTheDocument();
-    expect(editorProps.current.session).toBe(session);
-  });
-
-  it("writes each reported change into the group being edited", () => {
-    renderSession({ session });
-    fireEvent.click(screen.getByRole("button", { name: "report change" }));
-    expect(lastWrite()).toEqual([
-      { ...floodNotes(), items: ["changed"] },
-      siteVisits(),
-    ]);
-    expect(onSessionChange).not.toHaveBeenCalled();
-  });
-
-  it("writes the final items and ends the session on Done", () => {
-    renderSession({ session });
-    fireEvent.click(screen.getByRole("button", { name: "done" }));
-    expect(lastWrite()[0].items).toEqual(["final"]);
-    expect(onSessionChange).toHaveBeenCalledWith(null);
-  });
-
-  it("puts the group back as the session found it on Cancel", () => {
-    renderSession({
-      session,
-      groups: [{ ...floodNotes(), items: ["drawn since"] }, siteVisits()],
-    });
-    fireEvent.click(screen.getByRole("button", { name: "cancel" }));
-    expect(lastWrite()).toEqual([floodNotes(), siteVisits()]);
-    expect(onSessionChange).toHaveBeenCalledWith(null);
   });
 });

@@ -106,7 +106,7 @@ describe("editing a map's annotations", () => {
     await waitFor(() =>
       expect(receivedProps.current?.annotationGroups).toEqual(groups),
     );
-    expect(receivedProps.current.annotationControl).toBeUndefined();
+    expect(receivedProps.current.annotationEditing).toBeUndefined();
   });
 
   it.each([

@@ -141,6 +141,18 @@ export function withAnnotationGroups(settings, groups) {
 }
 
 /**
+ * The groups with the one named `name` replaced by `update(group)`.
+ *
+ * @param {Array<object>} groups the groups
+ * @param {string} name the name of the group to replace
+ * @param {(group: object) => object} update makes its replacement
+ * @returns {Array<object>}
+ */
+export function replaceAnnotationGroup(groups, name, update) {
+  return groups.map((group) => (group.name === name ? update(group) : group));
+}
+
+/**
  * A saved `annotations` setting as a list of well-formed groups. Entries that
  * are not objects or have no name are dropped; names are trimmed; `defaults`
  * and `items` are always present. Any other key on a group is kept, so a

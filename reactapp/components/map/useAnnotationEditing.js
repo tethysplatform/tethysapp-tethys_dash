@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import PropTypes from "prop-types";
 import {
   ANNOTATIONS_METADATA_KEY,
   normalizeAnnotationGroups,
@@ -68,3 +69,30 @@ export default function useAnnotationEditing({
     [offered, groups, onGroupsChange, session],
   );
 }
+
+/** What useAnnotationEditing returns when the preview can be annotated. */
+export const annotationEditingPropType = PropTypes.shape({
+  /** The map's groups as saved, before variable substitution. */
+  groups: PropTypes.arrayOf(
+    PropTypes.shape({
+      name: PropTypes.string.isRequired,
+      defaults: PropTypes.object.isRequired,
+      items: PropTypes.array.isRequired,
+    }),
+  ).isRequired,
+  /**
+   * Writes the groups into the settings being edited, through an updater
+   * `(groups) => groups` applied to the groups as they are then.
+   */
+  onGroupsChange: PropTypes.func.isRequired,
+  /** The open drawing session, or null. */
+  session: PropTypes.shape({
+    groupName: PropTypes.string.isRequired,
+    layerName: PropTypes.string.isRequired,
+    title: PropTypes.string,
+    defaults: PropTypes.object,
+    items: PropTypes.array,
+    startItems: PropTypes.array,
+  }),
+  onSessionChange: PropTypes.func.isRequired,
+});

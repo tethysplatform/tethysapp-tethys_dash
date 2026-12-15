@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import PropTypes from "prop-types";
 import styled from "styled-components";
 import Table from "react-bootstrap/Table";
+import CollapsibleSection from "components/inputs/CollapsibleSection";
 import {
   MAP_SELECTION_KEYS,
   MAP_SELECTION_LABELS,
@@ -16,32 +17,6 @@ const Container = styled.div`
   margin-left: 1.5rem;
   padding: 0.5rem 0;
   overflow-x: auto;
-`;
-
-// A button rather than MapDrawing's clickable div, so the section can be
-// opened from the keyboard; styled to match the neighboring headers.
-const CollapsibleHeader = styled.button`
-  width: 100%;
-  border: none;
-  cursor: pointer;
-  font-weight: bold;
-  background: #f2f2f2;
-  padding: 0.5rem 1rem;
-  border-radius: 4px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  user-select: none;
-`;
-
-const ArrowIcon = styled.span`
-  font-size: 1.5rem;
-  line-height: 1;
-  user-select: none;
-`;
-
-const StyledDiv = styled.div`
-  border: 1px solid #dedddd;
 `;
 
 const SelectionTable = styled(Table)`
@@ -68,7 +43,6 @@ const toSavedValue = (setting) =>
   );
 
 export const MapSelection = ({ onChange, values }) => {
-  const [isOpen, setIsOpen] = useState(false);
   const [setting, setSetting] = useState(() => resolveMapSelection(values));
   const idPrefix = useId();
 
@@ -88,90 +62,79 @@ export const MapSelection = ({ onChange, values }) => {
   };
 
   return (
-    <StyledDiv>
-      <CollapsibleHeader
-        type="button"
-        aria-expanded={isOpen}
-        onClick={() => setIsOpen(!isOpen)}
-      >
-        <span>Map Selection</span>
-        <ArrowIcon aria-hidden="true">{isOpen ? "▾" : "▸"}</ArrowIcon>
-      </CollapsibleHeader>
-
-      {isOpen && (
-        <Container>
-          <SelectionTable size="sm" borderless>
-            <thead>
-              <tr>
-                <td />
-                <th scope="col" className="text-center">
-                  Show on map
-                </th>
-                <th scope="col" className="text-center">
-                  Show in legend
-                </th>
-                <th scope="col" className="text-center">
-                  Show in layer control
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {MAP_SELECTION_KEYS.map((key) => {
-                const label = MAP_SELECTION_LABELS[key];
-                const { map, legend, layerControl } = setting[key];
-                const hintId = `${idPrefix}-${key}-needs-map-hint`;
-                return (
-                  <tr key={key}>
-                    <th scope="row">{label}</th>
-                    <td className="text-center">
-                      <input
-                        type="checkbox"
-                        aria-label={`${label} Show on map`}
-                        checked={map}
-                        onChange={(e) =>
-                          handleToggle(key, "map", e.target.checked)
-                        }
-                      />
-                    </td>
-                    <td className="text-center">
-                      <input
-                        type="checkbox"
-                        aria-label={`${label} Show in legend`}
-                        aria-describedby={map ? undefined : hintId}
-                        title={map ? undefined : "Turn on Show on map first"}
-                        checked={legend}
-                        disabled={!map}
-                        onChange={(e) =>
-                          handleToggle(key, "legend", e.target.checked)
-                        }
-                      />
-                      {!map && (
-                        <span id={hintId} className="visually-hidden">
-                          Turn on Show on map first
-                        </span>
-                      )}
-                    </td>
-                    <td className="text-center">
-                      <input
-                        type="checkbox"
-                        aria-label={`${label} Show in layer control`}
-                        aria-describedby={map ? undefined : hintId}
-                        title={map ? undefined : "Turn on Show on map first"}
-                        checked={layerControl}
-                        disabled={!map}
-                        onChange={(e) =>
-                          handleToggle(key, "layerControl", e.target.checked)
-                        }
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </SelectionTable>
-        </Container>
-      )}
-    </StyledDiv>
+    <CollapsibleSection title="Map Selection">
+      <Container>
+        <SelectionTable size="sm" borderless>
+          <thead>
+            <tr>
+              <td />
+              <th scope="col" className="text-center">
+                Show on map
+              </th>
+              <th scope="col" className="text-center">
+                Show in legend
+              </th>
+              <th scope="col" className="text-center">
+                Show in layer control
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {MAP_SELECTION_KEYS.map((key) => {
+              const label = MAP_SELECTION_LABELS[key];
+              const { map, legend, layerControl } = setting[key];
+              const hintId = `${idPrefix}-${key}-needs-map-hint`;
+              return (
+                <tr key={key}>
+                  <th scope="row">{label}</th>
+                  <td className="text-center">
+                    <input
+                      type="checkbox"
+                      aria-label={`${label} Show on map`}
+                      checked={map}
+                      onChange={(e) =>
+                        handleToggle(key, "map", e.target.checked)
+                      }
+                    />
+                  </td>
+                  <td className="text-center">
+                    <input
+                      type="checkbox"
+                      aria-label={`${label} Show in legend`}
+                      aria-describedby={map ? undefined : hintId}
+                      title={map ? undefined : "Turn on Show on map first"}
+                      checked={legend}
+                      disabled={!map}
+                      onChange={(e) =>
+                        handleToggle(key, "legend", e.target.checked)
+                      }
+                    />
+                    {!map && (
+                      <span id={hintId} className="visually-hidden">
+                        Turn on Show on map first
+                      </span>
+                    )}
+                  </td>
+                  <td className="text-center">
+                    <input
+                      type="checkbox"
+                      aria-label={`${label} Show in layer control`}
+                      aria-describedby={map ? undefined : hintId}
+                      title={map ? undefined : "Turn on Show on map first"}
+                      checked={layerControl}
+                      disabled={!map}
+                      onChange={(e) =>
+                        handleToggle(key, "layerControl", e.target.checked)
+                      }
+                    />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </SelectionTable>
+      </Container>
+    </CollapsibleSection>
   );
 };
 

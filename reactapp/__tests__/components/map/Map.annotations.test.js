@@ -294,7 +294,7 @@ describe("annotation editing on the data viewer's preview map", () => {
           visualizationRef={visualizationRef}
           layers={[groupLayerConfig()]}
           baseMap={null}
-          annotationControl={{
+          annotationEditing={{
             groups: [{ ...groups[0], defaults: {} }],
             onGroupsChange: jest.fn(),
             session,

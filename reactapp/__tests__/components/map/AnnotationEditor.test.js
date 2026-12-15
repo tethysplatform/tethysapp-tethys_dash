@@ -58,9 +58,9 @@ let editorLayer;
 let changes = [];
 const realSetMap = VectorLayer.prototype.setMap;
 
-// Stands in for the editor's owner (AnnotationControl): the editor mounts only
-// while a session is open. `context` exposes the owner's state to the tests:
-// the open session, and the items the last Done handed back.
+// Stands in for the editor's owner (AnnotationDrawingSession): the editor
+// mounts only while a session is open. `context` exposes the owner's state to
+// the tests: the open session, and the items the last Done handed back.
 const Host = ({ session, mapRef }) => {
   const [openSession, setOpenSession] = useState(null);
   const [doneItems, setDoneItems] = useState(null);

@@ -43,7 +43,7 @@ const Harness = ({ withDrawing }) => {
         baseMap={null}
         mapDrawing={withDrawing ? { options: ["Point"] } : undefined}
         drawing={drawing}
-        annotationControl={{
+        annotationEditing={{
           groups: [group],
           onGroupsChange: jest.fn(),
           session,

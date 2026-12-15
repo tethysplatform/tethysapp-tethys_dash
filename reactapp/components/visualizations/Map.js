@@ -11,7 +11,7 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { isDecorationLayerEntry } from "components/map/decorationLayers";
 import { buildAnnotationGroupLayers } from "components/map/annotationGroups";
-import { annotationControlPropType } from "components/map/AnnotationControl";
+import { annotationEditingPropType } from "components/map/useAnnotationEditing";
 import MapComponent from "components/map/Map";
 import AttributeValue from "components/map/AttributeValue";
 import HoverTooltip, {
@@ -343,7 +343,7 @@ const MapVisualization = ({
   mapSelection,
   layers: savedLayers,
   annotationGroups,
-  annotationControl,
+  annotationEditing,
   visualizationRef,
   baseMap,
   layerControl,
@@ -490,7 +490,7 @@ const MapVisualization = ({
   const mapContextValue = useMapContext();
   const extentDrawMode = mapContextValue?.extentDrawMode ?? null;
   // Whether an annotation group is being drawn on the data viewer's preview.
-  const annotationSessionOpen = Boolean(annotationControl?.session);
+  const annotationSessionOpen = Boolean(annotationEditing?.session);
   // Read by onMapClick, which MapComponent binds only when the layers change.
   const annotationSessionOpenRef = useRef(annotationSessionOpen);
   annotationSessionOpenRef.current = annotationSessionOpen;
@@ -2104,7 +2104,7 @@ const MapVisualization = ({
         runtimeLayerState={runtimeLayerState}
         layerPrepStatus={layerPrepStatus}
         runtimeLayerFetchStatus={runtimeLayerFetchStatus}
-        annotationControl={annotationControl}
+        annotationEditing={annotationEditing}
       />
       <PopupModal
         show={!!activeModalFeature}
@@ -2171,7 +2171,7 @@ MapVisualization.propTypes = {
   ),
   // The data viewer's annotation editing: the groups as being edited, their
   // writer and the drawing session. Never given on the dashboard.
-  annotationControl: annotationControlPropType,
+  annotationEditing: annotationEditingPropType,
   visualizationRef: PropTypes.shape({ current: PropTypes.any }), // react ref pointing to the ol Map
   baseMap: PropTypes.string, // url for basemap layer, maps to baseMapLayers layers in components/visualizations/utilities.js
   layerControl: PropTypes.bool, // deterimines if a layer control menu should be present
