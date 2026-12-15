@@ -44,6 +44,7 @@ import { rasterStyleSettings } from "components/map/geoTIFFStyle";
 import { valuesEqual } from "components/modals/utilities";
 import { v4 as uuidv4 } from "uuid";
 import { CAPTURING_CLASS } from "components/layout/captureDashboard";
+import { useContentAreaRef } from "components/layout/headerMode";
 
 const StyledContainer = styled(Container)`
   position: relative;
@@ -91,15 +92,20 @@ const StyledDiv = styled.div`
      (and tab bar when shown), independent of screen size. No explicit z-index:
      items ordered before it sit behind by tree order, and items ordered after
      it are lifted above by DashboardLayout, which puts the z-index on the whole
-     grid item so react-grid-layout's resize handles are lifted with it. */
+     grid item so react-grid-layout's resize handles are lifted with it. Pinned
+     to both sides rather than 100vw wide, which would include the window's
+     scrollbar: floating mode scrolls the window, not the tab. */
   ${(props) =>
     props.$fillViewport &&
     css`
       position: fixed;
-      top: calc(${props.$fillOffset});
+      top: max(0px, calc(${props.$fillOffset}));
       left: 0;
-      width: 100vw;
-      height: calc(100vh - (${props.$fillOffset}));
+      right: 0;
+      width: auto;
+      height: calc(
+        var(--ts-content-bottom) - max(0px, calc(${props.$fillOffset}))
+      );
     `}
 `;
 
@@ -513,12 +519,15 @@ const DashboardItem = () => {
      resized by the exit from edit mode and captured mid-resize by the dashboard
      thumbnail. */
   const fillViewportActive = fillViewportRequested && isFirstFillItem;
-  // Offset below the header, plus the tab bar when it is shown — which is
-  // whenever more than one tab exists, in both view and edit mode.
+  const contentAreaRef = useContentAreaRef();
+  // Offset below the app's bar, plus the tab bar when it is shown — which is
+  // whenever more than one tab exists, in both view and edit mode. The bar's
+  // bottom edge is --ts-content-top: the header height when the bar is fixed,
+  // measured as the page scrolls when it floats (components/layout/headerMode.js).
   const fillOffset =
     tabs.length > 1
-      ? "var(--ts-header-height) + var(--ts-tab-bar-height)"
-      : "var(--ts-header-height)";
+      ? "var(--ts-content-top) + var(--ts-tab-bar-height)"
+      : "var(--ts-content-top)";
 
   async function deleteGridItem(e) {
     if (await confirm("Are you sure you want to delete the item?")) {
@@ -691,6 +700,7 @@ const DashboardItem = () => {
         $boxShadowProps={gridItemStyling?.boxShadow}
         $fillViewport={fillViewportActive}
         $fillOffset={fillOffset}
+        ref={fillViewportActive ? contentAreaRef : undefined}
         aria-label="gridItemDiv"
         className="no-caret"
         data-tile-label={gridItemSource}

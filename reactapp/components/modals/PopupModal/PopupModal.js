@@ -1,4 +1,14 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useCallback,
+} from "react";
+import {
+  readContentArea,
+  readToolbarClearance,
+} from "components/layout/headerMode";
 import PropTypes from "prop-types";
 import ReactDOM from "react-dom";
 import styled from "styled-components";
@@ -72,17 +82,17 @@ export function draggedRect(start, edge, dx, dy, area) {
 }
 
 /* A rect as a popup position: percentages of the window's width and of the
-   content area below the header, the form computePositionStyle reads, so a
-   dragged popup still scales with the window as a configured one does. */
+   content area's height, the form computePositionStyle reads, so a dragged
+   popup still scales with the window as a configured one does. */
 export function rectToPosition(
   rect,
-  { viewportWidth, viewportHeight, headerHeight },
+  { viewportWidth, contentTop, contentBottom },
 ) {
-  const contentHeight = Math.max(1, viewportHeight - headerHeight);
+  const contentHeight = Math.max(1, contentBottom - contentTop);
   return {
     leftPct: (rect.left / viewportWidth) * 100,
     widthPct: ((rect.right - rect.left) / viewportWidth) * 100,
-    topPct: ((rect.top - headerHeight) / contentHeight) * 100,
+    topPct: ((rect.top - contentTop) / contentHeight) * 100,
     heightPct: ((rect.bottom - rect.top) / contentHeight) * 100,
   };
 }
@@ -214,33 +224,28 @@ const ModalBody = styled.div`
   padding: 0.75rem;
 `;
 
-export function readHeaderHeight() {
-  if (typeof window === "undefined") return 0;
-  const parsed = parseFloat(
-    getComputedStyle(document.documentElement).getPropertyValue(
-      "--ts-header-height",
-    ),
-  );
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-/* The vertical percentages measure the content area below the fixed header,
-   not the whole window, so a popup never covers the header - and the image
-   export button in it. Horizontal ones still measure the window's width, which
-   the header does not take from. Pixels rather than calc(), so the position
-   reads back from the inline style in tests as it does in the browser. */
+/* The vertical percentages measure the content area (readContentArea), not
+   the whole window, so a popup never covers the fixed header - and the image
+   export button in it - nor, while the controls float, a portal's header or
+   footer. Horizontal ones still measure the window's width, which the header
+   does not take from. On a small screen the popup fills the window below the
+   content's top, its bottom clear of a floating toolbar (toolbarClearance,
+   pixels from the window's bottom edge). Pixels rather than calc(), so the
+   position reads back from the inline style in tests as it does in the
+   browser. */
 export function computePositionStyle({
   position,
   isSmallViewport,
-  viewportHeight,
-  headerHeight = 0,
+  contentTop = 0,
+  contentBottom,
+  toolbarClearance = 0,
 }) {
   if (isSmallViewport) {
     return {
-      top: `${headerHeight + SMALL_VIEWPORT_INSET_PX}px`,
+      top: `${contentTop + SMALL_VIEWPORT_INSET_PX}px`,
       left: "1rem",
       right: "1rem",
-      bottom: "1rem",
+      bottom: toolbarClearance > 0 ? `${toolbarClearance}px` : "1rem",
       width: "auto",
       height: "auto",
     };
@@ -250,11 +255,11 @@ export function computePositionStyle({
   const topPct = position?.topPct ?? DEFAULT_POSITION.topPct;
   const widthPct = position?.widthPct ?? DEFAULT_POSITION.widthPct;
   const heightPct = position?.heightPct ?? DEFAULT_POSITION.heightPct;
-  const contentHeight = Math.max(0, viewportHeight - headerHeight);
+  const contentHeight = Math.max(0, contentBottom - contentTop);
 
   return {
     left: `${leftPct}vw`,
-    top: `${Math.round(headerHeight + (contentHeight * topPct) / 100)}px`,
+    top: `${Math.round(contentTop + (contentHeight * topPct) / 100)}px`,
     width: `${widthPct}vw`,
     height: `${Math.round((contentHeight * heightPct) / 100)}px`,
   };
@@ -272,9 +277,13 @@ export function isEditableTarget(el) {
   return false;
 }
 
-export function getInitialViewportHeight() {
-  if (typeof window === "undefined") return 0;
-  return window.innerHeight;
+/* Where a popup may sit: the content area and the floating toolbar's
+   clearance, measured as it opens, as a drag starts and when the window
+   resizes while it is open. Not as the page scrolls, and not on a re-render: a
+   popup holds still while it is open, rather than jumping when the carousel or
+   its content re-renders it. */
+export function measurePopupArea() {
+  return { ...readContentArea(), toolbarClearance: readToolbarClearance() };
 }
 
 export function getInitialIsSmallViewport() {
@@ -306,9 +315,9 @@ function PopupModal({
   const [isSmallViewport, setIsSmallViewport] = useState(
     getInitialIsSmallViewport,
   );
-  const [viewportHeight, setViewportHeight] = useState(
-    getInitialViewportHeight,
-  );
+  // Null while closed: every map mounts a popup, and a closed one measures
+  // nothing.
+  const [area, setArea] = useState(null);
   // Where the popup was dragged to, moved or resized, as a position. It
   // stands in for every popup this map shows from then on -- other features,
   // other layers, a popup closed and reopened -- until the page reloads; it
@@ -333,12 +342,15 @@ function PopupModal({
     const { left, top, right, bottom } =
       containerRef.current.getBoundingClientRect();
     const start = { left, top, right, bottom };
-    const headerHeight = readHeaderHeight();
-    const area = {
+    // Measured afresh, in case the page has scrolled since the popup opened;
+    // the popup is placed in the same area it is dragged in.
+    const startArea = measurePopupArea();
+    setArea(startArea);
+    const dragArea = {
       left: 0,
-      top: headerHeight,
+      top: startArea.top,
       right: window.innerWidth,
-      bottom: window.innerHeight,
+      bottom: startArea.bottom,
     };
     const { clientX, clientY } = event;
     // A drag still live -- a second finger, or a release the window never
@@ -355,13 +367,13 @@ function PopupModal({
         edge,
         moveEvent.clientX - clientX,
         moveEvent.clientY - clientY,
-        area,
+        dragArea,
       );
       setDraggedPosition(
         rectToPosition(rect, {
           viewportWidth: window.innerWidth,
-          viewportHeight: window.innerHeight,
-          headerHeight,
+          contentTop: startArea.top,
+          contentBottom: startArea.bottom,
         }),
       );
     };
@@ -382,12 +394,17 @@ function PopupModal({
   useEffect(() => trackSmallViewport(setIsSmallViewport), []);
 
   // The vertical position is in pixels of the content area, so it follows the
-  // window's height.
+  // window's height while the popup is open.
   useEffect(() => {
-    const handleResize = () => setViewportHeight(window.innerHeight);
+    const handleResize = () =>
+      setArea((open) => (open ? measurePopupArea() : open));
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
   }, []);
+  // Measured as it opens, before it paints, and then held.
+  useLayoutEffect(() => {
+    setArea(show ? measurePopupArea() : null);
+  }, [show]);
 
   // Focus goes back to the trigger only when the modal actually closes, not
   // when it mounts already closed. Every map on a dashboard mounts one, and
@@ -421,11 +438,14 @@ function PopupModal({
 
   if (!show) return null;
 
+  // Its first render opens it, before the effect above has held an area.
+  const shownArea = area ?? measurePopupArea();
   const positionStyle = computePositionStyle({
     position: draggedPosition ?? position,
     isSmallViewport,
-    viewportHeight,
-    headerHeight: readHeaderHeight(),
+    contentTop: shownArea.top,
+    contentBottom: shownArea.bottom,
+    toolbarClearance: shownArea.toolbarClearance,
   });
 
   const containerStyle = {

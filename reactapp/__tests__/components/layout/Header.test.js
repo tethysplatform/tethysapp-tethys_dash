@@ -78,6 +78,69 @@ test("LandingPageHeader, staff user", async () => {
   expect(screen.getByLabelText("appInfoButton")).toBeInTheDocument();
 });
 
+describe("LandingPageHeader, TethysDash as the portal's only app", () => {
+  // In single-app mode Tethys sends the app's own root as its exit URL.
+  beforeEach(() => {
+    server.use(
+      rest.get("http://api.test/api/apps/tethysdash/", (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json({
+            title: "TethysDash",
+            exitUrl: "/",
+            rootUrl: "/",
+            settingsUrl: "/admin/tethys_apps/tethysapp/999/change/",
+          }),
+        ),
+      ),
+    );
+  });
+
+  test("a signed-in user can log out instead of exiting", async () => {
+    render(
+      createLoadedComponent({
+        children: (
+          <MemoryRouter initialEntries={["/"]}>
+            <LandingPageHeader />
+          </MemoryRouter>
+        ),
+      }),
+    );
+
+    const logout = await screen.findByLabelText("appLogoutButton");
+    expect(logout).toHaveAttribute(
+      "href",
+      expect.stringMatching(/\/accounts\/logout\/$/),
+    );
+    expect(screen.queryByLabelText("appExitButton")).not.toBeInTheDocument();
+  });
+
+  test("an anonymous user gets neither", async () => {
+    render(
+      createLoadedComponent({
+        children: (
+          <MemoryRouter initialEntries={["/"]}>
+            <LandingPageHeader />
+          </MemoryRouter>
+        ),
+        options: {
+          user: { username: null, isAuthenticated: true, isStaff: false },
+        },
+      }),
+    );
+
+    await userEvent.click(
+      await screen.findByText("Proceed Without Signing in"),
+    );
+
+    expect(
+      await screen.findByLabelText("dashboardLoginButton"),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("appExitButton")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("appLogoutButton")).not.toBeInTheDocument();
+  });
+});
+
 test("LandingPageHeader, non staff user", async () => {
   render(
     createLoadedComponent({
@@ -1229,10 +1292,10 @@ test("staticBasePath construction without prefix", async () => {
   );
 
   await screen.findByLabelText("manageVisualizationPermissionsButton");
-  const img = screen.getByAltText("Visualization Settings");
+  const img = screen.getByRole("img", { name: "Visualization Settings" });
 
   // Should be /static/tethysdash/images/visualization_settings.png (no prefix)
-  expect(img.src).toContain(
+  expect(img.style.getPropertyValue("--icon")).toContain(
     "/static/tethysdash/images/visualization_settings.png",
   );
 
@@ -1258,11 +1321,13 @@ test("staticBasePath construction with prefix", async () => {
   );
 
   await screen.findByLabelText("manageVisualizationPermissionsButton");
-  const img = screen.getByAltText("Visualization Settings");
+  const img = screen.getByRole("img", { name: "Visualization Settings" });
 
   // Since the module was already loaded, the staticBasePath is already computed
   // This test verifies the image is rendered with the existing path
-  expect(img.src).toContain("visualization_settings.png");
+  expect(img.style.getPropertyValue("--icon")).toContain(
+    "visualization_settings.png",
+  );
 
   // Restore original environment variable
   process.env.TETHYS_PREFIX_URL = originalPrefixUrl;
@@ -2414,5 +2479,115 @@ describe("DashboardHeader thumbnail capture outcomes", () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+});
+
+describe("header mode", () => {
+  let hostRoot = null;
+
+  afterEach(() => {
+    hostRoot?.remove();
+    hostRoot = null;
+  });
+
+  const floatControls = () => {
+    hostRoot = document.createElement("div");
+    hostRoot.id = "root";
+    hostRoot.dataset.header = "floating";
+    document.body.appendChild(hostRoot);
+  };
+
+  const renderLandingHeader = () =>
+    render(
+      createLoadedComponent({
+        children: (
+          <MemoryRouter initialEntries={["/"]}>
+            <LandingPageHeader />
+          </MemoryRouter>
+        ),
+      }),
+    );
+
+  const renderDashboardHeader = () =>
+    render(
+      createLoadedComponent({
+        children: (
+          <MemoryRouter initialEntries={["/dashboard/user/editable"]}>
+            <LayoutAlertContextProvider>
+              <DashboardHeader />
+            </LayoutAlertContextProvider>
+          </MemoryRouter>
+        ),
+      }),
+    );
+
+  test("pins the bar to the top by default", async () => {
+    renderLandingHeader();
+    await screen.findByText("Available Dashboards");
+
+    const bar = screen.getByRole("navigation");
+    expect(bar).toHaveClass("tethysdash-appbar");
+    expect(bar).toHaveClass("fixed-top");
+    expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+    expect(
+      document.documentElement.style.getPropertyValue("--ts-content-top"),
+    ).toBe("");
+  });
+
+  test("floats the landing page's controls with no bar or title", async () => {
+    floatControls();
+
+    const { unmount } = renderLandingHeader();
+    const toolbar = await screen.findByRole("toolbar", {
+      name: "Available Dashboards",
+    });
+
+    expect(toolbar).toHaveClass("tethysdash-toolbar");
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+    expect(screen.queryByText("Available Dashboards")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("appExitButton")).toBeInTheDocument();
+    expect(screen.getByLabelText("appInfoButton")).toBeInTheDocument();
+    // The measured content area goes onto the toolbar, which reads it, and
+    // never onto <html>, where each scrolled frame would restyle the page.
+    expect(toolbar.style.getPropertyValue("--ts-content-bottom")).not.toBe("");
+    expect(
+      document.documentElement.style.getPropertyValue("--ts-content-bottom"),
+    ).toBe("");
+
+    unmount();
+  });
+
+  test("labels the bar's buttons below and the toolbar's above", async () => {
+    const { unmount } = renderLandingHeader();
+    await userEvent.hover(await screen.findByLabelText("appInfoButton"));
+    expect(await screen.findByRole("tooltip")).toHaveAttribute(
+      "id",
+      "tooltip-bottom",
+    );
+    unmount();
+
+    floatControls();
+    renderLandingHeader();
+    await userEvent.hover(await screen.findByLabelText("appInfoButton"));
+    expect(await screen.findByRole("tooltip")).toHaveAttribute(
+      "id",
+      "tooltip-top",
+    );
+  });
+
+  test("floats a dashboard's controls, edit mode included", async () => {
+    floatControls();
+
+    renderDashboardHeader();
+    const toolbar = await screen.findByRole("toolbar");
+
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("dashboardExitButton")).toBeInTheDocument();
+    expect(screen.getByLabelText("dashboardSettingButton")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByLabelText("editButton"));
+    expect(await screen.findByLabelText("saveButton")).toBeInTheDocument();
+    expect(screen.getByLabelText("addGridItemButton")).toBeInTheDocument();
+    expect(toolbar).toContainElement(screen.getByLabelText("saveButton"));
   });
 });
