@@ -9,6 +9,7 @@ import {
 } from "react";
 import RGL, { Responsive } from "react-grid-layout";
 import keepWidthWhenHidden from "components/dashboard/keepWidthWhenHidden";
+import { readPx } from "components/layout/headerMode";
 import {
   LayoutContext,
   EditingContext,
@@ -33,16 +34,9 @@ const rowCount = 56;
 
 // Content area height = viewport minus the fixed header and, when shown, the
 // tab bar. Matches DashboardItem's fill-viewport offset.
-function readCssPx(varName, fallback) {
-  const parsed = parseInt(
-    getComputedStyle(document.documentElement).getPropertyValue(varName),
-    10,
-  );
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
 function contentAreaHeight(hasTabBar) {
-  const header = readCssPx("--ts-header-height", 56);
-  const tabBar = hasTabBar ? readCssPx("--ts-tab-bar-height", 44) : 0;
+  const header = readPx("--ts-header-height", 56);
+  const tabBar = hasTabBar ? readPx("--ts-tab-bar-height", 44) : 0;
   return Math.max(1, window.innerHeight - header - tabBar);
 }
 

@@ -15,6 +15,7 @@ import DashboardItem, {
   validateGridItemBatch,
 } from "components/dashboard/DashboardItem";
 import DashboardLayoutAlerts from "components/dashboard/DashboardLayoutAlerts";
+import { useFloatingHeader } from "components/layout/headerMode";
 import { mockedDashboards, userDashboard } from "__tests__/utilities/constants";
 import { confirm } from "components/inputs/DeleteConfirmation";
 import createLoadedComponent, {
@@ -1702,16 +1703,82 @@ test("Dashboard Item fill viewport fills the content area in view mode", async (
     ).toBe("fixed");
   });
   const styles = window.getComputedStyle(dashboardGridItem);
-  // Spans the full content width; height is derived in pure CSS from the header
-  // variable (no screen-size math), so the size is screen-independent.
-  expect(styles.getPropertyValue("width")).toBe("100vw");
+  // Spans the full content width, pinned to both sides rather than 100vw,
+  // which would run under a window scrollbar; height is derived in pure CSS
+  // from the header variable (no screen-size math), so the size is
+  // screen-independent.
   expect(styles.getPropertyValue("left")).toBe("0px");
+  expect(styles.getPropertyValue("right")).toBe("0px");
+  expect(styles.getPropertyValue("width")).toBe("auto");
   expect(
     screen.queryByLabelText("fill-viewport-indicator"),
   ).not.toBeInTheDocument();
   // An export reads both to name the tile and to cover the area it fills.
   expect(dashboardGridItem).toHaveAttribute("data-tile-label", gridItem.source);
   expect(dashboardGridItem).toHaveAttribute("data-fill-viewport", "true");
+});
+
+test("Dashboard Item fill viewport sits below a portal's header when the controls float", async () => {
+  // The portal's header ends 130px down the window and its footer is off screen.
+  const hostRoot = document.createElement("div");
+  hostRoot.id = "root";
+  hostRoot.dataset.header = "floating";
+  hostRoot.getBoundingClientRect = () => ({
+    top: 130,
+    bottom: 130 + 2 * window.innerHeight,
+    left: 0,
+    right: 0,
+    width: 0,
+    height: 2 * window.innerHeight,
+  });
+  document.body.appendChild(hostRoot);
+  // The floating toolbar, which measures #root.
+  function Toolbar() {
+    useFloatingHeader(true);
+    return null;
+  }
+
+  const mockedDashboard = JSON.parse(JSON.stringify(userDashboard));
+  const gridItem = mockedDashboard.tabs[0].gridItems[0];
+  gridItem.metadata_string = JSON.stringify({ fillViewport: true });
+
+  try {
+    render(
+      createLoadedComponent({
+        children: (
+          <>
+            <Toolbar />
+            <GridItemContext.Provider
+              value={{
+                gridItemSource: gridItem.source,
+                gridItemI: gridItem.i,
+                gridItemMetadataString: gridItem.metadata_string,
+                gridItemArgsString: gridItem.args_string,
+                gridItemIndex: 0,
+                enableFillViewport: true,
+              }}
+            >
+              <DashboardItem />
+            </GridItemContext.Provider>
+          </>
+        ),
+        options: {
+          initialDashboard: mockedDashboard,
+        },
+      }),
+    );
+
+    const tile = await screen.findByLabelText("gridItemDiv");
+    // The tile's top and height read these (jsdom cannot evaluate the calc()).
+    await waitFor(() =>
+      expect(tile.style.getPropertyValue("--ts-content-top")).toBe("130px"),
+    );
+    expect(tile.style.getPropertyValue("--ts-content-bottom")).toBe(
+      `${window.innerHeight}px`,
+    );
+  } finally {
+    hostRoot.remove();
+  }
 });
 
 test("Dashboard Item fill viewport does not force a z-index (stacks by grid order)", async () => {

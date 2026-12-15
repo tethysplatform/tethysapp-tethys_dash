@@ -13,7 +13,8 @@ import PropTypes from "prop-types";
 // stacking context, which no descendant z-index can escape.
 const LegendWrapper = styled(FloatingMapControl)`
   position: absolute;
-  bottom: 1rem;
+  /* Above the floating toolbar when the map fills a phone's viewport (App.scss). */
+  bottom: max(1rem, var(--ts-tile-bottom-left-inset, 0px));
   left: 1rem;
 `;
 

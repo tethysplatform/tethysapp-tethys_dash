@@ -9,8 +9,6 @@ import PopupModal, {
   computePositionStyle,
   isEditableTarget,
   getInitialIsSmallViewport,
-  getInitialViewportHeight,
-  readHeaderHeight,
   trackSmallViewport,
 } from "components/modals/PopupModal/PopupModal";
 
@@ -184,23 +182,23 @@ describe("PopupModal — render", () => {
 });
 
 describe("computePositionStyle", () => {
-  it("measures vertical percentages from the content area below the header", () => {
+  it("measures vertical percentages from the content area", () => {
     expect(
       computePositionStyle({
         position: { leftPct: 10, topPct: 50, widthPct: 40, heightPct: 50 },
         isSmallViewport: false,
-        viewportHeight: 856,
-        headerHeight: 56,
+        contentTop: 56,
+        contentBottom: 856,
       }),
     ).toEqual({ left: "10vw", top: "456px", width: "40vw", height: "400px" });
   });
 
-  it("uses the defaults and treats a missing header as none", () => {
+  it("uses the defaults and treats a missing content top as the window's", () => {
     expect(
       computePositionStyle({
         position: undefined,
         isSmallViewport: false,
-        viewportHeight: 1000,
+        contentBottom: 1000,
       }),
     ).toEqual({ left: "20vw", top: "200px", width: "60vw", height: "600px" });
   });
@@ -210,21 +208,21 @@ describe("computePositionStyle", () => {
       computePositionStyle({
         position: CENTERED,
         isSmallViewport: false,
-        viewportHeight: 40,
-        headerHeight: 56,
+        contentTop: 56,
+        contentBottom: 40,
       }),
     ).toEqual(expect.objectContaining({ top: "56px", height: "0px" }));
   });
-});
 
-describe("readHeaderHeight", () => {
-  it("reads the header height the layout declares", () => {
-    expect(readHeaderHeight()).toBe(HEADER);
-  });
-
-  it("is zero when none is declared", () => {
-    document.documentElement.style.removeProperty("--ts-header-height");
-    expect(readHeaderHeight()).toBe(0);
+  it("keeps a small screen's popup clear of a floating toolbar", () => {
+    expect(
+      computePositionStyle({
+        isSmallViewport: true,
+        contentTop: 0,
+        contentBottom: 800,
+        toolbarClearance: 84,
+      }),
+    ).toEqual(expect.objectContaining({ top: "16px", bottom: "84px" }));
   });
 });
 
@@ -650,27 +648,6 @@ describe("PopupModal — branch coverage for guards", () => {
     expect(result).toBe(false);
   });
 
-  // The position's SSR guards, reached the same way: with window deleted, both
-  // helpers fall back to zero instead of throwing.
-  it("getInitialViewportHeight and readHeaderHeight are zero when window is not defined", () => {
-    const savedWindow = global.window;
-    delete global.window;
-    let height;
-    let header;
-    try {
-      height = getInitialViewportHeight();
-      header = readHeaderHeight();
-    } finally {
-      global.window = savedWindow;
-    }
-    expect(height).toBe(0);
-    expect(header).toBe(0);
-  });
-
-  it("getInitialViewportHeight reads the window's height", () => {
-    expect(getInitialViewportHeight()).toBe(window.innerHeight);
-  });
-
   // Line 161: useEffect's typeof window === "undefined" SSR guard.
   // Same approach: call the extracted helper with window deleted and assert
   // the function returns undefined (no listener attached).
@@ -841,7 +818,7 @@ describe("rectToPosition", () => {
     expect(
       rectToPosition(
         { left: 100, top: 56 + 236, right: 600, bottom: 56 + 708 },
-        { viewportWidth: 1000, viewportHeight: 1000, headerHeight: 56 },
+        { viewportWidth: 1000, contentTop: 56, contentBottom: 1000 },
       ),
     ).toEqual({ leftPct: 10, widthPct: 50, topPct: 25, heightPct: 50 });
   });
@@ -986,5 +963,109 @@ describe("PopupModal — dragging", () => {
       </PopupModal>,
     );
     expect(screen.queryByTestId("popup-modal-resize-e")).toBeNull();
+  });
+});
+
+/* While the controls float, the content area is #root on screen, between a
+   portal's header and footer, and it moves as the page scrolls. */
+describe("PopupModal — floating controls", () => {
+  let hostRoot = null;
+  let toolbar = null;
+  let rootBox = null;
+
+  const floatControls = (box) => {
+    rootBox = box;
+    hostRoot = document.createElement("div");
+    hostRoot.id = "root";
+    hostRoot.dataset.header = "floating";
+    hostRoot.getBoundingClientRect = () => ({
+      top: rootBox.top,
+      bottom: rootBox.top + rootBox.height,
+    });
+    document.body.appendChild(hostRoot);
+  };
+
+  afterEach(() => {
+    hostRoot?.remove();
+    toolbar?.remove();
+    hostRoot = null;
+    toolbar = null;
+  });
+
+  it("opens between a portal's header and footer", () => {
+    // The header ends 100px down and the footer starts 700px down.
+    floatControls({ top: 100, height: 600 });
+    render(
+      <PopupModal show onClose={() => {}} position={CENTERED}>
+        <p>body</p>
+      </PopupModal>,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.style.top).toBe("220px");
+    expect(dialog.style.height).toBe("360px");
+  });
+
+  it("holds still while open, and measures again when it reopens", () => {
+    floatControls({ top: 100, height: 600 });
+    const { rerender } = render(
+      <PopupModal show onClose={() => {}} position={CENTERED} title="a" />,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.style.top).toBe("220px");
+
+    // The page scrolls the portal's header away, then the popup re-renders,
+    // as the carousel's next feature does.
+    rootBox.top = -50;
+    rerender(
+      <PopupModal show onClose={() => {}} position={CENTERED} title="b" />,
+    );
+    expect(screen.getByRole("dialog").style.top).toBe("220px");
+
+    rerender(
+      <PopupModal show={false} onClose={() => {}} position={CENTERED} />,
+    );
+    rerender(<PopupModal show onClose={() => {}} position={CENTERED} />);
+    // The area is now the window's top down to #root's bottom, 550px.
+    expect(screen.getByRole("dialog").style.top).toBe("110px");
+    expect(screen.getByRole("dialog").style.height).toBe("330px");
+  });
+
+  it("measures again when the window resizes while it is open", () => {
+    floatControls({ top: 100, height: 600 });
+    // A closed popup, as every map mounts, has nothing to measure.
+    const { rerender } = render(
+      <PopupModal show={false} onClose={() => {}} position={CENTERED} />,
+    );
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    rerender(<PopupModal show onClose={() => {}} position={CENTERED} />);
+    expect(screen.getByRole("dialog").style.top).toBe("220px");
+
+    // The window shrinks and the page scrolls the header away.
+    rootBox.top = -50;
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(screen.getByRole("dialog").style.top).toBe("110px");
+  });
+
+  it("keeps a phone's popup clear of the toolbar", () => {
+    setViewportWidth(400);
+    floatControls({ top: 0, height: 2000 });
+    toolbar = document.createElement("div");
+    toolbar.className = "tethysdash-toolbar";
+    // A 52px toolbar 16px above the bottom of the 1000px window.
+    toolbar.getBoundingClientRect = () => ({ top: 932, bottom: 984 });
+    document.body.appendChild(toolbar);
+
+    render(
+      <PopupModal show onClose={() => {}} position={CENTERED}>
+        <p>body</p>
+      </PopupModal>,
+    );
+    expect(screen.getByRole("dialog").style.bottom).toBe("76px");
   });
 });
