@@ -25,17 +25,21 @@ let onSessionChange;
 // applied to.
 let currentGroups;
 
-const section = (groups) => (
+const section = (groups, canDraw = true) => (
   <MapAnnotations
     groups={groups}
     onGroupsChange={onGroupsChange}
     onSessionChange={onSessionChange}
+    canDraw={canDraw}
   />
 );
 
-const renderSection = ({ groups = [floodNotes(), siteVisits()] } = {}) => {
+const renderSection = ({
+  groups = [floodNotes(), siteVisits()],
+  canDraw = true,
+} = {}) => {
   currentGroups = groups;
-  return render(section(groups));
+  return render(section(groups, canDraw));
 };
 
 const header = () => screen.getByRole("button", { name: "Map Annotations" });
@@ -429,5 +433,31 @@ describe("drawing", () => {
       items: [line],
       startItems: [line],
     });
+  });
+
+  // A new map has no preview until its basemap is chosen: its groups can be
+  // set up meanwhile, but there is no map to draw them on yet.
+  it("waits for the preview before offering Draw, and says so", () => {
+    renderSection({ canDraw: false });
+    open();
+    const draw = screen.getByRole("button", { name: "Draw in Flood notes" });
+    expect(draw).toBeDisabled();
+    expect(draw).toHaveAccessibleDescription(
+      "Draw is available once the map preview has loaded.",
+    );
+    fireEvent.click(draw);
+    expect(onSessionChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add group" }));
+    expect(lastWrite()).toHaveLength(3);
+  });
+
+  it("says nothing about the preview once Draw is offered", () => {
+    renderSection();
+    open();
+    expect(
+      screen.getByRole("button", { name: "Draw in Flood notes" }),
+    ).toBeEnabled();
+    expect(screen.queryByText(/once the map preview has loaded/)).toBeNull();
   });
 });

@@ -173,6 +173,7 @@ export const VisualizationArguments = ({
         groups={annotationEditing.groups}
         onGroupsChange={annotationEditing.onGroupsChange}
         onSessionChange={annotationEditing.onSessionChange}
+        canDraw={annotationEditing.canDraw}
       />
     </SectionDiv>
   );

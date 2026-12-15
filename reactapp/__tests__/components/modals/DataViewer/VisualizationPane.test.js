@@ -2452,6 +2452,7 @@ describe("the Map Annotations section", () => {
     onGroupsChange: jest.fn(),
     session: null,
     onSessionChange: jest.fn(),
+    canDraw: true,
   };
   const renderArguments = (vizArguments) =>
     render(

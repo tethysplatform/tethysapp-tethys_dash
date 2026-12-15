@@ -102,8 +102,14 @@ const TextButton = styled.button`
   font-size: 0.85rem;
   cursor: pointer;
 
-  &:hover {
+  &:hover:not(:disabled) {
     background: #eef4ff;
+  }
+
+  &:disabled {
+    border-color: #8c959f;
+    color: #6c757d;
+    cursor: not-allowed;
   }
 `;
 
@@ -191,7 +197,12 @@ const DEFAULT_SECTIONS = [
   { key: "text", title: "Text" },
 ];
 
-export const MapAnnotations = ({ groups, onGroupsChange, onSessionChange }) => {
+export const MapAnnotations = ({
+  groups,
+  onGroupsChange,
+  onSessionChange,
+  canDraw,
+}) => {
   // The group being renamed: {name, value, error}.
   const [renaming, setRenaming] = useState(null);
   // The group whose delete is waiting for confirmation.
@@ -203,6 +214,7 @@ export const MapAnnotations = ({ groups, onGroupsChange, onSessionChange }) => {
   const [defaultsOpen, setDefaultsOpen] = useState(null);
   // Ids for linking each row's error message to its name field.
   const idBase = useId();
+  const drawHintId = `${idBase}-draw-hint`;
   // A default being edited, `{groupName, defaults}`: shown in the panel at
   // every step of the edit and written once it is finished, so a drag through
   // the color picker is one write to the settings, not hundreds.
@@ -397,6 +409,8 @@ export const MapAnnotations = ({ groups, onGroupsChange, onSessionChange }) => {
               <TextButton
                 type="button"
                 aria-label={`Draw in ${group.name}`}
+                aria-describedby={canDraw ? undefined : drawHintId}
+                disabled={!canDraw}
                 onClick={() => startDrawing(group)}
               >
                 Draw
@@ -501,6 +515,13 @@ export const MapAnnotations = ({ groups, onGroupsChange, onSessionChange }) => {
             {groups.map(renderGroup)}
           </GroupList>
         )}
+        {/* A new map has no preview until its basemap is chosen; its groups
+            can be set up meanwhile, but not drawn. */}
+        {!canDraw && groups.length > 0 && (
+          <Help id={drawHintId}>
+            Draw is available once the map preview has loaded.
+          </Help>
+        )}
         <AddButton type="button" onClick={addGroup}>
           <FaPlus aria-hidden="true" />
           Add group
@@ -515,4 +536,5 @@ MapAnnotations.propTypes = {
   groups: PropTypes.array.isRequired,
   onGroupsChange: PropTypes.func.isRequired,
   onSessionChange: PropTypes.func.isRequired,
+  canDraw: PropTypes.bool.isRequired,
 };

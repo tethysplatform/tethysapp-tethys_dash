@@ -25,7 +25,7 @@ A map keeps its annotations in **groups**, such as one for gauge callouts and on
 **The Map Annotations section.** Open the map's visualization editor (see :doc:`../dashboard_visualizations`). On the **Visualization** tab, the **Map Annotations** section sits just above **Map Selection**, or after the settings of a map from a plugin. Click its header to open it. It lists the map's groups:
 
 - **Add group** adds an empty group named *Annotations 1*, *Annotations 2*, and so on.
-- **Draw** starts drawing in that group on the map. See *Drawing* below.
+- **Draw** starts drawing in that group on the map. See *Drawing* below. It is available once the map preview has loaded: for a new map, choose its base map first.
 - The pencil icon renames the group. Press Enter or click **Rename** to keep the new name, or press Escape to keep the old one. Each group on a map needs its own name, and a name cannot contain ``${``.
 - The trash icon deletes the group. A group that holds annotations asks first.
 - **Default styles** shows the styles every annotation in the group starts from. See *Default styles and overrides* below.

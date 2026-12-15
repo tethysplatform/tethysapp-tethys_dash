@@ -153,6 +153,7 @@ describe("annotation editing on the preview", () => {
     onGroupsChange: jest.fn(),
     session,
     onSessionChange: jest.fn(),
+    canDraw: true,
   });
 
   const tile = (annotationEditing) =>

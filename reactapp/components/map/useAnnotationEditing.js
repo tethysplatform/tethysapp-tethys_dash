@@ -20,15 +20,18 @@ import {
  * @param {object} params
  * @param {object} params.settings the tile's settings being edited
  * @param {Function} params.setSettings their state setter, given an updater
- * @param {boolean} params.offered whether the preview can be annotated: a map,
- *   outside a popup layout, with nothing else being drawn on it
- * @returns {object|null} the groups, their writer and the session, or null
- *   when the preview cannot be annotated
+ * @param {boolean} params.offered whether the tile's annotations are edited
+ *   here: a map visualization, outside a popup layout
+ * @param {boolean} params.canDraw whether a group can be drawn now: the
+ *   preview has loaded as a map, and nothing else is being drawn on it
+ * @returns {object|null} the groups, their writer, the session and whether
+ *   one can start, or null when the annotations are not edited here
  */
 export default function useAnnotationEditing({
   settings,
   setSettings,
   offered,
+  canDraw,
 }) {
   const groups = useMemo(
     () => normalizeAnnotationGroups(settings?.[ANNOTATIONS_METADATA_KEY]),
@@ -37,13 +40,14 @@ export default function useAnnotationEditing({
 
   const [session, setSession] = useState(null);
 
-  // A session ends if annotations stop being offered, rather than coming back
+  // A session ends if drawing stops being possible, rather than coming back
   // open with it. Nothing the data viewer shows during a session can do that
   // (its inputs are hidden), and the completed edits are already in the
   // settings, so nothing is lost either way.
+  const drawable = Boolean(offered && canDraw);
   useEffect(() => {
-    if (!offered) setSession(null);
-  }, [offered]);
+    if (!drawable) setSession(null);
+  }, [drawable]);
 
   const onGroupsChange = useCallback(
     (update) => {
@@ -64,13 +68,19 @@ export default function useAnnotationEditing({
   return useMemo(
     () =>
       offered
-        ? { groups, onGroupsChange, session, onSessionChange: setSession }
+        ? {
+            groups,
+            onGroupsChange,
+            session,
+            onSessionChange: setSession,
+            canDraw: drawable,
+          }
         : null,
-    [offered, groups, onGroupsChange, session],
+    [offered, groups, onGroupsChange, session, drawable],
   );
 }
 
-/** What useAnnotationEditing returns when the preview can be annotated. */
+/** What useAnnotationEditing returns when the annotations are edited here. */
 export const annotationEditingPropType = PropTypes.shape({
   /** The map's groups as saved, before variable substitution. */
   groups: PropTypes.arrayOf(
@@ -95,4 +105,6 @@ export const annotationEditingPropType = PropTypes.shape({
     startItems: PropTypes.array,
   }),
   onSessionChange: PropTypes.func.isRequired,
+  /** Whether a group can be drawn now: the preview has loaded as a map. */
+  canDraw: PropTypes.bool.isRequired,
 });

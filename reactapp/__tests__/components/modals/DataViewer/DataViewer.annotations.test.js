@@ -1,4 +1,5 @@
 import PropTypes from "prop-types";
+import userEvent from "@testing-library/user-event";
 import {
   fireEvent,
   render,
@@ -57,8 +58,8 @@ const mapTile = {
 
 // The data viewer for one map tile, on a tab of its own. `tabId` is the
 // dashboard tab's id, or POPUP_TAB_ID for a map inside a popup layout.
-const Viewer = ({ tabId, updateTab, handleModalClose }) => {
-  const tab = { id: tabId, name: "Tab", gridItems: [mapTile] };
+const Viewer = ({ tabId, updateTab, handleModalClose, tile = mapTile }) => {
+  const tab = { id: tabId, name: "Tab", gridItems: [tile] };
   return (
     <TabContext.Provider
       value={{
@@ -71,11 +72,11 @@ const Viewer = ({ tabId, updateTab, handleModalClose }) => {
     >
       <GridItemContext.Provider
         value={{
-          gridItemSource: mapTile.source,
-          gridItemI: mapTile.i,
-          gridItemUUID: mapTile.uuid,
-          gridItemMetadataString: mapTile.metadata_string,
-          gridItemArgsString: mapTile.args_string,
+          gridItemSource: tile.source,
+          gridItemI: tile.i,
+          gridItemUUID: tile.uuid,
+          gridItemMetadataString: tile.metadata_string,
+          gridItemArgsString: tile.args_string,
           gridItemIndex: 0,
         }}
       >
@@ -93,12 +94,13 @@ Viewer.propTypes = {
   tabId: PropTypes.any.isRequired,
   updateTab: PropTypes.func.isRequired,
   handleModalClose: PropTypes.func.isRequired,
+  tile: PropTypes.object,
 };
 
 let updateTab;
 let handleModalClose;
 
-const renderViewer = ({ tabId = 1 } = {}) => {
+const renderViewer = ({ tabId = 1, tile } = {}) => {
   updateTab = jest.fn();
   handleModalClose = jest.fn();
   render(
@@ -108,6 +110,7 @@ const renderViewer = ({ tabId = 1 } = {}) => {
           tabId={tabId}
           updateTab={updateTab}
           handleModalClose={handleModalClose}
+          tile={tile}
         />
       ),
       options: { initialDashboard: userDashboard },
@@ -127,7 +130,7 @@ test("the map's inputs list the tile's groups in a Map Annotations section", asy
   const header = await openSection();
   const inputs = screen.getByTestId("dataviewer-inputs");
   expect(inputs).toContainElement(header);
-  expect(screen.getByLabelText("Map Div")).not.toContainElement(header);
+  expect(await screen.findByLabelText("Map Div")).not.toContainElement(header);
   // Just above Map Selection, among the map's other collapsible inputs.
   expect(
     within(inputs)
@@ -139,6 +142,76 @@ test("the map's inputs list the tile's groups in a Map Annotations section", asy
   expect(
     screen.getByRole("button", { name: "Draw in Flood notes" }),
   ).toBeInTheDocument();
+});
+
+// Picks a visualization type from the editor's first dropdown.
+const pickType = async (label) => {
+  const [typeSelect] = await screen.findAllByRole("combobox");
+  await userEvent.click(typeSelect);
+  fireEvent.click(await screen.findByText(label));
+};
+
+// A map has no preview until its basemap is chosen, and picking Map again
+// after another type starts it over without one. Its groups are settings, so
+// the section is there all along; only drawing waits for the map.
+describe("a map whose preview has not loaded", () => {
+  // Picking another type clears the tile's settings in the editor, its
+  // groups among them, as it always has; Close without saving keeps them.
+  it("offers the section again, emptied, after a switch to another type and back", async () => {
+    renderViewer();
+    await openSection();
+    await pickType("Custom Image");
+    expect(await screen.findByText("Image Source")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Map Annotations" }),
+    ).not.toBeInTheDocument();
+
+    await pickType("Map");
+    fireEvent.click(await openSection());
+    expect(screen.queryByLabelText("Map Div")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/This map has no annotations yet/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add group" }));
+    const draw = () =>
+      screen.getByRole("button", { name: "Draw in Annotations 1" });
+    expect(draw()).toBeDisabled();
+    expect(
+      screen.getByText("Draw is available once the map preview has loaded."),
+    ).toBeInTheDocument();
+
+    // Choosing a basemap lets the preview load, and Draw with it.
+    await userEvent.click(
+      screen.getByRole("combobox", { name: "Base Map Input" }),
+    );
+    fireEvent.click((await screen.findAllByRole("option"))[0]);
+    await waitFor(() => expect(draw()).toBeEnabled());
+    expect(screen.getByLabelText("Map Div")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Draw is available once the map preview has loaded."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers the section on a new map from the moment Map is picked", async () => {
+    renderViewer({
+      tile: {
+        ...mapTile,
+        source: "",
+        args_string: "{}",
+        metadata_string: JSON.stringify({ refreshRate: 0 }),
+      },
+    });
+    await pickType("Map");
+    fireEvent.click(await openSection());
+    expect(
+      screen.getByText(/This map has no annotations yet/),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add group" }));
+    expect(
+      screen.getByRole("button", { name: "Draw in Annotations 1" }),
+    ).toBeDisabled();
+  });
 });
 
 test("a map inside a popup layout is not offered annotations", async () => {

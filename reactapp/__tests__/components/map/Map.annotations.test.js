@@ -299,6 +299,7 @@ describe("annotation editing on the data viewer's preview map", () => {
             onGroupsChange: jest.fn(),
             session,
             onSessionChange: jest.fn(),
+            canDraw: true,
           }}
         />
         <p>{mapReady ? "Map Ready" : "Map Not Ready"}</p>

@@ -252,18 +252,19 @@ export function DataViewerContent({
   const [tabKey, setTabKey] = useState("visualization");
   const requestId = useRef(uuidv4());
 
-  // The preview map's annotations: listed in the Visualization tab's Map
-  // Annotations section and drawn on the preview. Their edits are settings
-  // like any other here: this Save keeps them and Close discards them. A map
-  // inside a popup layout is not offered them, and neither is a map whose
-  // static image extent is being drawn.
+  // A map's annotations: listed in the Visualization tab's Map Annotations
+  // section and drawn on the preview. Their edits are settings like any other
+  // here: this Save keeps them and Close discards them. The section is there
+  // for any map visualization outside a popup layout, from the moment it is
+  // picked; drawing waits for the preview to load as a map (a new map has no
+  // preview until its basemap is chosen), and stands aside while a static
+  // image's extent is being drawn.
   const annotationEditing = useAnnotationEditing({
     settings,
     setSettings,
     offered:
-      vizType === "map" &&
-      activeTabId !== POPUP_TAB_ID &&
-      !mapContext?.extentDrawMode,
+      selectedVizTypeOption?.type === "map" && activeTabId !== POPUP_TAB_ID,
+    canDraw: vizType === "map" && !mapContext?.extentDrawMode,
   });
 
   // A static image's extent or an annotation group being drawn on the preview

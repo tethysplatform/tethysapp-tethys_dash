@@ -48,6 +48,7 @@ const Harness = ({ withDrawing }) => {
           onGroupsChange: jest.fn(),
           session,
           onSessionChange: setSessionState,
+          canDraw: true,
         }}
       />
       <p>{mapReady ? "Map Ready" : "Map Not Ready"}</p>
