@@ -29,11 +29,7 @@ import { discoverGroupSeeds } from "components/map/viewGroup";
 import { getTethysPortalBase } from "services/utilities";
 import captureThumbnail from "components/layout/captureThumbnail";
 import ExportImageButton from "components/layout/ExportImageButton";
-import {
-  getHeaderMode,
-  useContentAreaRef,
-  useFloatingHeader,
-} from "components/layout/headerMode";
+import { getHeaderMode, useFloatingHeader } from "components/layout/headerMode";
 
 import {
   BsX,
@@ -143,13 +139,12 @@ const TitleDiv = styled.div`
    --ts-toolbar-* theme tokens in App.scss. */
 function AppBar({ title, leading, children }) {
   const floating = getHeaderMode() === "floating";
-  useFloatingHeader(floating);
-  const contentAreaRef = useContentAreaRef();
+  const toolbarRef = useFloatingHeader(floating);
 
   if (floating) {
     return (
       <FloatingToolbar
-        ref={contentAreaRef}
+        ref={toolbarRef}
         role="toolbar"
         aria-label={title}
         className="tethysdash-toolbar shadow"

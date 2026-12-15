@@ -159,12 +159,14 @@ The blocks are:
 - ``head_extra`` and ``scripts_extra``: extra tags at the end of ``<head>`` and ``<body>``.
 - ``title``, ``html_attrs`` and ``body_attrs``: the page title and the attributes of ``<html>`` and ``<body>``.
 
-In floating mode the app measures where its space starts and ends as the page scrolls, so full-viewport items, alerts, popups and the toolbar stay below the portal's header and above its footer. A portal's stylesheet can restyle the toolbar through its ``tethysdash-toolbar`` class (the fixed bar's is ``tethysdash-appbar``).
+In floating mode the app measures where its space starts and ends as the page scrolls, so full-viewport items, alerts and the toolbar stay below the portal's header and above its footer, and popups open between them. The dashboard leaves room at its bottom so its last row can scroll clear of the toolbar. A portal's stylesheet can restyle the toolbar through its ``tethysdash-toolbar`` class (the fixed bar's is ``tethysdash-appbar``).
 
 Theming
 -------
 
 TethysDash's brand colors, link colors, font and toolbar come from CSS variables. A page hosting the app restyles it by setting them on ``:root``, for example in a stylesheet a portal or its web server adds to every page, with no rebuild of the frontend. Bootstrap's components (``bg-primary``, ``btn-primary``, links) follow them too.
+
+These variables style TethysDash's own page only. The portal's other pages, such as sign-in and the apps library, take their look from Tethys Portal's own settings (its primary and secondary colors, brand image and custom styles), so set both for a site that looks the same throughout.
 
 .. code-block:: css
 
@@ -176,6 +178,8 @@ TethysDash's brand colors, link colors, font and toolbar come from CSS variables
      --ts-color-action-active: #7a3700;
      --ts-color-link: #316f89;
      --ts-color-link-rgb: 49, 111, 137;
+     --ts-color-link-hover: #27596e;
+     --ts-color-link-hover-rgb: 39, 89, 110;
      --ts-font-family: "Source Sans Pro", sans-serif;
    }
 
@@ -189,15 +193,17 @@ Each token defaults to today's look; set only the ones to change. A host's ``:ro
    * - ``--ts-color-primary``, ``--ts-color-primary-rgb``, ``--ts-color-on-primary``
      - The brand color (Bootstrap's primary), and text on it
    * - ``--ts-color-action``, ``-hover``, ``-active``, ``--ts-color-on-action``
-     - Primary buttons
+     - Primary buttons. Hover and press default to darker shades of ``--ts-color-action``.
    * - ``--ts-color-link``, ``--ts-color-link-rgb``, ``--ts-color-link-hover``, ``--ts-color-link-hover-rgb``
-     - Links
+     - Links. The hover color does not follow the link color: set it too whenever you change ``--ts-color-link`` or ``--ts-color-primary``.
    * - ``--ts-font-family``
      - The app's text
    * - ``--ts-radius``
      - Corner radius of buttons, inputs and cards
-   * - ``--ts-toolbar-bg``, ``--ts-toolbar-fg``, ``--ts-toolbar-button-bg``, ``--ts-toolbar-button-hover-bg``
-     - The fixed bar and the floating toolbar. They default to the primary color.
+   * - ``--ts-toolbar-bg``, ``--ts-toolbar-fg``
+     - The fixed bar and the floating toolbar, and the text and icons on them. The background defaults to the primary color.
+   * - ``--ts-toolbar-button-bg``, ``--ts-toolbar-button-hover-bg``
+     - The fixed bar's buttons, at rest and on hover. The floating toolbar's buttons are clear, and tinted with ``--ts-toolbar-fg`` on hover.
 
 Colors Bootstrap uses with opacity come in two forms, a color and an ``r, g, b`` triplet; set both.
 

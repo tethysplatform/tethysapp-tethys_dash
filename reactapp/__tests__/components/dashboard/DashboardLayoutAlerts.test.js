@@ -9,6 +9,7 @@ import LayoutAlertContextProvider, {
   useLayoutWarningAlertContext,
 } from "components/contexts/LayoutAlertContext";
 import PropTypes from "prop-types";
+import { useFloatingHeader } from "components/layout/headerMode";
 
 const TestingComponent = (props) => {
   const { setSuccessMessage, setShowSuccessMessage } =
@@ -73,6 +74,43 @@ test("Dashboard Layout Alerts are pinned below the header at a fixed width", asy
   // The top offset is max(1rem, calc(var(--ts-content-top) + 1rem)). jsdom cannot
   // evaluate var() inside calc() and reports it as "", so the clearance below
   // the header is not assertable here and has to be checked in a browser.
+});
+
+test("Dashboard Layout Alerts sit below a portal's header when the controls float", () => {
+  // The portal's header ends 130px down the window.
+  const hostRoot = document.createElement("div");
+  hostRoot.id = "root";
+  hostRoot.dataset.header = "floating";
+  hostRoot.getBoundingClientRect = () => ({
+    top: 130,
+    bottom: 930,
+    left: 0,
+    right: 0,
+    width: 0,
+    height: 800,
+  });
+  document.body.appendChild(hostRoot);
+  // The floating toolbar, which measures #root.
+  function Toolbar() {
+    useFloatingHeader(true);
+    return null;
+  }
+  try {
+    render(
+      <LayoutAlertContextProvider>
+        <Toolbar />
+        <DashboardLayoutAlerts />
+      </LayoutAlertContextProvider>,
+    );
+    // getAlertTopOffset reads this, so the alerts start 1rem below it.
+    expect(
+      screen
+        .getByTestId("layout-alerts")
+        .style.getPropertyValue("--ts-content-top"),
+    ).toBe("130px");
+  } finally {
+    hostRoot.remove();
+  }
 });
 
 describe("getAlertTopOffset", () => {

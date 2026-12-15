@@ -1,3 +1,4 @@
-.dropdown-toggle::after {
+/* Scoped like HeaderButton.css's, so a portal's header keeps its carets. */
+:is(#root, .modal, [data-testid="popup-modal"]) .dropdown-toggle::after {
   display: none !important;
 }

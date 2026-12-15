@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 /* Where the app's controls live, chosen by the page that hosts the app, not by
    the build: `<div id="root" data-header="...">` in `tethysdash/index.html`.
@@ -31,11 +31,17 @@ export function getHeaderMode() {
    --ts-content-bottom  Viewport y where the app's content ends: the bottom of
                         #root, or of the window if that is higher. Keeps
                         fill-viewport items and the floating toolbar off a
-                        footer below the app. */
+                        footer below the app.
+   --ts-toolbar-height  Height of the floating toolbar, which grows when its
+                        buttons wrap (a phone in edit mode). App.scss turns it
+                        into --ts-toolbar-clearance, the room kept clear of the
+                        toolbar. Written on <html>: it changes only when the
+                        toolbar does, never as the page scrolls. */
 export const CONTENT_AREA_VARS = Object.freeze([
   "--ts-content-top",
   "--ts-content-bottom",
 ]);
+export const TOOLBAR_HEIGHT_VAR = "--ts-toolbar-height";
 
 export function measureContentArea(root, viewportHeight) {
   const rect = root.getBoundingClientRect();
@@ -80,11 +86,36 @@ export function useContentAreaRef() {
 }
 
 /* Keeps the content-area variables in step with #root while the controls float: on
-   mount, when the page changes size, and on every scroll. Does nothing in fixed
-   mode, where the stylesheet's values are already right. Removes what it wrote
-   on unmount, so the landing page and dashboard toolbars, which replace each
-   other, never leave a stale value behind. */
+   mount, on every scroll, when the window resizes, and when #root or the
+   portal's header above it changes size. Body is no help there: App.scss keeps
+   it as tall as the window, so it resizes only with the window. #root grows
+   and shrinks with the dashboard (a load, a tab switch) and a header moves it
+   without a scroll (a menu that opens, a logo that loads). Does nothing in
+   fixed mode, where the stylesheet's values are already right. Removes what it
+   wrote on unmount, so the landing page and dashboard toolbars, which replace
+   each other, never leave a stale value behind.
+
+   Returns the callback ref for the toolbar itself: it reads the content area
+   like any other reader, and its height is kept in --ts-toolbar-height. */
 export function useFloatingHeader(enabled) {
+  const readerRef = useContentAreaRef();
+  const [toolbar, setToolbar] = useState(null);
+
+  useEffect(() => {
+    if (!enabled || !toolbar || typeof ResizeObserver === "undefined") {
+      return undefined;
+    }
+    const style = document.documentElement.style;
+    const observer = new ResizeObserver(() => {
+      style.setProperty(TOOLBAR_HEIGHT_VAR, `${toolbar.offsetHeight}px`);
+    });
+    observer.observe(toolbar);
+    return () => {
+      observer.disconnect();
+      style.removeProperty(TOOLBAR_HEIGHT_VAR);
+    };
+  }, [enabled, toolbar]);
+
   useEffect(() => {
     const root = document.getElementById("root");
     if (!enabled || !root) return undefined;
@@ -107,7 +138,14 @@ export function useFloatingHeader(enabled) {
       typeof ResizeObserver === "undefined"
         ? null
         : new ResizeObserver(schedule);
-    observer?.observe(document.body);
+    observer?.observe(root);
+    for (
+      let el = root.previousElementSibling;
+      el;
+      el = el.previousElementSibling
+    ) {
+      observer?.observe(el);
+    }
 
     return () => {
       window.removeEventListener("scroll", schedule);
@@ -118,6 +156,14 @@ export function useFloatingHeader(enabled) {
       for (const element of readers) clearVars(element.style);
     };
   }, [enabled]);
+
+  return useCallback(
+    (element) => {
+      readerRef(element);
+      setToolbar(element);
+    },
+    [readerRef],
+  );
 }
 
 /* Reads a CSS variable declared on <html> as pixels, for code that positions
@@ -130,18 +176,39 @@ export function readPx(name, fallback = 0) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-/* Where the content area starts on screen, never above the window's top edge:
-   the top of #root when the controls float, measured now, the header height
-   when the bar is fixed. A page that declares only --ts-header-height still
-   gets the right value. */
-export function readContentTop() {
-  if (typeof window === "undefined") return 0;
+/* Where the content area is on screen now, within the window: when the
+   controls float, #root measured now, so below a portal's header and above its
+   footer; when the bar is fixed, from the header height to the window's
+   bottom. A page that declares only --ts-header-height still gets the right
+   top. */
+export function readContentArea() {
+  if (typeof window === "undefined") return { top: 0, bottom: 0 };
   if (getHeaderMode() === "floating") {
-    const root = document.getElementById("root");
-    return Math.max(0, root.getBoundingClientRect().top);
+    const rect = document.getElementById("root").getBoundingClientRect();
+    return {
+      top: Math.max(0, rect.top),
+      bottom: Math.min(rect.bottom, window.innerHeight),
+    };
   }
-  return Math.max(
-    0,
-    readPx("--ts-content-top", readPx("--ts-header-height", 0)),
-  );
+  return {
+    top: Math.max(
+      0,
+      readPx("--ts-content-top", readPx("--ts-header-height", 0)),
+    ),
+    bottom: window.innerHeight,
+  };
+}
+
+export function readContentTop() {
+  return readContentArea().top;
+}
+
+/* How far up from the window's bottom edge something pinned there has to stay
+   to clear the floating toolbar, with a 0.5rem gap. Zero when the bar is fixed. */
+export function readToolbarClearance() {
+  if (typeof window === "undefined" || getHeaderMode() !== "floating") return 0;
+  const toolbar = document.querySelector(".tethysdash-toolbar");
+  if (!toolbar) return 0;
+  const { top } = toolbar.getBoundingClientRect();
+  return Math.max(0, Math.round(window.innerHeight - top + 8));
 }

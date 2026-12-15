@@ -91,14 +91,17 @@ const StyledDiv = styled.div`
      (and tab bar when shown), independent of screen size. No explicit z-index:
      items ordered before it sit behind by tree order, and items ordered after
      it are lifted above by DashboardLayout, which puts the z-index on the whole
-     grid item so react-grid-layout's resize handles are lifted with it. */
+     grid item so react-grid-layout's resize handles are lifted with it. Pinned
+     to both sides rather than 100vw wide, which would include the window's
+     scrollbar: floating mode scrolls the window, not the tab. */
   ${(props) =>
     props.$fillViewport &&
     css`
       position: fixed;
       top: max(0px, calc(${props.$fillOffset}));
       left: 0;
-      width: 100vw;
+      right: 0;
+      width: auto;
       height: calc(
         var(--ts-content-bottom) - max(0px, calc(${props.$fillOffset}))
       );

@@ -2,9 +2,12 @@ import { render, act, screen } from "@testing-library/react";
 import PropTypes from "prop-types";
 import {
   CONTENT_AREA_VARS,
+  TOOLBAR_HEIGHT_VAR,
   getHeaderMode,
   measureContentArea,
+  readContentArea,
   readContentTop,
+  readToolbarClearance,
   useContentAreaRef,
   useFloatingHeader,
 } from "components/layout/headerMode";
@@ -28,10 +31,35 @@ function mountRoot(mode, box = { top: 0, height: 0 }) {
   return box;
 }
 
+/* jsdom has no ResizeObserver. This one records what it watches, and a test
+   calls its callback as a browser would when one of them changes size. */
+function mockResizeObserver() {
+  const observers = [];
+  global.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      this.observed = [];
+      observers.push(this);
+    }
+    observe(element) {
+      this.observed.push(element);
+    }
+    disconnect() {}
+  };
+  return observers;
+}
+
 afterEach(() => {
   hostRoot?.remove();
   hostRoot = null;
-  for (const name of CONTENT_AREA_VARS) rootStyle().removeProperty(name);
+  delete global.ResizeObserver;
+  for (const name of [
+    ...CONTENT_AREA_VARS,
+    TOOLBAR_HEIGHT_VAR,
+    "--ts-header-height",
+  ]) {
+    rootStyle().removeProperty(name);
+  }
 });
 
 describe("getHeaderMode", () => {
@@ -110,6 +138,53 @@ describe("readContentTop", () => {
       global.window = savedWindow;
     }
     expect(top).toBe(0);
+  });
+});
+
+describe("readContentArea", () => {
+  test("is #root on screen while the controls float, inside the window", () => {
+    // The portal's header has scrolled off and its footer is on screen.
+    mountRoot("floating", { top: -40, height: 600 });
+    expect(readContentArea()).toEqual({ top: 0, bottom: 560 });
+  });
+
+  test("runs from the fixed bar to the window's bottom", () => {
+    rootStyle().setProperty("--ts-header-height", "56px");
+    expect(readContentArea()).toEqual({ top: 56, bottom: window.innerHeight });
+  });
+
+  test("is empty when window is not defined", () => {
+    const savedWindow = global.window;
+    delete global.window;
+    let area;
+    try {
+      area = readContentArea();
+    } finally {
+      global.window = savedWindow;
+    }
+    expect(area).toEqual({ top: 0, bottom: 0 });
+  });
+});
+
+describe("readToolbarClearance", () => {
+  test("is zero while the bar is fixed", () => {
+    mountRoot("fixed");
+    expect(readToolbarClearance()).toBe(0);
+  });
+
+  test("reaches past the floating toolbar's top, with a gap", () => {
+    mountRoot("floating", { top: 0, height: 2000 });
+    const toolbar = document.createElement("div");
+    toolbar.className = "tethysdash-toolbar";
+    // 52px tall, 16px above the window's bottom edge.
+    toolbar.getBoundingClientRect = () =>
+      rect({ top: window.innerHeight - 68, height: 52 });
+    document.body.appendChild(toolbar);
+    try {
+      expect(readToolbarClearance()).toBe(76);
+    } finally {
+      toolbar.remove();
+    }
   });
 });
 
@@ -232,5 +307,50 @@ describe("useFloatingHeader", () => {
     expect(readerStyle().getPropertyValue("--ts-content-top")).toBe("130px");
     rerender(<Reader />);
     expect(written()).toEqual(["", ""]);
+  });
+
+  test("re-measures when #root or the portal's header resizes, with no scroll", () => {
+    const observers = mockResizeObserver();
+    const header = document.createElement("header");
+    document.body.appendChild(header);
+    try {
+      const box = mountRoot("floating", { top: 130, height: 800 });
+      render(<Probe enabled />);
+      const observed = observers.flatMap((observer) => observer.observed);
+      expect(observed).toEqual(expect.arrayContaining([hostRoot, header]));
+      // Body is as tall as the window, so it would only see the window resize.
+      expect(observed).not.toContain(document.body);
+
+      // The header's logo loads and pushes #root down.
+      box.top = 200;
+      act(() => observers.forEach((observer) => observer.callback([])));
+      flushFrames();
+      expect(readerStyle().getPropertyValue("--ts-content-top")).toBe("200px");
+    } finally {
+      header.remove();
+    }
+  });
+
+  test("keeps the toolbar's height on <html> while it floats", () => {
+    const observers = mockResizeObserver();
+    mountRoot("floating", { top: 0, height: 800 });
+    function Toolbar() {
+      return <div data-testid="toolbar" ref={useFloatingHeader(true)} />;
+    }
+    const { unmount } = render(<Toolbar />);
+    const toolbar = screen.getByTestId("toolbar");
+    // Its buttons wrap to a second row.
+    Object.defineProperty(toolbar, "offsetHeight", { value: 104 });
+    const sizer = observers.find((observer) =>
+      observer.observed.includes(toolbar),
+    );
+    act(() => sizer.callback([]));
+
+    expect(rootStyle().getPropertyValue(TOOLBAR_HEIGHT_VAR)).toBe("104px");
+    // The toolbar reads the content area like any other reader.
+    expect(toolbar.style.getPropertyValue("--ts-content-top")).toBe("0px");
+
+    unmount();
+    expect(rootStyle().getPropertyValue(TOOLBAR_HEIGHT_VAR)).toBe("");
   });
 });

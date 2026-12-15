@@ -1,15 +1,19 @@
-.dropdown-toggle::after {
+/* Scoped to the app's own markup: #root, its modals and its map popups, which
+   are portalled to the body. A portal's own header and footer share the page
+   (tethysdash/base.html) and keep their carets. Also in itemDropdown.css. */
+:is(#root, .modal, [data-testid="popup-modal"]) .dropdown-toggle::after {
   display: none !important;
 }
 
-.navbar .btn {
+/* The fixed bar's buttons, not every navbar's: a portal's header may be one. */
+.tethysdash-appbar .btn {
   background-color: var(--ts-toolbar-button-bg);
   border: none;
   color: var(--ts-toolbar-fg);
 }
 
-.navbar .btn:hover,
-.navbar .btn:focus {
+.tethysdash-appbar .btn:hover,
+.tethysdash-appbar .btn:focus {
   background-color: var(--ts-toolbar-button-hover-bg) !important;
   color: var(--ts-toolbar-fg);
   border: none;

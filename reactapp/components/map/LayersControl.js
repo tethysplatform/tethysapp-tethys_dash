@@ -21,7 +21,8 @@ export const SHOW_IN_LAYER_CONTROL = "showInLayerControl";
 // portalled out of the map tile's stacking context.
 const ControlWrapper = styled(FloatingMapControl)`
   position: absolute;
-  bottom: 1rem;
+  /* Above the floating toolbar when the map fills the viewport (App.scss). */
+  bottom: max(1rem, var(--ts-tile-bottom-right-inset, 0px));
   right: 1rem;
 `;
 
