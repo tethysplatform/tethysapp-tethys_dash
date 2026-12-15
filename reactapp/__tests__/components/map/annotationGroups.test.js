@@ -443,7 +443,7 @@ describe("groupNameError", () => {
   });
 
   // The map draws its groups after variable substitution, names included,
-  // while the annotation button works from the names as saved.
+  // while the data viewer edits the names as saved.
   it("rejects a name holding a variable reference", () => {
     // eslint-disable-next-line no-template-curly-in-string
     expect(groupNameError("Site ${Site}", groups)).toBe(

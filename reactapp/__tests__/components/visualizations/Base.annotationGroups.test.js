@@ -93,8 +93,9 @@ describe("editing a map's annotations", () => {
   });
 
   // Annotations are edited only in the data viewer, which gives its preview
-  // the button; a dashboard tile is never given it, even in edit mode.
-  it("gives a dashboard tile's map no annotation button", async () => {
+  // the editing control; a dashboard tile is never given it, even in edit
+  // mode.
+  it("gives a dashboard tile's map no annotation editing", async () => {
     render(
       renderBase({
         source: "Map",

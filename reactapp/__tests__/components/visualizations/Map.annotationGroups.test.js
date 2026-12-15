@@ -146,7 +146,7 @@ test("a map with no annotation groups gets only its own layers", async () => {
   expect(nonBaseLayers()[0].props.name).toBe("Stations");
 });
 
-describe("the annotation button", () => {
+describe("annotation editing on the preview", () => {
   // The data viewer's control, as useAnnotationEditing hands it over.
   const control = (session = null) => ({
     groups,

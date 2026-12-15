@@ -177,13 +177,16 @@ export const VisualizationArguments = ({
       />
     </SectionDiv>
   );
-  const beforeMapSelection = (arg) =>
-    annotationSection && arg.type === "custom-MapSelection";
-  const VizArgs = vizArguments.flatMap((arg) => [
-    ...(beforeMapSelection(arg) ? [annotationSection] : []),
+  const mapSelectionAt = vizArguments.findIndex(
+    (arg) => arg.type === "custom-MapSelection",
+  );
+  const VizArgs = vizArguments.flatMap((arg, index) => [
+    ...(annotationSection && index === mapSelectionAt
+      ? [annotationSection]
+      : []),
     ...renderArgs(arg),
   ]);
-  if (annotationSection && !vizArguments.some(beforeMapSelection)) {
+  if (annotationSection && mapSelectionAt === -1) {
     VizArgs.push(annotationSection);
   }
   return VizArgs;

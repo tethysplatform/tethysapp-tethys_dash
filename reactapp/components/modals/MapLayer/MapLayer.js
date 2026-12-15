@@ -346,7 +346,7 @@ const MapLayerModal = ({
   // would otherwise strip a size or zoom floor of 0.
   const [labels, setLabels] = useState(layerInfo.labels ?? null);
   // An Annotations layer's defaults and items, at `configuration.annotations`.
-  // Annotations are now groups edited from the map's annotation button, and a
+  // Annotations are now groups edited in the map's visualization editor, and a
   // dashboard map's layers are converted when it loads; only a map inside a
   // popup layout can still hold one of these layers. They are not editable
   // here any more, but are carried through untouched so saving the layer for

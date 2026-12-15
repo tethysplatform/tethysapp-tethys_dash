@@ -1188,7 +1188,7 @@ describe("the selected annotation's side panel", () => {
   });
 });
 
-// The data viewer's annotation button writes every change into the settings
+// The data viewer writes every change into the settings
 // it is editing as it happens, so the editor reports each completed edit --
 // and only completed ones: a drag is one change, not one per pointer move.
 describe("reporting changes as they happen", () => {

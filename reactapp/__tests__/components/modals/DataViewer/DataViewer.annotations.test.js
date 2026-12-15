@@ -153,7 +153,13 @@ test("a group added in the section reaches the tile only with the data viewer's 
   renderViewer();
   fireEvent.click(await openSection());
   fireEvent.click(screen.getByRole("button", { name: "Add group" }));
-  // Kept in the editor, as any other setting is, until Save.
+  // Listed at once, and kept in the editor, as any other setting is, until
+  // Save.
+  expect(
+    within(
+      screen.getByRole("list", { name: "Annotation groups" }),
+    ).getAllByRole("listitem"),
+  ).toHaveLength(2);
   expect(updateTab).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByLabelText("dataviewer-save-button"));
@@ -294,6 +300,14 @@ describe("Escape in the Map Annotations section", () => {
     );
     fireEvent.keyDown(hexField, ESCAPE);
     expect(handleModalClose).not.toHaveBeenCalled();
+  });
+
+  // As on any other input, Escape on the section's own header closes the
+  // dialog: the section keeps only the Escapes pressed inside it.
+  it("still closes the dialog from the section's header", async () => {
+    renderViewer();
+    fireEvent.keyDown(await openSection(), ESCAPE);
+    expect(handleModalClose).toHaveBeenCalled();
   });
 
   it("keeps the group a delete confirmation asked about", async () => {

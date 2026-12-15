@@ -247,9 +247,9 @@ export const sourcePropertiesOptions = {
     required: {},
     optional: {},
   },
-  // No longer offered for a new layer (annotations are groups drawn from the
-  // map's annotation button); kept so an older Annotations layer, which only a
-  // popup layout's map can still hold, opens in the layer editor.
+  // No longer offered for a new layer (annotations are groups edited in the
+  // map's visualization editor); kept so an older Annotations layer, which
+  // only a popup layout's map can still hold, opens in the layer editor.
   [ANNOTATION_SOURCE_TYPE]: {
     required: {},
     optional: {},

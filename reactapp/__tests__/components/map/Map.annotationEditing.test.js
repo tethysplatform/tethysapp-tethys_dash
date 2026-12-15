@@ -29,7 +29,7 @@ const groupLayer = () => {
 };
 
 let setSession;
-const Harness = ({ withDrawing, withControl }) => {
+const Harness = ({ withDrawing }) => {
   const visualizationRef = useRef();
   const drawing = useRef(false);
   const [session, setSessionState] = useState(null);
@@ -43,16 +43,12 @@ const Harness = ({ withDrawing, withControl }) => {
         baseMap={null}
         mapDrawing={withDrawing ? { options: ["Point"] } : undefined}
         drawing={drawing}
-        annotationControl={
-          withControl
-            ? {
-                groups: [group],
-                onGroupsChange: jest.fn(),
-                session,
-                onSessionChange: setSessionState,
-              }
-            : null
-        }
+        annotationControl={{
+          groups: [group],
+          onGroupsChange: jest.fn(),
+          session,
+          onSessionChange: setSessionState,
+        }}
       />
       <p>{mapReady ? "Map Ready" : "Map Not Ready"}</p>
     </div>
@@ -60,16 +56,15 @@ const Harness = ({ withDrawing, withControl }) => {
 };
 Harness.propTypes = {
   withDrawing: PropTypes.bool,
-  withControl: PropTypes.bool,
 };
 
-const renderMap = ({ withDrawing = false, withControl = true } = {}) =>
+const renderMap = ({ withDrawing = false } = {}) =>
   render(
     <VariableInputsContext.Provider
       value={{ setVariableInputValues: jest.fn() }}
     >
       <MapContextProvider>
-        <Harness withDrawing={withDrawing} withControl={withControl} />
+        <Harness withDrawing={withDrawing} />
       </MapContextProvider>
     </VariableInputsContext.Provider>,
   );
@@ -85,14 +80,6 @@ const startSession = () =>
       startItems: group.items,
     }),
   );
-
-test("a map given no annotation control draws no editor", async () => {
-  renderMap({ withControl: false });
-  expect(await screen.findByText("Map Ready")).toBeInTheDocument();
-  expect(
-    screen.queryByRole("toolbar", { name: "Annotation editor" }),
-  ).not.toBeInTheDocument();
-});
 
 // The groups are listed in the data viewer's Annotations section, so the map
 // shows nothing of them until one is being drawn.
