@@ -1752,8 +1752,9 @@ test("MapLayerModal handleLayerPropsChange accepts a direct object updater", asy
   // (not a function), exercising the non-function branch of the
   // `typeof updater === "function" ? updater(prev) : updater` ternary in
   // handleLayerPropsChange.
-  const layerTabContent = screen.getByLabelText("layer-tab");
-  const opacityInput = within(layerTabContent).getByLabelText("value Input 0");
+  // Each of the Layer tab's tables numbers its rows from 0.
+  const layerTable = screen.getByRole("region", { name: "Layer Properties" });
+  const opacityInput = within(layerTable).getByLabelText("value Input 0");
   fireEvent.change(opacityInput, { target: { value: "0.5" } });
 
   const createLayerButton = await screen.findByLabelText("Create Layer Button");
@@ -2153,6 +2154,86 @@ describe("MapLayerModal save-path nullish fallbacks and sub-modal zIndex", () =>
       addMapLayer.mock.calls[0][0].configuration.props.source.geojson,
     ).toBe("stored.json");
     expect(uploadSpy).not.toHaveBeenCalled();
+  });
+
+  test("keeps the layer's own stored style when the Style tab cannot download it", async () => {
+    jest.spyOn(appAPI, "downloadJSON").mockResolvedValue({ success: false });
+    const uploadSpy = jest.spyOn(appAPI, "uploadJSON");
+    const addMapLayer = jest.fn();
+    render(
+      <TestingComponent
+        showModal={true}
+        handleModalClose={jest.fn()}
+        addMapLayer={addMapLayer}
+        layerInfo={{
+          layerProps: { name: "Styled GeoJSON" },
+          sourceProps: {
+            type: "GeoJSON",
+            props: {},
+            geojson: "https://example.com/data/rivers.geojson",
+          },
+          style: "stored_style.json",
+        }}
+      />,
+    );
+
+    expect(
+      await screen.findByText("Failed to retrieve JSON"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Create Layer Button"));
+
+    await waitFor(() => expect(addMapLayer).toHaveBeenCalledTimes(1));
+    expect(addMapLayer.mock.calls[0][0].configuration.style).toBe(
+      "stored_style.json",
+    );
+    expect(uploadSpy).not.toHaveBeenCalled();
+  });
+
+  // Only the layer's own stored name is kept as is. Any other bare name goes
+  // on to the save, which cannot fetch it, so no reference to a file the layer
+  // never had is saved.
+  test("refuses a bare style name that is not the layer's own", async () => {
+    jest.spyOn(appAPI, "downloadJSON").mockResolvedValue({ success: false });
+    const realFetch = global.fetch;
+    global.fetch = jest
+      .fn()
+      .mockRejectedValue(new TypeError("Failed to fetch"));
+    const addMapLayer = jest.fn();
+    try {
+      render(
+        <TestingComponent
+          showModal={true}
+          handleModalClose={jest.fn()}
+          addMapLayer={addMapLayer}
+          layerInfo={{
+            layerProps: { name: "Styled GeoJSON" },
+            sourceProps: {
+              type: "GeoJSON",
+              props: {},
+              geojson: "https://example.com/data/rivers.geojson",
+            },
+            style: "stored_style.json",
+          }}
+        />,
+      );
+
+      expect(
+        await screen.findByText("Failed to retrieve JSON"),
+      ).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("style-text-area"), {
+        target: { value: "other_style.json" },
+      });
+      fireEvent.click(screen.getByLabelText("Create Layer Button"));
+
+      expect(
+        await screen.findByText(
+          "Invalid JSON or failed to fetch/parse the file.",
+        ),
+      ).toBeInTheDocument();
+      expect(addMapLayer).not.toHaveBeenCalled();
+    } finally {
+      global.fetch = realFetch;
+    }
   });
 
   test("a ramp-styled GeoTIFF always guards the alpha band", async () => {
@@ -3694,11 +3775,11 @@ describe("MapLayerModal plugin layer", () => {
       />,
     );
     const zoomRow = () => screen.queryByText("Zoom To Layer On Change");
-    // The row is last in the Layer Properties table, after Image Ratio.
-    const zoomCheckbox = () =>
-      within(screen.getByLabelText("layer-tab")).getByLabelText(
-        "value Input 12",
-      );
+    // The first row of the Zoom To Layer table; the Zoom Limit is the second.
+    const zoomTable = () =>
+      within(screen.getByRole("region", { name: "Zoom To Layer" }));
+    const zoomCheckbox = () => zoomTable().getByLabelText("value Input 0");
+    const zoomLimit = () => zoomTable().getByLabelText("value Input 1");
     // Other editor reads hit the same endpoint, so the scaffold landing is
     // what marks the defaults as applied, not a call count.
     const nameInput = () => screen.getByLabelText("Name Input");
@@ -3717,12 +3798,15 @@ describe("MapLayerModal plugin layer", () => {
     expect(zoomRow()).toBeInTheDocument();
     fireEvent.click(zoomCheckbox());
     expect(zoomCheckbox()).toBeChecked();
+    fireEvent.change(zoomLimit(), { target: { value: "13" } });
+    expect(zoomLimit()).toHaveValue(13);
 
     // Fetch defaults replaces the layer props with the plugin's, and no plugin
-    // sets this one: the row stays, unticked.
+    // sets either: both rows stay, unticked and blank.
     fireEvent.click(screen.getByText("Source"));
     fireEvent.click(screen.getByLabelText("Fetch plugin defaults"));
     await waitFor(() => expect(zoomCheckbox()).not.toBeChecked());
+    expect(zoomLimit()).toHaveValue(null);
     await waitFor(() =>
       expect(screen.queryByText(/Fetching/)).not.toBeInTheDocument(),
     );

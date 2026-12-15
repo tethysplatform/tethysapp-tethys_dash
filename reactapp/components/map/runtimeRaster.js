@@ -451,13 +451,8 @@ export async function buildRuntimeRaster(
     if (abandoned) return null;
     const sourceConfig = effectiveConfig.props.source;
     // moduleLoader's GeoTIFF branch places the CRS and raises the unrangeable
-    // float raster applyAutoRamp recorded, so neither is repeated here. It
-    // rewrites the props it is given, which is why it gets a copy: the config's
-    // own source stays in the saved shape the legend reads.
-    const source = await moduleLoader(
-      { ...sourceConfig, props: { ...sourceConfig.props } },
-      viewProjCode,
-    );
+    // float raster applyAutoRamp recorded, so neither is repeated here.
+    const source = await moduleLoader(sourceConfig, viewProjCode);
     // istanbul ignore next -- the deadline landing inside moduleLoader's own
     // header reads; not schedulable from the suite, which cannot hold those
     // reads open past a deadline and then release them.
