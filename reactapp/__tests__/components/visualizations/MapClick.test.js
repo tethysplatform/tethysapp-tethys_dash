@@ -196,12 +196,19 @@ test("Map click", async () => {
   const highLightLayer = addLayerSpy.mock.calls[0][0];
   expect(highLightLayer.get("name")).toBe("Highlighted Layer");
   expect(highLightLayer.getSource() instanceof VectorSource).toBe(true);
-  expect(
-    highLightLayer.getSource().getFeatures()[0].getGeometry().getCoordinates(),
-  ).toStrictEqual([
-    [0, 0],
-    [0, 1],
-  ]);
+  // Features arrive once the click's feature query resolves.
+  await waitFor(() =>
+    expect(
+      highLightLayer
+        .getSource()
+        .getFeatures()[0]
+        ?.getGeometry()
+        .getCoordinates(),
+    ).toStrictEqual([
+      [0, 0],
+      [0, 1],
+    ]),
+  );
 
   // marker layer
   expect(addLayerSpy.mock.calls[1][0].get("name")).toBe("Marker");
