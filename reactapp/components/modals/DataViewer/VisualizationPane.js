@@ -164,9 +164,9 @@ export const VisualizationArguments = ({
     return null;
   }
 
-  // A map preview's Map Annotations section sits just above Map Selection,
-  // or after the inputs of a plugin's map, which has none. The groups are
-  // settings, not args, so a plugin's map has them too.
+  // A map's Map Annotations section sits just above Map Selection, or after
+  // the inputs of a plugin's map, which has none. The groups are settings,
+  // not args, so a plugin's map has them too.
   const annotationSection = annotationEditing && (
     <SectionDiv key="map-annotations">
       <MapAnnotations
@@ -591,8 +591,8 @@ VisualizationArguments.propTypes = {
     layer: PropTypes.string,
     source: PropTypes.string,
   }),
-  // The preview map's annotation groups and their writers, for the Map
-  // Annotations section, or null. See useAnnotationEditing.
+  // The map's annotation groups and their writers, for the Map Annotations
+  // section, or null. See useAnnotationEditing.
   annotationEditing: annotationEditingPropType,
 };
 
@@ -618,8 +618,9 @@ VisualizationPane.propTypes = {
   ]),
   setShowingSubModal: PropTypes.func,
   requestId: PropTypes.string,
-  // The preview map's annotation groups and their writers, or null when the
-  // preview is not a map that can be annotated. See useAnnotationEditing.
+  // The map's annotation groups and their writers, or null when the
+  // visualization is not a map or is in a popup layout. See
+  // useAnnotationEditing.
   annotationEditing: annotationEditingPropType,
 };
 

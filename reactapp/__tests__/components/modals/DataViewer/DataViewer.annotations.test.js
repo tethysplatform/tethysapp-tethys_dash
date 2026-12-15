@@ -118,9 +118,17 @@ const renderViewer = ({ tabId = 1, tile } = {}) => {
   );
 };
 
-// The Map Annotations section's header, once the preview map has loaded.
+// The Map Annotations section's header, there as soon as the map is picked.
 const openSection = () =>
   screen.findByRole("button", { name: "Map Annotations" });
+
+// Draw on Flood notes, once the preview has loaded and Draw is offered.
+const drawFloodNotes = async () => {
+  const draw = () =>
+    screen.getByRole("button", { name: "Draw in Flood notes" });
+  await waitFor(() => expect(draw()).toBeEnabled());
+  fireEvent.click(draw());
+};
 
 const savedSettings = () =>
   JSON.parse(updateTab.mock.calls.at(-1)[1].gridItems[0].metadata_string);
@@ -269,7 +277,7 @@ test("a default still being edited is saved by the data viewer's Save", async ()
 test("drawing a group shows only the map, and Done brings the viewer back", async () => {
   renderViewer();
   fireEvent.click(await openSection());
-  fireEvent.click(screen.getByRole("button", { name: "Draw in Flood notes" }));
+  await drawFloodNotes();
 
   // Only the map and the editor's own Done/Cancel are left to act on.
   expect(
@@ -325,7 +333,7 @@ test("a group's color picker opens inside the dialog and keeps the focus", async
 test("a click beside the dialog while drawing leaves it open", async () => {
   renderViewer();
   fireEvent.click(await openSection());
-  fireEvent.click(screen.getByRole("button", { name: "Draw in Flood notes" }));
+  await drawFloodNotes();
 
   fireEvent.click(screen.getByRole("dialog", { name: "DataViewer Modal" }));
 
@@ -340,7 +348,7 @@ test("a click beside the dialog while drawing leaves it open", async () => {
 test("Escape while drawing leaves the dialog open and still", async () => {
   renderViewer();
   fireEvent.click(await openSection());
-  fireEvent.click(screen.getByRole("button", { name: "Draw in Flood notes" }));
+  await drawFloodNotes();
   const dialog = screen.getByRole("dialog", { name: "DataViewer Modal" });
 
   fireEvent.keyDown(document, { key: "Escape", code: "Escape", keyCode: 27 });

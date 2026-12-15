@@ -49,6 +49,16 @@ export default function useAnnotationEditing({
     if (!drawable) setSession(null);
   }, [drawable]);
 
+  // And one starts only on a map that can be drawn on. The Draw buttons are
+  // disabled until then; a session with no map would leave the data viewer
+  // hiding its Save and Close with no Done to come back from.
+  const onSessionChange = useCallback(
+    (next) => {
+      if (next === null || drawable) setSession(next);
+    },
+    [drawable],
+  );
+
   const onGroupsChange = useCallback(
     (update) => {
       // Always an updater, given the groups as they are when the write lands
@@ -72,11 +82,11 @@ export default function useAnnotationEditing({
             groups,
             onGroupsChange,
             session,
-            onSessionChange: setSession,
+            onSessionChange,
             canDraw: drawable,
           }
         : null,
-    [offered, groups, onGroupsChange, session, drawable],
+    [offered, groups, onGroupsChange, session, onSessionChange, drawable],
   );
 }
 

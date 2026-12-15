@@ -100,6 +100,12 @@ describe("the drawing session", () => {
     expect(result.current.control.session).toBeNull();
   });
 
+  it("does not start while the preview cannot be drawn on", () => {
+    const { result } = renderViewer({ canDraw: false });
+    act(() => result.current.control.onSessionChange(session));
+    expect(result.current.control.session).toBeNull();
+  });
+
   it("ends when the map stops being offered, keeping what it wrote", () => {
     const { result, rerender } = renderViewer();
     act(() => {
