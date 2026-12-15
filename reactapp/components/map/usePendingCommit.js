@@ -10,16 +10,16 @@ import { useCallback, useEffect, useRef } from "react";
  * something is pending, on any pointer press and any focus move anywhere on
  * the page.
  *
- * That last part is what makes deferring safe. Reaching the dashboard's Save
+ * That last part is what makes deferring safe. Reaching the data viewer's Save
  * button takes either a press, which is captured before the click it starts,
  * or a focus move onto the button, which comes before the key that activates
  * it -- so a color still being picked, or typed into the picker's hex field,
- * is written before Save reads the dashboard. The picker's own close, on the
+ * is written before Save reads the settings. The picker's own close, on the
  * click's way back up, would be too late, and a keyboard exit never closes it.
  *
- * Nothing is flushed on unmount: the component goes away when the dashboard
- * leaves edit mode, and after the header's Cancel a write would put back the
- * very edit it discarded.
+ * Nothing is flushed on unmount: the component goes away when the data viewer
+ * closes, and after its Close a write would only land in settings already
+ * thrown away.
  *
  * @param {() => void} commit performs the write
  * @returns {{markPending: () => void, flush: () => void}}

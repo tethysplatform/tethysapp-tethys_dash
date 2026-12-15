@@ -269,7 +269,7 @@ test("an annotation group's layer carries its group name and title", async () =>
   expect(layer.getSource().getFeatures()).toHaveLength(2);
 });
 
-describe("the annotation button on a dashboard map", () => {
+describe("the annotation button on the data viewer's preview map", () => {
   const groups = [
     { name: "Flood notes", items: annotationsLayer().annotations.items },
   ];

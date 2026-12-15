@@ -1,0 +1,305 @@
+import PropTypes from "prop-types";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import DataViewerModal from "components/modals/DataViewer/DataViewer";
+import { GridItemContext, TabContext } from "components/contexts/Contexts";
+import { POPUP_TAB_ID } from "components/map/viewGroup";
+import createLoadedComponent from "__tests__/utilities/customRender";
+import { userDashboard } from "__tests__/utilities/constants";
+
+const { ResizeObserver } = window;
+
+beforeEach(() => {
+  window.ResizeObserver = jest.fn().mockImplementation(() => ({
+    observe: jest.fn(),
+    unobserve: jest.fn(),
+    disconnect: jest.fn(),
+  }));
+});
+
+afterEach(() => {
+  window.ResizeObserver = ResizeObserver;
+});
+
+// One annotation, so deleting the group asks first.
+const floodNotes = {
+  name: "Flood notes",
+  defaults: {},
+  items: [{ id: "a1", kind: "text", coordinates: [-105, 40], text: "Gauge" }],
+};
+
+const mapTile = {
+  id: 1,
+  uuid: "map-uuid",
+  i: "1",
+  x: 0,
+  y: 0,
+  w: 20,
+  h: 20,
+  source: "Map",
+  args_string: JSON.stringify({
+    baseMap:
+      "https://server.arcgisonline.com/arcgis/rest/services/Canvas/World_Light_Gray_Base/MapServer",
+    layers: [],
+    layerControl: true,
+    map_extent: { extent: "-10686671.12,4721671.57,4.5" },
+  }),
+  metadata_string: JSON.stringify({
+    refreshRate: 0,
+    annotations: [floodNotes],
+  }),
+};
+
+// The data viewer for one map tile, on a tab of its own. `tabId` is the
+// dashboard tab's id, or POPUP_TAB_ID for a map inside a popup layout.
+const Viewer = ({ tabId, updateTab, handleModalClose }) => {
+  const tab = { id: tabId, name: "Tab", gridItems: [mapTile] };
+  return (
+    <TabContext.Provider
+      value={{
+        tabs: [tab],
+        activeTabId: tabId,
+        getActiveTab: () => tab,
+        getTab: () => tab,
+        updateTab,
+      }}
+    >
+      <GridItemContext.Provider
+        value={{
+          gridItemSource: mapTile.source,
+          gridItemI: mapTile.i,
+          gridItemUUID: mapTile.uuid,
+          gridItemMetadataString: mapTile.metadata_string,
+          gridItemArgsString: mapTile.args_string,
+          gridItemIndex: 0,
+        }}
+      >
+        <DataViewerModal
+          showModal={true}
+          handleModalClose={handleModalClose}
+          setGridItemMessage={jest.fn()}
+          setShowGridItemMessage={jest.fn()}
+        />
+      </GridItemContext.Provider>
+    </TabContext.Provider>
+  );
+};
+Viewer.propTypes = {
+  tabId: PropTypes.any.isRequired,
+  updateTab: PropTypes.func.isRequired,
+  handleModalClose: PropTypes.func.isRequired,
+};
+
+let updateTab;
+let handleModalClose;
+
+const renderViewer = ({ tabId = 1 } = {}) => {
+  updateTab = jest.fn();
+  handleModalClose = jest.fn();
+  render(
+    createLoadedComponent({
+      children: (
+        <Viewer
+          tabId={tabId}
+          updateTab={updateTab}
+          handleModalClose={handleModalClose}
+        />
+      ),
+      options: { initialDashboard: userDashboard },
+    }),
+  );
+};
+
+const openButton = () =>
+  screen.findByRole("button", { name: "Show Annotation Control" });
+
+const savedSettings = () =>
+  JSON.parse(updateTab.mock.calls.at(-1)[1].gridItems[0].metadata_string);
+
+test("the preview map offers the annotation button with the tile's groups", async () => {
+  renderViewer();
+  fireEvent.click(await openButton());
+  expect(
+    screen.getByRole("button", { name: "Draw in Flood notes" }),
+  ).toBeInTheDocument();
+});
+
+test("a map inside a popup layout is not offered the button", async () => {
+  renderViewer({ tabId: POPUP_TAB_ID });
+  expect(await screen.findByLabelText("Map Div")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Show Annotation Control" }),
+  ).not.toBeInTheDocument();
+});
+
+test("a group added on the map reaches the tile only with the data viewer's Save", async () => {
+  renderViewer();
+  fireEvent.click(await openButton());
+  fireEvent.click(screen.getByRole("button", { name: "Add group" }));
+  // Kept in the editor, as any other setting is, until Save.
+  expect(updateTab).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByLabelText("dataviewer-save-button"));
+
+  await waitFor(() => expect(updateTab).toHaveBeenCalled());
+  const settings = savedSettings();
+  expect(settings.refreshRate).toBe(0);
+  expect(settings.annotations.map((group) => group.name)).toEqual([
+    "Flood notes",
+    expect.any(String),
+  ]);
+});
+
+// A default being edited is written at the next press anywhere, so the press
+// on Save writes it before Save's click reads the settings.
+test("a default still being edited is saved by the data viewer's Save", async () => {
+  renderViewer();
+  fireEvent.click(await openButton());
+  fireEvent.click(
+    screen.getByRole("button", { name: "Flood notes default styles" }),
+  );
+  fireEvent.change(screen.getByLabelText("Default Line Width"), {
+    target: { value: "4" },
+  });
+
+  const save = screen.getByLabelText("dataviewer-save-button");
+  fireEvent.pointerDown(save);
+  fireEvent.click(save);
+
+  await waitFor(() => expect(updateTab).toHaveBeenCalled());
+  expect(savedSettings().annotations[0].defaults).toEqual({ lineWidth: 4 });
+});
+
+test("drawing a group shows only the map, and Done brings the viewer back", async () => {
+  renderViewer();
+  fireEvent.click(await openButton());
+  fireEvent.click(screen.getByRole("button", { name: "Draw in Flood notes" }));
+
+  // Only the map and the editor's own Done/Cancel are left to act on.
+  expect(
+    screen.getByRole("toolbar", { name: "Annotation editor" }),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/Editing on the map/)).toBeInTheDocument();
+  expect(
+    screen.queryByLabelText("dataviewer-save-button"),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByLabelText("dataviewer-close-button"),
+  ).not.toBeInTheDocument();
+  expect(screen.getByTestId("dataviewer-inputs")).not.toBeVisible();
+
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+
+  expect(
+    screen.queryByRole("toolbar", { name: "Annotation editor" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText("Edit Visualization")).toBeInTheDocument();
+  expect(screen.getByLabelText("dataviewer-save-button")).toBeInTheDocument();
+  expect(screen.getByTestId("dataviewer-inputs")).toBeVisible();
+});
+
+// The dialog takes focus back from anything outside it, so a picker opened on
+// the page itself could never be typed in.
+test("a group's color picker opens inside the dialog and keeps the focus", async () => {
+  renderViewer();
+  fireEvent.click(await openButton());
+  fireEvent.click(
+    screen.getByRole("button", { name: "Flood notes default styles" }),
+  );
+  fireEvent.click(screen.getAllByLabelText(/color popover square/)[0]);
+
+  const picker = await screen.findByRole("tooltip");
+  expect(
+    screen.getByRole("dialog", { name: "DataViewer Modal" }),
+  ).toContainElement(picker);
+  const [hexField] = within(picker).getAllByRole("textbox");
+  hexField.focus();
+  await waitFor(() => expect(hexField).toHaveFocus());
+  // Still there once the dialog has had its chance to take it back.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(hexField).toHaveFocus();
+});
+
+// The dialog's Save and Close are hidden while drawing, so a click beside the
+// dialog must not stand in for Close and throw the drawing away.
+test("a click beside the dialog while drawing leaves it open", async () => {
+  renderViewer();
+  fireEvent.click(await openButton());
+  fireEvent.click(screen.getByRole("button", { name: "Draw in Flood notes" }));
+
+  fireEvent.click(screen.getByRole("dialog", { name: "DataViewer Modal" }));
+
+  expect(handleModalClose).not.toHaveBeenCalled();
+  expect(
+    screen.getByRole("toolbar", { name: "Annotation editor" }),
+  ).toBeInTheDocument();
+});
+
+// The editor takes Escape while drawing (to drop a line or a selection), so
+// the dialog neither closes on it nor plays its "cannot close" bounce.
+test("Escape while drawing leaves the dialog open and still", async () => {
+  renderViewer();
+  fireEvent.click(await openButton());
+  fireEvent.click(screen.getByRole("button", { name: "Draw in Flood notes" }));
+  const dialog = screen.getByRole("dialog", { name: "DataViewer Modal" });
+
+  fireEvent.keyDown(document, { key: "Escape", code: "Escape", keyCode: 27 });
+
+  expect(handleModalClose).not.toHaveBeenCalled();
+  expect(dialog).not.toHaveClass("modal-static");
+});
+
+// Escape in the panel closes what is open in it -- a picker, a confirmation --
+// and never the dialog, which would discard every unsaved setting.
+describe("Escape in the annotation panel", () => {
+  // As a browser sends it: the dialog goes by the key's code.
+  const ESCAPE = { key: "Escape", code: "Escape", keyCode: 27 };
+
+  it("leaves the dialog open, from the panel or from a picker", async () => {
+    renderViewer();
+    fireEvent.click(await openButton());
+    fireEvent.keyDown(
+      screen.getByRole("button", { name: "Add group" }),
+      ESCAPE,
+    );
+    expect(handleModalClose).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Flood notes default styles" }),
+    );
+    fireEvent.click(screen.getAllByLabelText(/color popover square/)[0]);
+    const [hexField] = within(await screen.findByRole("tooltip")).getAllByRole(
+      "textbox",
+    );
+    fireEvent.keyDown(hexField, ESCAPE);
+    expect(handleModalClose).not.toHaveBeenCalled();
+  });
+
+  it("keeps the group a delete confirmation asked about", async () => {
+    renderViewer();
+    fireEvent.click(await openButton());
+    fireEvent.click(screen.getByRole("button", { name: "Delete Flood notes" }));
+    const confirmation = screen.getByRole("alertdialog", {
+      name: "Delete Flood notes?",
+    });
+
+    fireEvent.keyDown(
+      within(confirmation).getByRole("button", { name: "Delete" }),
+      ESCAPE,
+    );
+
+    expect(handleModalClose).not.toHaveBeenCalled();
+    expect(confirmation).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Delete Flood notes" }),
+    ).toHaveFocus();
+    expect(
+      screen.getByRole("button", { name: "Draw in Flood notes" }),
+    ).toBeInTheDocument();
+  });
+});

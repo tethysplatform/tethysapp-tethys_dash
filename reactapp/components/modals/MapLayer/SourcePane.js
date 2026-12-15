@@ -1053,10 +1053,10 @@ const SourcePane = ({
                 <p>
                   <em>
                     Annotations are now drawn from the annotation button on a
-                    dashboard map, in edit mode. This older Annotations layer
-                    still draws, but its annotations can no longer be edited
-                    here. Changing its source type removes its annotations, and
-                    Annotations cannot be chosen again.
+                    map&apos;s preview in its visualization editor. This older
+                    Annotations layer still draws, but its annotations can no
+                    longer be edited here. Changing its source type removes its
+                    annotations, and Annotations cannot be chosen again.
                   </em>
                 </p>
               )}

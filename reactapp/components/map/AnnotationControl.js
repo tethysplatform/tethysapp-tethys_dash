@@ -28,16 +28,17 @@ import {
 } from "components/map/annotationGroups";
 import usePendingCommit from "components/map/usePendingCommit";
 
-// The dashboard's annotation button: a map control, like the layers list and
+// The data viewer's annotation button: a map control, like the layers list and
 // the legend, that lists the map's annotation groups and starts drawing into
-// one directly on the map. It is mounted only while the dashboard is being
-// edited, by a map that can write its own settings (see visualizations/Map.js),
-// which owns the groups and the session; this component only presents them.
+// one directly on the map. It is mounted only on the data viewer's preview
+// map, which owns the groups and the session (see map/useAnnotationEditing.js);
+// this component only presents them.
 //
-// Changes go out through `onGroupsChange` into the dashboard's unsaved edits:
-// the header's Save keeps them and its Cancel throws them away, as for any
-// other edit. Each is an updater, `(groups) => groups`, applied to the groups
-// as they are when the write lands, so two writes in one tick both count.
+// Changes go out through `onGroupsChange` into the settings the data viewer is
+// editing: its Save keeps them and its Close throws them away, as for any
+// other setting. Each is an updater, `(groups) => groups`, applied to the
+// groups as they are when the write lands, so two writes in one tick both
+// count.
 // Adding, renaming and deleting go out at once; a default style is held as a
 // draft while it is being edited and goes out once the edit is finished (see
 // usePendingCommit) -- the panel shows the draft, the map shows it from then.
@@ -45,12 +46,12 @@ import usePendingCommit from "components/map/usePendingCommit";
 // session started.
 
 // Top-right: the layers list and the legend hold the bottom corners. Sits
-// below the corner itself, which the tile's own menu button (DashboardItem's
-// "dashboard-item-menu") holds in edit mode -- the only mode this button shows
-// in -- and draws over. Moves to the button layout setting once that exists.
+// below the corner itself, which the data viewer's position readout (InfoDiv
+// in map/Map.js, three lines of small text) holds and would draw over. Moves
+// to the button layout setting once that exists.
 const ControlWrapper = styled(FloatingMapControl)`
   position: absolute;
-  top: 3.5rem;
+  top: 5rem;
   right: 1rem;
 `;
 
@@ -236,13 +237,16 @@ const AnnotationControl = ({
   const [renaming, setRenaming] = useState(null);
   // The group whose delete is waiting for confirmation.
   const [confirmingDelete, setConfirmingDelete] = useState(null);
+  // The trash button that asked, for focus to return to when the group is
+  // kept: the confirmation's Delete button had it, and goes with it.
+  const confirmOpenerRef = useRef(null);
   // The group whose default styles are showing; one at a time.
   const [defaultsOpen, setDefaultsOpen] = useState(null);
   // Ids for linking each row's error message to its name field.
   const idBase = useId();
   // A default being edited, `{groupName, defaults}`: shown in the panel at
   // every step of the edit and written once it is finished, so a drag through
-  // the color picker is one write to the dashboard, not hundreds.
+  // the color picker is one write to the settings, not hundreds.
   const [draftDefaults, setDraftDefaults] = useState(null);
   const draftRef = useRef(null);
   const { markPending: markDefaultsPending, flush: flushDefaults } =
@@ -330,12 +334,17 @@ const AnnotationControl = ({
     if (defaultsOpen === name) setDefaultsOpen(null);
   };
 
-  const requestDelete = (group) => {
+  const requestDelete = (group, opener) => {
     if (group.items.length === 0) {
       deleteGroup(group.name);
     } else {
+      confirmOpenerRef.current = opener;
       setConfirmingDelete(group.name);
     }
+  };
+  const keepGroup = () => {
+    setConfirmingDelete(null);
+    confirmOpenerRef.current?.focus();
   };
 
   const defaultsOf = (group) =>
@@ -475,7 +484,7 @@ const AnnotationControl = ({
                 type="button"
                 aria-label={`Delete ${group.name}`}
                 title="Delete"
-                onClick={() => requestDelete(group)}
+                onClick={(event) => requestDelete(group, event.currentTarget)}
               >
                 <FaTrashAlt aria-hidden="true" />
               </IconButton>
@@ -488,11 +497,16 @@ const AnnotationControl = ({
           </ErrorText>
         )}
         {confirmingDelete === group.name && (
-          <Confirm role="alertdialog" aria-label={`Delete ${group.name}?`}>
+          <Confirm
+            role="alertdialog"
+            aria-label={`Delete ${group.name}?`}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") keepGroup();
+            }}
+          >
             <span>
               Delete &quot;{group.name}&quot; and its {count} annotation
-              {count === 1 ? "" : "s"}? The dashboard&apos;s Cancel still brings
-              it back until you save.
+              {count === 1 ? "" : "s"}? Closing without saving brings it back.
             </span>
             <ButtonRow>
               {/* Focus moves here as the confirmation opens, so it is
@@ -505,10 +519,7 @@ const AnnotationControl = ({
               >
                 Delete
               </DangerButton>
-              <TextButton
-                type="button"
-                onClick={() => setConfirmingDelete(null)}
-              >
+              <TextButton type="button" onClick={keepGroup}>
                 Keep
               </TextButton>
             </ButtonRow>
@@ -542,7 +553,14 @@ const AnnotationControl = ({
         aria-label="Annotation Control"
       >
         {expanded ? (
-          <div>
+          // Escape in the panel, its color pickers included, closes only
+          // what is open in it: never the dialog around the map, which would
+          // throw away every setting not yet saved.
+          <div
+            onKeyDown={(event) => {
+              if (event.key === "Escape") event.stopPropagation();
+            }}
+          >
             <b>Annotations</b>
             <CloseButton
               type="button"
@@ -591,7 +609,7 @@ export const annotationControlPropType = PropTypes.shape({
     }),
   ).isRequired,
   /**
-   * Writes the groups into the dashboard's unsaved edits, through an updater
+   * Writes the groups into the settings being edited, through an updater
    * `(groups) => groups` applied to the groups as they are then.
    */
   onGroupsChange: PropTypes.func.isRequired,

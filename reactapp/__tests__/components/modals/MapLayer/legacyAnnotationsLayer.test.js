@@ -15,8 +15,9 @@ import {
   VariableInputsContext,
 } from "components/contexts/Contexts";
 
-// Annotations are groups drawn from a dashboard map's annotation button, and
-// a dashboard map's Annotations layers are converted to groups when it loads.
+// Annotations are groups drawn from the annotation button on a map's preview
+// in the data viewer, and a dashboard map's Annotations layers are converted
+// to groups when it loads.
 // Only a map inside a popup layout can still hold one of these layers: the
 // layer editor opens and saves it intact, but no longer edits its annotations
 // or offers the type for a new layer.

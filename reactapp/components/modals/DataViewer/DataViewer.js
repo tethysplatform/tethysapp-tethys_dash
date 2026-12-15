@@ -42,6 +42,7 @@ import {
 } from "components/map/viewGroup";
 import { v4 as uuidv4 } from "uuid";
 import { WebsocketContext } from "components/contexts/WebSocketContext";
+import useAnnotationEditing from "components/map/useAnnotationEditing";
 import "components/modals/wideModal.css";
 import "components/modals/DataViewer/DataViewer.css";
 
@@ -186,10 +187,6 @@ export function DataViewerContent({
   setShowGridItemMessage,
 }) {
   const mapContext = useMapContext();
-  // A static image's extent being drawn on the preview map. Only the map and
-  // its own Done/Cancel stay on screen, so the author is never offered the
-  // visualization's inputs or Save mid-edit.
-  const editingOnMap = Boolean(mapContext?.extentDrawMode);
   const {
     gridItemSource,
     gridItemArgsString,
@@ -200,7 +197,8 @@ export function DataViewerContent({
   const { visualizations } = useContext(AppContext);
   const { discardPendingSecrets } = useContext(LayoutContext);
   const discardSecretsEntered = useDiscardSecretsEntered();
-  const { tabs, getActiveTab, updateTab, updateTabs } = useContext(TabContext);
+  const { tabs, activeTabId, getActiveTab, updateTab, updateTabs } =
+    useContext(TabContext);
   // --- Initialization logic for visualization states ---
   let initialSelectedVizTypeOption = findVisualizationBySource(
     visualizations,
@@ -253,6 +251,26 @@ export function DataViewerContent({
   const [settings, setSettings] = useState(gridMetadata);
   const [tabKey, setTabKey] = useState("visualization");
   const requestId = useRef(uuidv4());
+
+  // The preview map's annotation button. Its edits are settings like any
+  // other here: this Save keeps them and Close discards them. A map inside a
+  // popup layout is not offered it, and neither is a map whose static image
+  // extent is being drawn.
+  const annotationControl = useAnnotationEditing({
+    settings,
+    setSettings,
+    offered:
+      vizType === "map" &&
+      activeTabId !== POPUP_TAB_ID &&
+      !mapContext?.extentDrawMode,
+  });
+
+  // A static image's extent or an annotation group being drawn on the preview
+  // map. Only the map and its own Done/Cancel stay on screen, so the author is
+  // never offered the visualization's inputs or Save mid-edit.
+  const editingOnMap = Boolean(
+    mapContext?.extentDrawMode || annotationControl?.session,
+  );
 
   function saveChanges(e) {
     e.preventDefault();
@@ -442,7 +460,14 @@ export function DataViewerContent({
     <Modal
       show={showModal}
       onHide={activeAppTour ? closeAndSetAppTour : closeWithoutSaving}
-      keyboard={!editingOnMap}
+      // While the map is being edited, Save and Close are hidden until its
+      // own Done or Cancel, so neither Escape nor a click beside the dialog
+      // may close it and throw that work away. Escape is refused quietly: the
+      // map's editors use it, and it is no attempt to leave.
+      onEscapeKeyDown={
+        editingOnMap ? (event) => event.preventDefault() : undefined
+      }
+      backdrop={editingOnMap ? "static" : true}
       className="dataviewer"
       dialogClassName="semiWideModalDialog"
       style={showingSubModal && { zIndex: 1050 }}
@@ -560,6 +585,7 @@ export function DataViewerContent({
                     variableInputDateFormats,
                   })}
                   progressMessage={getMessageForRequest(requestId.current)}
+                  annotationControl={annotationControl}
                 />
               )}
             </StyledVizCol>

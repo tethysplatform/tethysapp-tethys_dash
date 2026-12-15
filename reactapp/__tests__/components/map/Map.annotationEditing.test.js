@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { act, render, screen } from "@testing-library/react";
 import MapComponent from "components/map/Map";
-import { GRID_DRAG_CANCEL_CLASS } from "components/dashboard/gridDragCancel";
 import MapContextProvider, {
   useMapContext,
 } from "components/contexts/MapContext";
@@ -14,8 +13,8 @@ import {
 
 global.ResizeObserver = require("resize-observer-polyfill");
 
-// A dashboard map with one annotation group, as visualizations/Map.js hands it
-// to MapComponent while the dashboard is being edited.
+// A map with one annotation group, as visualizations/Map.js hands it to
+// MapComponent in the data viewer's preview.
 const group = {
   name: "Callouts",
   defaults: {},
@@ -87,7 +86,7 @@ const startSession = () =>
     }),
   );
 
-test("a map whose dashboard is not being edited has no button and no editor", async () => {
+test("a map given no annotation control has no button and no editor", async () => {
   renderMap({ withButton: false });
   expect(await screen.findByText("Map Ready")).toBeInTheDocument();
   expect(
@@ -109,22 +108,6 @@ test("the editor shows only during a session", async () => {
   expect(
     screen.getByRole("toolbar", { name: "Annotation editor" }),
   ).toBeInTheDocument();
-});
-
-// In dashboard edit mode the tile is a drag handle; during a session presses
-// on the map have to draw instead, and outside one the tile moves as before.
-test("the map is left out of tile dragging only during a session", async () => {
-  renderMap();
-  expect(await screen.findByText("Map Ready")).toBeInTheDocument();
-  const mapDiv = screen.getByLabelText("Map Div");
-  expect(mapDiv).not.toHaveClass(GRID_DRAG_CANCEL_CLASS);
-
-  startSession();
-  expect(mapDiv).toHaveClass(GRID_DRAG_CANCEL_CLASS);
-  expect(mapDiv).toHaveClass("ol-map");
-
-  act(() => setSession(null));
-  expect(mapDiv).not.toHaveClass(GRID_DRAG_CANCEL_CLASS);
 });
 
 test("the viewer drawing tool steps aside during a session and returns after", async () => {

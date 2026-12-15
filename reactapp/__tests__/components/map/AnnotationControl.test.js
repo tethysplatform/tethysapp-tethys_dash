@@ -2,7 +2,6 @@ import { useRef } from "react";
 import PropTypes from "prop-types";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import AnnotationControl from "components/map/AnnotationControl";
-import { GRID_DRAG_CANCEL_CLASS } from "components/dashboard/gridDragCancel";
 
 // The editor is exercised in AnnotationEditor.test.js. Here it stands in with
 // buttons for its three callbacks, so the hand-off can be driven directly.
@@ -104,25 +103,6 @@ beforeEach(() => {
 });
 
 describe("the button", () => {
-  // Shown only in dashboard edit mode, where a press anywhere else in the tile
-  // starts moving the tile; see gridDragCancel.test.js for the layout's side.
-  it("is left out of tile dragging, closed and open", () => {
-    renderControl();
-    const button = screen.getByRole("button", {
-      name: "Show Annotation Control",
-    });
-    // eslint-disable-next-line testing-library/no-node-access
-    expect(button.closest(`.${GRID_DRAG_CANCEL_CLASS}`)).not.toBeNull();
-
-    open();
-    expect(
-      screen
-        .getByRole("button", { name: "Add group" })
-        // eslint-disable-next-line testing-library/no-node-access
-        .closest(`.${GRID_DRAG_CANCEL_CLASS}`),
-    ).not.toBeNull();
-  });
-
   it("opens to the map's groups and closes again", () => {
     renderControl();
     expect(screen.queryByText("Flood notes")).toBeNull();
@@ -250,6 +230,10 @@ describe("managing groups", () => {
     fireEvent.click(within(confirm).getByRole("button", { name: "Keep" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(onGroupsChange).not.toHaveBeenCalled();
+    // Back where the question came from, not lost with the Delete button.
+    expect(
+      screen.getByRole("button", { name: "Delete Flood notes" }),
+    ).toHaveFocus();
 
     fireEvent.click(screen.getByRole("button", { name: "Delete Flood notes" }));
     fireEvent.click(
@@ -300,10 +284,10 @@ describe("default styles", () => {
   });
 
   // The panel scrolls and is too narrow for a picker beside a swatch; one
-  // opened inside it widened the panel into a sideways scroll. One opened in
-  // the map was painted over by any tile later on the page, since a map is
-  // sealed into its tile -- so it opens on the page itself.
-  it("opens a default's color picker on the page, outside the map", () => {
+  // opened inside it widened the panel into a sideways scroll, and one opened
+  // in the map is cut off by it. So it opens outside the map: in the dialog
+  // the map is in, or on the page when there is none, as here.
+  it("opens a default's color picker outside the map", () => {
     renderControl();
     open();
     fireEvent.click(
@@ -376,7 +360,7 @@ describe("default styles", () => {
     fireEvent.change(screen.getByLabelText("Default Line Width"), {
       target: { value: "4" },
     });
-    // Tabbing on to the dashboard's Save button, say.
+    // Tabbing on to the data viewer's Save button, say.
     const save = document.createElement("button");
     document.body.appendChild(save);
     fireEvent.focusIn(save);

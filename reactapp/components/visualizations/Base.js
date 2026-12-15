@@ -39,6 +39,7 @@ import Spinner from "react-bootstrap/Spinner";
 import { WebsocketContext } from "components/contexts/WebSocketContext";
 import ProgressBar from "react-bootstrap/ProgressBar";
 import LiveChat from "components/visualizations/LiveChat";
+import { annotationControlPropType } from "components/map/AnnotationControl";
 
 const StyledSpinner = styled(Spinner)`
   margin: auto;
@@ -116,6 +117,7 @@ export const Visualization = memo(
     progressMessage,
     dataviewerViz,
     refreshCount,
+    annotationControl,
   }) => {
     if (progressMessage && vizType === "loader") {
       const msgObj = JSON.parse(progressMessage);
@@ -214,6 +216,7 @@ export const Visualization = memo(
             // dashboard-authored, so a plugin map gets them too, and editing
             // them changes no args and so fetches nothing.
             annotationGroups={vizMetadata?.annotations}
+            annotationControl={annotationControl}
             dataviewerViz={dataviewerViz}
             refreshCount={refreshCount}
           />
@@ -611,6 +614,9 @@ Visualization.propTypes = {
   // Forwarded to MapVisualization so dynamic_map_layer plugins can force
   // a re-fetch even when their args are unchanged.
   refreshCount: PropTypes.number,
+  // The data viewer's annotation button for a map preview; never given on the
+  // dashboard. See map/useAnnotationEditing.js.
+  annotationControl: annotationControlPropType,
 };
 
 // Custom comparison function for BaseVisualization

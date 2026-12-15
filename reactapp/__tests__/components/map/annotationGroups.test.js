@@ -456,34 +456,21 @@ describe("groupNameError", () => {
 describe("withAnnotationGroups", () => {
   const groups = [{ name: "Flood notes", defaults: {}, items: [] }];
 
-  it("sets the groups and keeps every other setting", () => {
-    expect(
-      JSON.parse(withAnnotationGroups('{"refreshRate":5}', groups)),
-    ).toEqual({ refreshRate: 5, annotations: groups });
+  it("sets the groups and keeps every other setting, in a new object", () => {
+    const settings = { refreshRate: 5 };
+    const next = withAnnotationGroups(settings, groups);
+    expect(next).toEqual({ refreshRate: 5, annotations: groups });
+    expect(settings).toEqual({ refreshRate: 5 });
   });
 
   it("removes the key when no groups are left", () => {
     expect(
-      JSON.parse(
-        withAnnotationGroups(
-          JSON.stringify({ refreshRate: 5, annotations: groups }),
-          [],
-        ),
-      ),
+      withAnnotationGroups({ refreshRate: 5, annotations: groups }, []),
     ).toEqual({ refreshRate: 5 });
   });
 
-  it("treats empty or missing settings as none", () => {
-    expect(JSON.parse(withAnnotationGroups("", groups))).toEqual({
-      annotations: groups,
-    });
-    expect(JSON.parse(withAnnotationGroups(undefined, groups))).toEqual({
-      annotations: groups,
-    });
-  });
-
-  it("refuses settings it cannot read rather than overwrite them", () => {
-    expect(withAnnotationGroups("{oops", groups)).toBeNull();
-    expect(withAnnotationGroups("[1]", groups)).toBeNull();
+  it("hands back settings it cannot read rather than overwrite them", () => {
+    expect(withAnnotationGroups(null, groups)).toBeNull();
+    expect(withAnnotationGroups([1], groups)).toEqual([1]);
   });
 });

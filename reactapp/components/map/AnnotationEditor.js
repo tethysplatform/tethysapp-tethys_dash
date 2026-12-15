@@ -41,13 +41,13 @@ import AnnotationStyleControl, {
   FIELD_LABELS,
 } from "components/inputs/AnnotationStyleControl";
 
-// The on-map half of annotation editing, opened by the dashboard's annotation
-// button (AnnotationControl). It mounts only while its owner holds a session
+// The on-map half of annotation editing, opened by the data viewer's
+// annotation button (AnnotationControl). It mounts only while its owner holds a session
 // -- `{layerName, title?, defaults, items}` -- and reports back through
 // callbacks: `onChange(items)` after every completed edit (a feature added or
 // removed, a move, reshape or rotation finished, text or a style committed),
 // `onDone(items)` and `onCancel()` when the author leaves. The owner writes
-// each change straight into the dashboard's unsaved edits.
+// each change straight into the settings the data viewer is editing.
 //
 // The working copy lives on an unmanaged layer (`setMap`), outside the map's
 // layer collection: reconciliation never removes it and the layer switcher
@@ -290,9 +290,8 @@ const AnnotationEditor = ({
   // Whether keys are this editor's: true from the start of the session (it was
   // opened from this map) until a pointer goes down outside this map, and true
   // again when one goes down inside it. A press in a color picker changes
-  // nothing: the picker is drawn over the page, outside the map, for the side
-  // panel that opened it. Two maps on one dashboard can each have a session
-  // open, and both listen on the document.
+  // nothing: the picker is drawn outside the map, for the side panel that
+  // opened it.
   const keysOwnedRef = useRef(true);
   const toolRef = useRef(tool);
   toolRef.current = tool;
@@ -340,9 +339,9 @@ const AnnotationEditor = ({
   }, [selectedId, session]);
 
   // Finish the line or arrow being drawn, for a way out that does not wait for
-  // the author's double-click: Done, or a press or focus move off the map --
-  // the header's Save or a tab switch ends the session, and the sketch with
-  // it. Fewer than two points placed is abandoned rather than finished: that
+  // the author's double-click: Done, or a press or focus move off the map,
+  // which may be the author leaving the session. Fewer than two points placed
+  // is abandoned rather than finished: that
   // would be a one-point line, and the session can end before the drawend
   // handler's deferred removal of one is reported.
   const finishSketch = () => {
@@ -450,8 +449,8 @@ const AnnotationEditor = ({
     keysOwnedRef.current = true;
     const inMap = (target) => Boolean(map.getTargetElement()?.contains(target));
     // Heard in the capture phase, so a line is finished, and reported, before
-    // the press's click reaches the header's Save -- as usePendingCommit does
-    // for a style edit.
+    // the press's click reaches whatever it lands on -- as usePendingCommit
+    // does for a style edit.
     const onPointerDown = (event) => {
       if (event.target?.closest?.(".color-picker-popover")) return;
       keysOwnedRef.current = inMap(event.target);

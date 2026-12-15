@@ -92,6 +92,22 @@ describe("editing a map's annotations", () => {
     jest.restoreAllMocks();
   });
 
+  // Annotations are edited only in the data viewer, which gives its preview
+  // the button; a dashboard tile is never given it, even in edit mode.
+  it("gives a dashboard tile's map no annotation button", async () => {
+    render(
+      renderBase({
+        source: "Map",
+        args_string: JSON.stringify({ baseMap: "OpenStreetMap", layers: [] }),
+        metadata_string: settingsWith(groups),
+      }),
+    );
+    await waitFor(() =>
+      expect(receivedProps.current?.annotationGroups).toEqual(groups),
+    );
+    expect(receivedProps.current.annotationControl).toBeUndefined();
+  });
+
   it.each([
     ["a plugin map", "flood_plugin_map", { river: "Platte" }],
     ["the built-in map", "Map", { baseMap: "OpenStreetMap", layers: [] }],

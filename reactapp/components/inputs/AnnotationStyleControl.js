@@ -1,3 +1,4 @@
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import Form from "react-bootstrap/Form";
 import NormalInput from "components/inputs/NormalInput";
@@ -8,17 +9,6 @@ import {
   colorValue,
 } from "components/modals/MapLayer/LabelsPane";
 import { LABEL_ANCHOR_OPTIONS } from "components/map/labelStyle";
-
-// Where a color picker opens: the page itself. Annotation styles are edited on
-// a dashboard map, which is sealed into its tile's stacking context, so a
-// picker opened inside the map was painted over by any tile later on the page;
-// and it is turned to whichever side of its swatch has room (`flip`), since a
-// map at the screen's edge leaves none on the right. Presses in the picker
-// still never move the tile: DashboardLayout cancels drags on
-// `.color-picker-popover`.
-const PICKER_CONTAINER = {
-  current: typeof document === "undefined" ? null : document.body,
-};
 
 export const ARROWHEAD_LABELS = {
   none: "None",
@@ -54,6 +44,43 @@ const NUMBER_FIELD_LIMITS = {
   textRotation: { min: -360, max: 360 },
 };
 
+// A color field. Its picker opens inside the dialog the swatch is in, or on
+// the page when it is in none -- never inside the map: the map is a stacking
+// context of its own and the data viewer's preview column scrolls, so a picker
+// there is painted over or cut off. Nor on the page while a dialog is open: a
+// Bootstrap modal takes focus back from anything outside it, which leaves the
+// picker's hex field impossible to type in. It turns to whichever side of its
+// swatch has room (`flip`), since a map at the screen's edge leaves none on
+// the right.
+const AnnotationColorControl = ({ label, value, onChange, onCommit }) => {
+  const anchorRef = useRef(null);
+  const [container, setContainer] = useState(null);
+  useLayoutEffect(() => {
+    setContainer(anchorRef.current?.closest(".modal") ?? document.body);
+  }, []);
+  const containerRef = useMemo(() => ({ current: container }), [container]);
+  return (
+    <ColorPickerPopOver
+      label={label}
+      color={value}
+      onChange={(color) => onChange(colorValue(color))}
+      onClose={onCommit}
+      containerRef={containerRef}
+      // The swatch's row, to find the dialog from.
+      divProps={{ ref: anchorRef }}
+      flip
+      hideLabel
+    />
+  );
+};
+
+AnnotationColorControl.propTypes = {
+  label: PropTypes.string.isRequired,
+  value: PropTypes.string,
+  onChange: PropTypes.func.isRequired,
+  onCommit: PropTypes.func,
+};
+
 /**
  * One annotation style control. `onChange` receives the new value, or
  * `undefined` for a cleared number field -- which means "unset" rather than
@@ -79,14 +106,11 @@ const AnnotationStyleControl = ({
   };
   if (COLOR_FIELDS.includes(field)) {
     return (
-      <ColorPickerPopOver
+      <AnnotationColorControl
         label={label}
-        color={value}
-        onChange={(color) => onChange(colorValue(color))}
-        onClose={onCommit}
-        containerRef={PICKER_CONTAINER}
-        flip
-        hideLabel
+        value={value}
+        onChange={onChange}
+        onCommit={onCommit}
       />
     );
   }

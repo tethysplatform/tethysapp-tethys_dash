@@ -11,7 +11,7 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { isDecorationLayerEntry } from "components/map/decorationLayers";
 import { buildAnnotationGroupLayers } from "components/map/annotationGroups";
-import useAnnotationEditing from "components/map/useAnnotationEditing";
+import { annotationControlPropType } from "components/map/AnnotationControl";
 import MapComponent from "components/map/Map";
 import AttributeValue from "components/map/AttributeValue";
 import HoverTooltip, {
@@ -343,6 +343,7 @@ const MapVisualization = ({
   mapSelection,
   layers: savedLayers,
   annotationGroups,
+  annotationControl,
   visualizationRef,
   baseMap,
   layerControl,
@@ -488,10 +489,8 @@ const MapVisualization = ({
   const { gridItemUUID } = useContext(GridItemContext) ?? {};
   const mapContextValue = useMapContext();
   const extentDrawMode = mapContextValue?.extentDrawMode ?? null;
-  // The dashboard's annotation button, offered while the dashboard is being
-  // edited, and whether it has a drawing session open.
-  const { annotationControl, sessionOpen: annotationSessionOpen } =
-    useAnnotationEditing({ dataviewerViz });
+  // Whether the data viewer's annotation button has a drawing session open.
+  const annotationSessionOpen = Boolean(annotationControl?.session);
   // Read by onMapClick, which MapComponent binds only when the layers change.
   const annotationSessionOpenRef = useRef(annotationSessionOpen);
   annotationSessionOpenRef.current = annotationSessionOpen;
@@ -1431,8 +1430,8 @@ const MapVisualization = ({
 
     // istanbul ignore next
     if (drawing.current || isProcessing) return;
-    // A click while annotations are being drawn on the dashboard belongs to
-    // the editor: it must not drop a pin, query layers or open a popup.
+    // A click while annotations are being drawn belongs to the editor: it
+    // must not drop a pin, query layers or open a popup.
     if (annotationSessionOpenRef.current) return;
 
     // Compute the queryable layer set FIRST, before any side effects. If
@@ -2170,6 +2169,9 @@ MapVisualization.propTypes = {
       items: PropTypes.array,
     }),
   ),
+  // The data viewer's annotation button: the groups as being edited, their
+  // writer and the drawing session. Never given on the dashboard.
+  annotationControl: annotationControlPropType,
   visualizationRef: PropTypes.shape({ current: PropTypes.any }), // react ref pointing to the ol Map
   baseMap: PropTypes.string, // url for basemap layer, maps to baseMapLayers layers in components/visualizations/utilities.js
   layerControl: PropTypes.bool, // deterimines if a layer control menu should be present

@@ -1188,8 +1188,8 @@ describe("the selected annotation's side panel", () => {
   });
 });
 
-// The dashboard's annotation button writes every change into the dashboard's
-// unsaved edits as it happens, so the editor reports each completed edit --
+// The data viewer's annotation button writes every change into the settings
+// it is editing as it happens, so the editor reports each completed edit --
 // and only completed ones: a drag is one change, not one per pointer move.
 describe("reporting changes as they happen", () => {
   const lastChange = () => changes[changes.length - 1];
@@ -1293,7 +1293,7 @@ describe("reporting changes as they happen", () => {
     });
     expect(changes).toHaveLength(0);
 
-    // Pressing the dashboard's Save button, say: captured before its click.
+    // Pressing a button outside the map, say: captured before its click.
     fireEvent.pointerDown(document.body);
     expect(changes).toHaveLength(1);
     // Nothing more is pending, so the next press writes nothing.
@@ -1350,9 +1350,9 @@ describe("reporting changes as they happen", () => {
   });
 });
 
-// Two maps on one dashboard can each have a session open, and both listen for
-// keys on the document: only the one the author last pointed at acts on them.
-describe("keys with more than one map", () => {
+// The editor listens for keys on the document, and acts on them only while
+// the map is the last thing the author pointed at.
+describe("keys pressed after working elsewhere", () => {
   it("ignores keys once the author has pressed outside this map, until back", () => {
     mount(session({ items: [line, text] }));
     selectFeature(featureById("a1"));
@@ -1402,9 +1402,9 @@ describe("keys with more than one map", () => {
   });
 });
 
-// The header's Save and a tab switch end the session from outside the map.
-// A line still being drawn is finished as the author leaves the map, so it is
-// reported -- and reaches the dashboard -- before that click lands. Draw's
+// A line still being drawn is finished as the author leaves the map, by a
+// press or a focus move outside it, so it is reported -- and reaches the
+// settings -- before anything that press goes on to do. Draw's
 // appendCoordinates places the points given and adds the one that follows the
 // pointer, as clicks do.
 describe("leaving the map while a line is being drawn", () => {

@@ -33,7 +33,6 @@ import FloatingMapControl from "components/map/FloatingMapControl";
 import LegendControl from "components/map/LegendControl";
 import DrawInteractions from "components/map/DrawInteractions";
 import ExtentInteraction from "components/map/ExtentInteraction";
-import { GRID_DRAG_CANCEL_CLASS } from "components/dashboard/gridDragCancel";
 import {
   legendPropType,
   configurationPropType,
@@ -1965,16 +1964,6 @@ const MapComponent = ({
            dashboard-supplied mapConfig.style replaces that object outright,
            and this must not be something a map config can drop. */
         style={{ ...customMapConfig.style, isolation: "isolate" }}
-        /* While an annotation session is open, presses on the map draw and
-           select; without this the tile, which is a drag handle in dashboard
-           edit mode, would take every one of them as the start of a move. */
-        className={
-          annotationControl?.session
-            ? [customMapConfig.className, GRID_DRAG_CANCEL_CLASS]
-                .filter(Boolean)
-                .join(" ")
-            : customMapConfig.className
-        }
       >
         {(errorMessage || showLayerFailure || showLayerLoading) && (
           <AlertAnchor mapDivRef={mapDivRef}>
@@ -2029,8 +2018,8 @@ const MapComponent = ({
         {mapContext?.extentDrawMode && (
           <ExtentInteraction visualizationRef={visualizationRef} />
         )}
-        {/* The dashboard's annotation button, offered only while the
-            dashboard is being edited (see visualizations/Map.js). */}
+        {/* The data viewer's annotation button, given only to its preview
+            map (see map/useAnnotationEditing.js). */}
         {annotationControl && (
           <AnnotationControl
             visualizationRef={visualizationRef}
@@ -2095,8 +2084,8 @@ MapComponent.propTypes = {
       percent: PropTypes.number,
     }),
   ),
-  // The annotation button's groups, writer and session, present only while
-  // the dashboard is being edited. See AnnotationControl.
+  // The annotation button's groups, writer and session, given only to the
+  // data viewer's preview map. See AnnotationControl.
   annotationControl: annotationControlPropType,
   layerPrepStatus: PropTypes.objectOf(
     PropTypes.shape({

@@ -3,8 +3,6 @@ import MapVisualization from "components/visualizations/Map";
 import {
   AppContext,
   DataViewerModeContext,
-  EditingContext,
-  GridItemContext,
   LayoutContext,
   TabContext,
   VariableInputsContext,
@@ -47,7 +45,12 @@ const groups = [
 ];
 
 // `layers` stands for one fetch's saved layers: a refetch hands new objects.
-const tree = (annotationGroups, layers = [stationsLayer()]) => (
+// `annotationControl` is what the data viewer gives its preview map.
+const tree = (
+  annotationGroups,
+  layers = [stationsLayer()],
+  annotationControl = undefined,
+) => (
   <AppContext.Provider value={{ sessionNonce: "test-nonce" }}>
     <LayoutContext.Provider value={{ uuid: "dashboard-uuid" }}>
       <DataViewerModeContext.Provider value={{ inDataViewerMode: false }}>
@@ -65,6 +68,7 @@ const tree = (annotationGroups, layers = [stationsLayer()]) => (
                 mapExtent={{}}
                 layers={layers}
                 annotationGroups={annotationGroups}
+                annotationControl={annotationControl}
               />
             </MapContextProvider>
           </TabContext.Provider>
@@ -143,70 +147,30 @@ test("a map with no annotation groups gets only its own layers", async () => {
 });
 
 describe("the annotation button", () => {
-  const metadataString = JSON.stringify({
-    refreshRate: 0,
-    annotations: groups,
+  // The data viewer's control, as useAnnotationEditing hands it over.
+  const control = (session = null) => ({
+    groups,
+    onGroupsChange: jest.fn(),
+    session,
+    onSessionChange: jest.fn(),
   });
 
-  const renderTile = ({ isEditing }) =>
-    render(
-      <AppContext.Provider value={{ sessionNonce: "test-nonce" }}>
-        <LayoutContext.Provider value={{ uuid: "dashboard-uuid" }}>
-          <DataViewerModeContext.Provider value={{ inDataViewerMode: false }}>
-            <VariableInputsContext.Provider
-              value={{
-                variableInputValues: {},
-                variableInputDateFormats: {},
-                setVariableInputValues: jest.fn(),
-              }}
-            >
-              <EditingContext.Provider value={{ isEditing }}>
-                <TabContext.Provider
-                  value={{
-                    activeTabId: "tab-1",
-                    updateGridItem: jest.fn(),
-                  }}
-                >
-                  <GridItemContext.Provider
-                    value={{
-                      gridItemUUID: "map-uuid",
-                      gridItemMetadataString: metadataString,
-                    }}
-                  >
-                    <MapContextProvider>
-                      <MapVisualization
-                        mapConfig={{}}
-                        mapExtent={{}}
-                        layers={[stationsLayer()]}
-                        annotationGroups={groups}
-                      />
-                    </MapContextProvider>
-                  </GridItemContext.Provider>
-                </TabContext.Provider>
-              </EditingContext.Provider>
-            </VariableInputsContext.Provider>
-          </DataViewerModeContext.Provider>
-        </LayoutContext.Provider>
-      </AppContext.Provider>,
-    );
+  const tile = (annotationControl) =>
+    tree(groups, [stationsLayer()], annotationControl);
 
   // A map whose layers are read the moment a click is processed.
   const fakeMap = () => ({
     getLayers: jest.fn(() => ({ getArray: () => [] })),
   });
 
-  it("is handed to the map in edit mode, with the saved groups", () => {
-    renderTile({ isEditing: true });
-    expect(receivedProps.current.annotationControl.groups).toEqual(groups);
-  });
-
-  it("is not handed to the map outside edit mode", () => {
-    renderTile({ isEditing: false });
-    expect(receivedProps.current.annotationControl).toBeNull();
+  it("is handed to the map as the data viewer gave it", () => {
+    const given = control();
+    render(tile(given));
+    expect(receivedProps.current.annotationControl).toBe(given);
   });
 
   it("keeps map clicks from querying layers while a session is open", async () => {
-    renderTile({ isEditing: true });
+    const view = render(tile(control()));
 
     // Control: with no session a click goes on to read the layers. The fake
     // map is only good for that first read, so what fails after it is no
@@ -221,12 +185,14 @@ describe("the annotation button", () => {
     });
     expect(idle.getLayers).toHaveBeenCalled();
 
-    act(() =>
-      receivedProps.current.annotationControl.onSessionChange({
-        groupName: "Flood notes",
-        layerName: "annotation-group:Flood notes",
-        items: [],
-      }),
+    view.rerender(
+      tile(
+        control({
+          groupName: "Flood notes",
+          layerName: "annotation-group:Flood notes",
+          items: [],
+        }),
+      ),
     );
     const drawing = fakeMap();
     await act(() =>

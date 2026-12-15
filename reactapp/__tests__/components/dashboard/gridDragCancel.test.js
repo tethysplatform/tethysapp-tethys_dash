@@ -6,7 +6,7 @@ import createLoadedComponent from "__tests__/utilities/customRender";
 import LayoutAlertContextProvider from "components/contexts/LayoutAlertContext";
 
 // A tile with an ordinary area and a control that opts out of tile dragging,
-// as the map's annotation button does in dashboard edit mode.
+// as a map's floating controls (layers list, legend) do in edit mode.
 // eslint-disable-next-line
 jest.mock("components/dashboard/DashboardItem", () => () => (
   <div>

@@ -120,32 +120,24 @@ export function groupNameError(name, groups, currentName) {
 }
 
 /**
- * A grid item's settings string with its annotation groups replaced. With no
- * groups left the key is removed rather than saved empty. Returns null when
- * the settings do not parse into an object, so a caller never overwrites
+ * A grid item's settings with its annotation groups replaced, as a new object.
+ * With no groups left the key is removed rather than saved empty. Settings
+ * that are not an object come back as they were, so a caller never overwrites
  * settings it could not read.
  *
- * @param {string} metadataString the grid item's `metadata_string`
+ * @param {object} settings the grid item's parsed settings
  * @param {Array<object>} groups the groups to save
- * @returns {string|null}
+ * @returns {object}
  */
-export function withAnnotationGroups(metadataString, groups) {
-  let metadata = {};
-  if (typeof metadataString === "string" && metadataString.trim() !== "") {
-    try {
-      metadata = JSON.parse(metadataString);
-    } catch {
-      return null;
-    }
-  }
-  if (!isPlainObject(metadata)) return null;
-  const next = { ...metadata };
+export function withAnnotationGroups(settings, groups) {
+  if (!isPlainObject(settings)) return settings;
+  const next = { ...settings };
   if (Array.isArray(groups) && groups.length > 0) {
     next[ANNOTATIONS_METADATA_KEY] = groups;
   } else {
     delete next[ANNOTATIONS_METADATA_KEY];
   }
-  return JSON.stringify(next);
+  return next;
 }
 
 /**
