@@ -691,9 +691,9 @@ const SourcePane = ({
   // layer that only outlines group members.
   const inPopupLayout = useContext(TabContext)?.activeTabId === POPUP_TAB_ID;
   // Annotations are no longer a layer type: a map's annotations are groups
-  // drawn from its annotation button. The type stays readable so an old layer
-  // (only a popup layout's map can still hold one) opens and saves intact, but
-  // it is never offered for a new layer.
+  // drawn from its visualization editor. The type stays readable so an old
+  // layer (only a popup layout's map can still hold one) opens and saves
+  // intact, but it is never offered for a new layer.
   const potentialMapLayers = Object.keys(sourcePropertiesOptions)
     .filter((type) => type !== ANNOTATION_SOURCE_TYPE)
     .filter((type) => !(inPopupLayout && type === LINKED_EXTENT_SOURCE_TYPE))
@@ -1052,10 +1052,10 @@ const SourcePane = ({
               {sourceType.value === ANNOTATION_SOURCE_TYPE && (
                 <p>
                   <em>
-                    Annotations are now drawn from the annotation button on a
-                    map&apos;s preview in its visualization editor. This older
-                    Annotations layer still draws, but its annotations can no
-                    longer be edited here. Changing its source type removes its
+                    Annotations are now drawn from the Map Annotations section
+                    of a map&apos;s visualization editor. This older Annotations
+                    layer still draws, but its annotations can no longer be
+                    edited here. Changing its source type removes its
                     annotations, and Annotations cannot be chosen again.
                   </em>
                 </p>

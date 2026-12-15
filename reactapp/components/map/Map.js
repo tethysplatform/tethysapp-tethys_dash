@@ -8,7 +8,8 @@ import moduleLoader, {
 import { isDecorationLayerConfig } from "components/map/decorationLayers";
 import useLinkedExtentPublisher from "components/map/useLinkedExtentPublisher";
 import useLinkedExtentOutlines from "components/map/useLinkedExtentOutlines";
-import AnnotationControl, {
+import {
+  AnnotationDrawingSession,
   annotationControlPropType,
 } from "components/map/AnnotationControl";
 import { registerCaptureMap } from "components/map/captureLockedLayers";
@@ -2018,13 +2019,14 @@ const MapComponent = ({
         {mapContext?.extentDrawMode && (
           <ExtentInteraction visualizationRef={visualizationRef} />
         )}
-        {/* The data viewer's annotation button, given only to its preview
-            map (see map/useAnnotationEditing.js). */}
-        {annotationControl && (
-          <AnnotationControl
+        {/* An annotation group being drawn, from the data viewer's
+            Map Annotations section (see map/useAnnotationEditing.js). */}
+        {annotationControl?.session && (
+          <AnnotationDrawingSession
             visualizationRef={visualizationRef}
-            mapDivRef={mapDivRef}
-            {...annotationControl}
+            session={annotationControl.session}
+            onGroupsChange={annotationControl.onGroupsChange}
+            onSessionChange={annotationControl.onSessionChange}
           />
         )}
         {layerControl && (
@@ -2084,8 +2086,8 @@ MapComponent.propTypes = {
       percent: PropTypes.number,
     }),
   ),
-  // The annotation button's groups, writer and session, given only to the
-  // data viewer's preview map. See AnnotationControl.
+  // The data viewer's annotation groups, writer and session, given only to
+  // its preview map, which draws the session's editor. See AnnotationControl.
   annotationControl: annotationControlPropType,
   layerPrepStatus: PropTypes.objectOf(
     PropTypes.shape({

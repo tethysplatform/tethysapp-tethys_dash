@@ -29,7 +29,7 @@ const groupLayer = () => {
 };
 
 let setSession;
-const Harness = ({ withDrawing, withButton }) => {
+const Harness = ({ withDrawing, withControl }) => {
   const visualizationRef = useRef();
   const drawing = useRef(false);
   const [session, setSessionState] = useState(null);
@@ -44,7 +44,7 @@ const Harness = ({ withDrawing, withButton }) => {
         mapDrawing={withDrawing ? { options: ["Point"] } : undefined}
         drawing={drawing}
         annotationControl={
-          withButton
+          withControl
             ? {
                 groups: [group],
                 onGroupsChange: jest.fn(),
@@ -60,16 +60,16 @@ const Harness = ({ withDrawing, withButton }) => {
 };
 Harness.propTypes = {
   withDrawing: PropTypes.bool,
-  withButton: PropTypes.bool,
+  withControl: PropTypes.bool,
 };
 
-const renderMap = ({ withDrawing = false, withButton = true } = {}) =>
+const renderMap = ({ withDrawing = false, withControl = true } = {}) =>
   render(
     <VariableInputsContext.Provider
       value={{ setVariableInputValues: jest.fn() }}
     >
       <MapContextProvider>
-        <Harness withDrawing={withDrawing} withButton={withButton} />
+        <Harness withDrawing={withDrawing} withControl={withControl} />
       </MapContextProvider>
     </VariableInputsContext.Provider>,
   );
@@ -86,22 +86,24 @@ const startSession = () =>
     }),
   );
 
-test("a map given no annotation control has no button and no editor", async () => {
-  renderMap({ withButton: false });
+test("a map given no annotation control draws no editor", async () => {
+  renderMap({ withControl: false });
   expect(await screen.findByText("Map Ready")).toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Show Annotation Control" }),
-  ).not.toBeInTheDocument();
   expect(
     screen.queryByRole("toolbar", { name: "Annotation editor" }),
   ).not.toBeInTheDocument();
 });
 
+// The groups are listed in the data viewer's Annotations section, so the map
+// shows nothing of them until one is being drawn.
 test("the editor shows only during a session", async () => {
   renderMap();
   expect(await screen.findByText("Map Ready")).toBeInTheDocument();
   expect(
     screen.queryByRole("toolbar", { name: "Annotation editor" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /annotation/i }),
   ).not.toBeInTheDocument();
 
   startSession();

@@ -1,7 +1,7 @@
-import { useRef } from "react";
-import PropTypes from "prop-types";
 import { render, screen, fireEvent, within } from "@testing-library/react";
-import AnnotationControl from "components/map/AnnotationControl";
+import AnnotationControl, {
+  AnnotationDrawingSession,
+} from "components/map/AnnotationControl";
 
 // The editor is exercised in AnnotationEditor.test.js. Here it stands in with
 // buttons for its three callbacks, so the hand-off can be driven directly.
@@ -48,46 +48,38 @@ const siteVisits = () => ({ name: "Site visits", defaults: {}, items: [] });
 
 let onGroupsChange;
 let onSessionChange;
-// The groups the control was last rendered with, which an updater write is
+// The groups the section was last rendered with, which an updater write is
 // applied to.
 let currentGroups;
 
-// The map div the control sits in, as map/Map.js renders it.
-const MapDiv = ({ children }) => {
-  const mapDivRef = useRef(null);
-  return (
-    <div data-testid="map-div" ref={mapDivRef}>
-      {children(mapDivRef)}
-    </div>
-  );
-};
-MapDiv.propTypes = { children: PropTypes.func.isRequired };
+const section = (groups) => (
+  <AnnotationControl
+    groups={groups}
+    onGroupsChange={onGroupsChange}
+    onSessionChange={onSessionChange}
+  />
+);
 
-const renderControl = ({
-  groups = [floodNotes(), siteVisits()],
-  session,
-} = {}) => {
+const renderControl = ({ groups = [floodNotes(), siteVisits()] } = {}) => {
+  currentGroups = groups;
+  return render(section(groups));
+};
+
+// The session's editor, as the preview map draws it.
+const renderSession = ({ session, groups = [floodNotes(), siteVisits()] }) => {
   currentGroups = groups;
   return render(
-    <MapDiv>
-      {(mapDivRef) => (
-        <AnnotationControl
-          visualizationRef={{ current: null }}
-          mapDivRef={mapDivRef}
-          groups={groups}
-          onGroupsChange={onGroupsChange}
-          session={session ?? null}
-          onSessionChange={onSessionChange}
-        />
-      )}
-    </MapDiv>,
+    <AnnotationDrawingSession
+      visualizationRef={{ current: null }}
+      session={session}
+      onGroupsChange={onGroupsChange}
+      onSessionChange={onSessionChange}
+    />,
   );
 };
 
-const open = () =>
-  fireEvent.click(
-    screen.getByRole("button", { name: "Show Annotation Control" }),
-  );
+const header = () => screen.getByRole("button", { name: "Map Annotations" });
+const open = () => fireEvent.click(header());
 
 // A write is a list or an updater; either way, the groups it leaves.
 const resolve = (write) =>
@@ -102,19 +94,19 @@ beforeEach(() => {
   editorProps.current = null;
 });
 
-describe("the button", () => {
+describe("the section", () => {
   it("opens to the map's groups and closes again", () => {
     renderControl();
+    expect(header()).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Flood notes")).toBeNull();
 
     open();
+    expect(header()).toHaveAttribute("aria-expanded", "true");
     const list = screen.getByRole("list", { name: "Annotation groups" });
     expect(within(list).getByText("Flood notes")).toBeInTheDocument();
     expect(within(list).getByText("Site visits")).toBeInTheDocument();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Close Annotation Control" }),
-    );
+    fireEvent.click(header());
     expect(screen.queryByText("Flood notes")).toBeNull();
   });
 
@@ -281,24 +273,6 @@ describe("default styles", () => {
     expect(
       screen.getByRole("group", { name: "Site visits default style settings" }),
     ).toBeInTheDocument();
-  });
-
-  // The panel scrolls and is too narrow for a picker beside a swatch; one
-  // opened inside it widened the panel into a sideways scroll, and one opened
-  // in the map is cut off by it. So it opens outside the map: in the dialog
-  // the map is in, or on the page when there is none, as here.
-  it("opens a default's color picker outside the map", () => {
-    renderControl();
-    open();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Site visits default styles" }),
-    );
-    fireEvent.click(
-      screen.getByLabelText("Default Line Color color popover square"),
-    );
-    const picker = screen.getByRole("tooltip");
-    expect(picker).toBeInTheDocument();
-    expect(screen.getByTestId("map-div")).not.toContainElement(picker);
   });
 
   it("writes a changed default once the edit is finished, and clearing removes it", () => {
@@ -474,20 +448,7 @@ describe("default styles", () => {
 
     // The owner saves the write and renders the renamed group back.
     currentGroups = lastWrite();
-    rerender(
-      <MapDiv>
-        {(mapDivRef) => (
-          <AnnotationControl
-            visualizationRef={{ current: null }}
-            mapDivRef={mapDivRef}
-            groups={currentGroups}
-            onGroupsChange={onGroupsChange}
-            session={null}
-            onSessionChange={onSessionChange}
-          />
-        )}
-      </MapDiv>,
-    );
+    rerender(section(currentGroups));
     expect(
       screen.getByRole("group", { name: "Gauge notes default style settings" }),
     ).toBeInTheDocument();
@@ -520,17 +481,14 @@ describe("drawing", () => {
     startItems: [line],
   };
 
-  it("hands the open session to the editor in place of the panel", () => {
-    renderControl({ session });
+  it("hands the open session to the editor", () => {
+    renderSession({ session });
     expect(screen.getByTestId("annotation-editor")).toBeInTheDocument();
     expect(editorProps.current.session).toBe(session);
-    expect(
-      screen.queryByRole("button", { name: "Show Annotation Control" }),
-    ).toBeNull();
   });
 
   it("writes each reported change into the group being edited", () => {
-    renderControl({ session });
+    renderSession({ session });
     fireEvent.click(screen.getByRole("button", { name: "report change" }));
     expect(lastWrite()).toEqual([
       { ...floodNotes(), items: ["changed"] },
@@ -540,14 +498,14 @@ describe("drawing", () => {
   });
 
   it("writes the final items and ends the session on Done", () => {
-    renderControl({ session });
+    renderSession({ session });
     fireEvent.click(screen.getByRole("button", { name: "done" }));
     expect(lastWrite()[0].items).toEqual(["final"]);
     expect(onSessionChange).toHaveBeenCalledWith(null);
   });
 
   it("puts the group back as the session found it on Cancel", () => {
-    renderControl({
+    renderSession({
       session,
       groups: [{ ...floodNotes(), items: ["drawn since"] }, siteVisits()],
     });

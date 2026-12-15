@@ -489,7 +489,7 @@ const MapVisualization = ({
   const { gridItemUUID } = useContext(GridItemContext) ?? {};
   const mapContextValue = useMapContext();
   const extentDrawMode = mapContextValue?.extentDrawMode ?? null;
-  // Whether the data viewer's annotation button has a drawing session open.
+  // Whether an annotation group is being drawn on the data viewer's preview.
   const annotationSessionOpen = Boolean(annotationControl?.session);
   // Read by onMapClick, which MapComponent binds only when the layers change.
   const annotationSessionOpenRef = useRef(annotationSessionOpen);
@@ -2169,7 +2169,7 @@ MapVisualization.propTypes = {
       items: PropTypes.array,
     }),
   ),
-  // The data viewer's annotation button: the groups as being edited, their
+  // The data viewer's annotation editing: the groups as being edited, their
   // writer and the drawing session. Never given on the dashboard.
   annotationControl: annotationControlPropType,
   visualizationRef: PropTypes.shape({ current: PropTypes.any }), // react ref pointing to the ol Map

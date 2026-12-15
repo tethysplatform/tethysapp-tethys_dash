@@ -6,8 +6,9 @@ import {
 } from "components/map/annotationGroups";
 
 /**
- * The data viewer's side of the annotation button: the groups it edits, how it
- * writes them, and the open drawing session.
+ * The data viewer's annotation editing: the groups its Map Annotations
+ * section lists and its preview map draws, how it writes them, and the open
+ * drawing session.
  *
  * The groups are the tile's settings as the data viewer is editing them, not
  * the substituted copy the map draws: a `${Variable}` in annotation text must
@@ -20,8 +21,8 @@ import {
  * @param {Function} params.setSettings their state setter, given an updater
  * @param {boolean} params.offered whether the preview can be annotated: a map,
  *   outside a popup layout, with nothing else being drawn on it
- * @returns {object|null} the AnnotationControl's props, or null when the
- *   button is not offered
+ * @returns {object|null} the groups, their writer and the session, or null
+ *   when the preview cannot be annotated
  */
 export default function useAnnotationEditing({
   settings,
@@ -35,7 +36,7 @@ export default function useAnnotationEditing({
 
   const [session, setSession] = useState(null);
 
-  // A session ends if the button stops being offered, rather than coming back
+  // A session ends if annotations stop being offered, rather than coming back
   // open with it. Nothing the data viewer shows during a session can do that
   // (its inputs are hidden), and the completed edits are already in the
   // settings, so nothing is lost either way.

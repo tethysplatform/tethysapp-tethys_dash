@@ -6,7 +6,7 @@ Annotations and Linked Extents
 
 Two kinds of map content are placed by you rather than read from a data source:
 
-- **Annotations** are lines, arrows and text that you draw on a map, kept in named groups. You draw them on the map's preview in the visualization editor, rather than adding them as a layer.
+- **Annotations** are lines, arrows and text that you draw on a map, kept in named groups. You manage them in the visualization editor's **Map Annotations** section and draw them on the map's preview, rather than adding them as a layer.
 - A **Linked Extents** layer outlines where other maps on the dashboard are looking. It turns a zoomed-out map into an inset for a zoomed-in one. You add it from the layer editor like any other layer.
 
 Neither opens popups, takes part in map click or hover queries, or snaps the cursor. Both appear in the map's layer control, so viewers can turn them on and off.
@@ -22,7 +22,7 @@ Annotations are lines, arrows and text pinned to places on the map. They stay wh
 
 A map keeps its annotations in **groups**, such as one for gauge callouts and one for basin notes. The map's layer control lists each group by name under **Annotations**, below the map's layers, so viewers can show and hide each group and zoom to it. Groups always draw above the map's layers, and a later group draws above an earlier one. Any map can have annotations, including a map from a plugin.
 
-**The annotation button.** Open the map's visualization editor (see :doc:`../dashboard_visualizations`). The map preview on the right shows a pencil button near its top-right corner. Click it to open the **Annotations** panel, which lists the map's groups:
+**The Map Annotations section.** Open the map's visualization editor (see :doc:`../dashboard_visualizations`). On the **Visualization** tab, the **Map Annotations** section sits just above **Map Selection**, or after the settings of a map from a plugin. Click its header to open it. It lists the map's groups:
 
 - **Add group** adds an empty group named *Annotations 1*, *Annotations 2*, and so on.
 - **Draw** starts drawing in that group on the map. See *Drawing* below.
@@ -30,9 +30,9 @@ A map keeps its annotations in **groups**, such as one for gauge callouts and on
 - The trash icon deletes the group. A group that holds annotations asks first.
 - **Default styles** shows the styles every annotation in the group starts from. See *Default styles and overrides* below.
 
-The button is not shown on the dashboard itself, or for a map inside a popup layout.
+Annotations cannot be edited on the dashboard itself, and the section is not offered for a map inside a popup layout.
 
-**Saving.** Your changes, in the panel or on the map, are saved with the rest of the visualization editor's settings. The editor's **Save** keeps them and **Close** discards them, like any other change you make there. As with every edit, save the dashboard to keep them. Editing annotations never reloads the map.
+**Saving.** Your changes, in the section or on the map, are saved with the rest of the visualization editor's settings. The editor's **Save** keeps them and **Close** discards them, like any other change you make there. As with every edit, save the dashboard to keep them. Editing annotations never reloads the map.
 
 **Drawing.** Click a group's **Draw** to edit that group on the map, with a toolbar over it:
 
@@ -40,7 +40,7 @@ The button is not shown on the dashboard itself, or for a map inside a popup lay
 - **Line** and **Arrow** — click to add points, then double-click or press Enter to finish. Escape abandons the line being drawn. An arrow's head goes on its last point.
 - **Text** — click the map to place text, or click existing text to edit it. Enter saves, Shift+Enter starts a new line, and Escape reverts.
 
-Dragging anywhere that is not an annotation pans the map in every tool, and the mouse wheel zooms. While you draw, the map fills the visualization editor: its settings and its **Save** and **Close** buttons are hidden, as are the map's own drawing tools. Click **Done** when you have finished, or **Cancel** to put the group back as it was when you clicked **Draw**. Clicking anywhere outside the map finishes a line or arrow you are still drawing, so it is kept.
+Dragging anywhere that is not an annotation pans the map in every tool, and the mouse wheel zooms. While you draw, the map fills the visualization editor: its settings and its **Save** and **Close** buttons are hidden, as are the map's own drawing tools. Click **Done** when you have finished, or **Cancel** to put the group back as it was when you clicked **Draw**. Either one brings the settings back, with the **Map Annotations** section still open. Clicking anywhere outside the map finishes a line or arrow you are still drawing, so it is kept.
 
 **Default styles and overrides.** A group's **Default styles** are the styles each of its annotations starts from, in two sections. **Lines and arrows** holds the line color and width and the arrowheads; **Text** holds the text color, size, outline color, placement and rotation. Rotation is in degrees clockwise, may be zero or negative, and stays relative to the map.
 

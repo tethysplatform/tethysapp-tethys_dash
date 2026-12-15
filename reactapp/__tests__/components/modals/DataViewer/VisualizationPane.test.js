@@ -2446,6 +2446,66 @@ test("VisualizationArguments", async () => {
   expect(textArg.value).toBe("some text value");
 });
 
+describe("the Map Annotations section", () => {
+  const annotationControl = {
+    groups: [{ name: "Flood notes", defaults: {}, items: [] }],
+    onGroupsChange: jest.fn(),
+    session: null,
+    onSessionChange: jest.fn(),
+  };
+  const renderArguments = (vizArguments) =>
+    render(
+      createLoadedComponent({
+        children: (
+          <VisualizationArguments
+            selectedVizTypeOption={{ value: "Some Map" }}
+            vizArguments={vizArguments}
+            vizInputsValues={{}}
+            handleInputChange={jest.fn()}
+            setShowingSubModal={jest.fn()}
+            gridItemIndex={0}
+            visualizationRef={jest.fn()}
+            annotationControl={annotationControl}
+          />
+        ),
+        options: { inDataViewerMode: true },
+      }),
+    );
+  // In document order: the args' labels and the section's header.
+  const order = () =>
+    screen
+      .getAllByText(/^(First Arg|Second Arg|Map Annotations|Map Selection)$/)
+      .map((element) => element.textContent);
+
+  it("sits just above Map Selection", async () => {
+    renderArguments([
+      { label: "First Arg", name: "first_arg", type: "text" },
+      {
+        label: "mapSelection",
+        name: "mapSelection",
+        type: "custom-MapSelection",
+      },
+      { label: "Second Arg", name: "second_arg", type: "text" },
+    ]);
+    expect(await screen.findByText("Map Annotations")).toBeInTheDocument();
+    expect(order()).toEqual([
+      "First Arg",
+      "Map Annotations",
+      "Map Selection",
+      "Second Arg",
+    ]);
+  });
+
+  it("follows the inputs of a plugin's map, which has no Map Selection", async () => {
+    renderArguments([
+      { label: "First Arg", name: "first_arg", type: "text" },
+      { label: "Second Arg", name: "second_arg", type: "text" },
+    ]);
+    expect(await screen.findByText("Map Annotations")).toBeInTheDocument();
+    expect(order()).toEqual(["First Arg", "Second Arg", "Map Annotations"]);
+  });
+});
+
 test("VisualizationArguments missing array initial value", async () => {
   const vizTypeOption = {
     value: "Some Viz",

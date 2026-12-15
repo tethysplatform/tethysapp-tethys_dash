@@ -15,8 +15,8 @@ import {
   VariableInputsContext,
 } from "components/contexts/Contexts";
 
-// Annotations are groups drawn from the annotation button on a map's preview
-// in the data viewer, and a dashboard map's Annotations layers are converted
+// Annotations are groups drawn from the Map Annotations section of a map's
+// data viewer, and a dashboard map's Annotations layers are converted
 // to groups when it loads.
 // Only a map inside a popup layout can still hold one of these layers: the
 // layer editor opens and saves it intact, but no longer edits its annotations
@@ -106,7 +106,7 @@ test("the Source tab says where annotations are drawn now", async () => {
 
   fireEvent.click(screen.getByRole("tab", { name: "Source" }));
   expect(
-    await screen.findByText(/drawn from the annotation button/),
+    await screen.findByText(/drawn from the Map Annotations section/),
   ).toBeInTheDocument();
 });
 

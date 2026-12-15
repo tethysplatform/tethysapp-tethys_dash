@@ -252,10 +252,11 @@ export function DataViewerContent({
   const [tabKey, setTabKey] = useState("visualization");
   const requestId = useRef(uuidv4());
 
-  // The preview map's annotation button. Its edits are settings like any
-  // other here: this Save keeps them and Close discards them. A map inside a
-  // popup layout is not offered it, and neither is a map whose static image
-  // extent is being drawn.
+  // The preview map's annotations: listed in the Visualization tab's Map
+  // Annotations section and drawn on the preview. Their edits are settings
+  // like any other here: this Save keeps them and Close discards them. A map
+  // inside a popup layout is not offered them, and neither is a map whose
+  // static image extent is being drawn.
   const annotationControl = useAnnotationEditing({
     settings,
     setSettings,
@@ -521,6 +522,7 @@ export function DataViewerContent({
                       visualizationRef={visualizationRef}
                       setShowingSubModal={setShowingSubModal}
                       requestId={requestId.current}
+                      annotationControl={annotationControl}
                     />
                   </Tab>
                   <Tab

@@ -9,9 +9,6 @@ import {
   FaChevronRight,
   FaPlus,
 } from "react-icons/fa";
-import FloatingMapControl, {
-  MapSizedControlContainer,
-} from "components/map/FloatingMapControl";
 import AnnotationEditor from "components/map/AnnotationEditor";
 import AnnotationStyleControl, {
   FIELDS_BY_KIND,
@@ -28,11 +25,12 @@ import {
 } from "components/map/annotationGroups";
 import usePendingCommit from "components/map/usePendingCommit";
 
-// The data viewer's annotation button: a map control, like the layers list and
-// the legend, that lists the map's annotation groups and starts drawing into
-// one directly on the map. It is mounted only on the data viewer's preview
-// map, which owns the groups and the session (see map/useAnnotationEditing.js);
-// this component only presents them.
+// The data viewer's Map Annotations section: a collapsible section among the
+// map's inputs, just above Map Selection, that lists the map's annotation
+// groups and starts drawing into one. Drawing happens on the preview map, in
+// AnnotationDrawingSession below, while the data viewer shows only the map.
+// The data viewer owns the groups and the session (see
+// map/useAnnotationEditing.js); these components only present them.
 //
 // Changes go out through `onGroupsChange` into the settings the data viewer is
 // editing: its Save keeps them and its Close throws them away, as for any
@@ -45,30 +43,36 @@ import usePendingCommit from "components/map/usePendingCommit";
 // A drawing session's own Cancel puts back the group as it was when the
 // session started.
 
-// Top-right: the layers list and the legend hold the bottom corners. Sits
-// below the corner itself, which the data viewer's position readout (InfoDiv
-// in map/Map.js, three lines of small text) holds and would draw over. Moves
-// to the button layout setting once that exists.
-const ControlWrapper = styled(FloatingMapControl)`
-  position: absolute;
-  top: 5rem;
-  right: 1rem;
+// The section's frame and header match the map's other collapsible inputs
+// (inputs/custom/MapSelection.js).
+const Section = styled.div`
+  border: 1px solid #dedddd;
 `;
 
-const Container = styled.div`
-  background-color: white;
-  padding: ${(props) => (props.$isexpanded ? "10px" : "5px")};
-  z-index: 1000;
-  border: 1px solid #ccc;
+const SectionHeader = styled.button`
+  width: 100%;
+  border: none;
+  cursor: pointer;
+  font-weight: bold;
+  background: #f2f2f2;
+  padding: 0.5rem 1rem;
   border-radius: 4px;
-  width: ${(props) => (props.$isexpanded ? "18rem" : "40px")};
-  max-width: calc(100vw - 2rem);
-  max-height: ${(props) => props.$maxheight};
-  height: ${(props) => (props.$isexpanded ? "auto" : "40px")};
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  user-select: none;
+`;
+
+const ArrowIcon = styled.span`
+  font-size: 1.5rem;
+  line-height: 1;
+  user-select: none;
+`;
+
+const SectionBody = styled.div`
+  padding: 0.5rem 1rem;
   display: flex;
   flex-direction: column;
-  position: relative;
-  overflow: ${(props) => (props.$isexpanded ? "auto" : "visible")};
 `;
 
 const IconButton = styled.button`
@@ -84,17 +88,6 @@ const IconButton = styled.button`
   }
 `;
 
-const ToggleButton = styled(IconButton)`
-  font-size: 18px;
-`;
-
-const CloseButton = styled(IconButton)`
-  font-size: 18px;
-  position: absolute;
-  top: 5px;
-  right: 5px;
-`;
-
 const Help = styled.p`
   color: #6c757d;
   font-size: 0.85rem;
@@ -103,7 +96,7 @@ const Help = styled.p`
 
 const GroupList = styled.ul`
   list-style: none;
-  margin: 0.75rem 0 0.5rem;
+  margin: 0.25rem 0 0.5rem;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -224,15 +217,41 @@ const DEFAULT_SECTIONS = [
 const replaceGroup = (groups, name, update) =>
   groups.map((group) => (group.name === name ? update(group) : group));
 
-const AnnotationControl = ({
+// The open drawing session's editor, on the preview map. Writes the group's
+// items as the editor reports them, and puts them back as the session found
+// them on Cancel.
+export const AnnotationDrawingSession = ({
   visualizationRef,
-  mapDivRef,
-  groups,
-  onGroupsChange,
   session,
+  onGroupsChange,
   onSessionChange,
 }) => {
-  const [expanded, setExpanded] = useState(false);
+  const writeItems = (items) =>
+    onGroupsChange((latest) =>
+      replaceGroup(latest, session.groupName, (group) => ({
+        ...group,
+        items,
+      })),
+    );
+  return (
+    <AnnotationEditor
+      visualizationRef={visualizationRef}
+      session={session}
+      onChange={writeItems}
+      onDone={(items) => {
+        writeItems(items);
+        onSessionChange(null);
+      }}
+      onCancel={() => {
+        writeItems(session.startItems);
+        onSessionChange(null);
+      }}
+    />
+  );
+};
+
+const AnnotationControl = ({ groups, onGroupsChange, onSessionChange }) => {
+  const [isOpen, setIsOpen] = useState(false);
   // The group being renamed: {name, value, error}.
   const [renaming, setRenaming] = useState(null);
   // The group whose delete is waiting for confirmation.
@@ -261,29 +280,6 @@ const AnnotationControl = ({
         })),
       );
     });
-
-  const writeItems = (groupName, items) =>
-    onGroupsChange((latest) =>
-      replaceGroup(latest, groupName, (group) => ({ ...group, items })),
-    );
-
-  if (session) {
-    return (
-      <AnnotationEditor
-        visualizationRef={visualizationRef}
-        session={session}
-        onChange={(items) => writeItems(session.groupName, items)}
-        onDone={(items) => {
-          writeItems(session.groupName, items);
-          onSessionChange(null);
-        }}
-        onCancel={() => {
-          writeItems(session.groupName, session.startItems);
-          onSessionChange(null);
-        }}
-      />
-    );
-  }
 
   const startDrawing = (group) => {
     setRenaming(null);
@@ -546,56 +542,41 @@ const AnnotationControl = ({
   };
 
   return (
-    <ControlWrapper mapDivRef={mapDivRef}>
-      <MapSizedControlContainer
-        container={Container}
-        expanded={expanded}
-        aria-label="Annotation Control"
+    <Section>
+      <SectionHeader
+        type="button"
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen(!isOpen)}
       >
-        {expanded ? (
-          // Escape in the panel, its color pickers included, closes only
-          // what is open in it: never the dialog around the map, which would
-          // throw away every setting not yet saved.
-          <div
-            onKeyDown={(event) => {
-              if (event.key === "Escape") event.stopPropagation();
-            }}
-          >
-            <b>Annotations</b>
-            <CloseButton
-              type="button"
-              aria-label="Close Annotation Control"
-              onClick={() => setExpanded(false)}
-            >
-              <FaTimes aria-hidden="true" />
-            </CloseButton>
-            {groups.length === 0 ? (
-              <Help>
-                This map has no annotations yet. Add a group, then draw lines,
-                arrows and text on the map.
-              </Help>
-            ) : (
-              <GroupList aria-label="Annotation groups">
-                {groups.map(renderGroup)}
-              </GroupList>
-            )}
-            <AddButton type="button" onClick={addGroup}>
-              <FaPlus aria-hidden="true" />
-              Add group
-            </AddButton>
-          </div>
-        ) : (
-          <ToggleButton
-            type="button"
-            aria-label="Show Annotation Control"
-            title="Annotations"
-            onClick={() => setExpanded(true)}
-          >
-            <FaPencilAlt aria-hidden="true" />
-          </ToggleButton>
-        )}
-      </MapSizedControlContainer>
-    </ControlWrapper>
+        <span>Map Annotations</span>
+        <ArrowIcon aria-hidden="true">{isOpen ? "▾" : "▸"}</ArrowIcon>
+      </SectionHeader>
+      {isOpen && (
+        // Escape in the section, its color pickers included, closes only
+        // what is open in it: never the dialog around it, which would throw
+        // away every setting not yet saved.
+        <SectionBody
+          onKeyDown={(event) => {
+            if (event.key === "Escape") event.stopPropagation();
+          }}
+        >
+          {groups.length === 0 ? (
+            <Help>
+              This map has no annotations yet. Add a group, then draw lines,
+              arrows and text on the map.
+            </Help>
+          ) : (
+            <GroupList aria-label="Annotation groups">
+              {groups.map(renderGroup)}
+            </GroupList>
+          )}
+          <AddButton type="button" onClick={addGroup}>
+            <FaPlus aria-hidden="true" />
+            Add group
+          </AddButton>
+        </SectionBody>
+      )}
+    </Section>
   );
 };
 
@@ -625,14 +606,17 @@ export const annotationControlPropType = PropTypes.shape({
   onSessionChange: PropTypes.func.isRequired,
 });
 
-AnnotationControl.propTypes = {
+// See annotationControlPropType for what each of these is.
+AnnotationDrawingSession.propTypes = {
   visualizationRef: PropTypes.shape({ current: PropTypes.any }),
-  /** The map div this control belongs to, for the map-relative height cap. */
-  mapDivRef: PropTypes.shape({ current: PropTypes.any }),
-  // See annotationControlPropType, which map/Map.js spreads into these.
+  session: PropTypes.object.isRequired,
+  onGroupsChange: PropTypes.func.isRequired,
+  onSessionChange: PropTypes.func.isRequired,
+};
+
+AnnotationControl.propTypes = {
   groups: PropTypes.array.isRequired,
   onGroupsChange: PropTypes.func.isRequired,
-  session: PropTypes.object,
   onSessionChange: PropTypes.func.isRequired,
 };
 

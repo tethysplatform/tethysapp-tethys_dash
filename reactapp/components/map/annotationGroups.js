@@ -42,7 +42,7 @@ const GROUP_LAYER_NAME_PREFIX = "annotation-group:";
 
 // What starts a variable input's reference. A group name never holds one: the
 // map draws its groups from the settings after variable substitution, names
-// included, while the annotation button works from them as saved, so a name
+// included, while the data viewer edits them as saved, so a name
 // with a reference would name two different layers -- and an empty variable
 // would leave a group with no name at all.
 const VARIABLE_REFERENCE_START = "${";

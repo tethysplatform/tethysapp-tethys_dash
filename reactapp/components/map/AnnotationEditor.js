@@ -41,8 +41,8 @@ import AnnotationStyleControl, {
   FIELD_LABELS,
 } from "components/inputs/AnnotationStyleControl";
 
-// The on-map half of annotation editing, opened by the data viewer's
-// annotation button (AnnotationControl). It mounts only while its owner holds a session
+// The on-map half of annotation editing, opened from the data viewer's
+// Map Annotations section (AnnotationControl). It mounts only while its owner holds a session
 // -- `{layerName, title?, defaults, items}` -- and reports back through
 // callbacks: `onChange(items)` after every completed edit (a feature added or
 // removed, a move, reshape or rotation finished, text or a style committed),

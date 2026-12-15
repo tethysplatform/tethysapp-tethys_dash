@@ -150,8 +150,8 @@ const AnnotationStyleControl = ({
       </Form.Select>
     );
   }
-  // Text placement: a short list, which fits the editor panel and the
-  // annotation button's panel where the anchor grid would not.
+  // Text placement: a short list, which fits the editor panel and the data
+  // viewer's Map Annotations section where the anchor grid would not.
   return (
     <Form.Select
       aria-label={label}

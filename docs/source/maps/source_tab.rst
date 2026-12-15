@@ -147,7 +147,7 @@ Linked Extents
 
 A Linked Extents layer has no source to configure: its outlines come from the other maps in its linked extent group. See :ref:`linked_extents_layer`.
 
-Annotations are not a layer type. You draw them on the map preview, from its annotation button: see :ref:`annotations_layer`.
+Annotations are not a layer type. You manage them in the visualization editor's **Map Annotations** section and draw them on the map preview: see :ref:`annotations_layer`.
 
 ------------------------------------------------------------------------------------------------------------------------
 

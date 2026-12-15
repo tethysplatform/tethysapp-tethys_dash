@@ -115,31 +115,43 @@ const renderViewer = ({ tabId = 1 } = {}) => {
   );
 };
 
-const openButton = () =>
-  screen.findByRole("button", { name: "Show Annotation Control" });
+// The Map Annotations section's header, once the preview map has loaded.
+const openSection = () =>
+  screen.findByRole("button", { name: "Map Annotations" });
 
 const savedSettings = () =>
   JSON.parse(updateTab.mock.calls.at(-1)[1].gridItems[0].metadata_string);
 
-test("the preview map offers the annotation button with the tile's groups", async () => {
+test("the map's inputs list the tile's groups in a Map Annotations section", async () => {
   renderViewer();
-  fireEvent.click(await openButton());
+  const header = await openSection();
+  const inputs = screen.getByTestId("dataviewer-inputs");
+  expect(inputs).toContainElement(header);
+  expect(screen.getByLabelText("Map Div")).not.toContainElement(header);
+  // Just above Map Selection, among the map's other collapsible inputs.
+  expect(
+    within(inputs)
+      .getAllByText(/^Map (Extent|Drawing|Annotations|Selection)$/)
+      .map((element) => element.textContent),
+  ).toEqual(["Map Extent", "Map Drawing", "Map Annotations", "Map Selection"]);
+
+  fireEvent.click(header);
   expect(
     screen.getByRole("button", { name: "Draw in Flood notes" }),
   ).toBeInTheDocument();
 });
 
-test("a map inside a popup layout is not offered the button", async () => {
+test("a map inside a popup layout is not offered annotations", async () => {
   renderViewer({ tabId: POPUP_TAB_ID });
   expect(await screen.findByLabelText("Map Div")).toBeInTheDocument();
   expect(
-    screen.queryByRole("button", { name: "Show Annotation Control" }),
+    screen.queryByRole("button", { name: "Map Annotations" }),
   ).not.toBeInTheDocument();
 });
 
-test("a group added on the map reaches the tile only with the data viewer's Save", async () => {
+test("a group added in the section reaches the tile only with the data viewer's Save", async () => {
   renderViewer();
-  fireEvent.click(await openButton());
+  fireEvent.click(await openSection());
   fireEvent.click(screen.getByRole("button", { name: "Add group" }));
   // Kept in the editor, as any other setting is, until Save.
   expect(updateTab).not.toHaveBeenCalled();
@@ -159,7 +171,7 @@ test("a group added on the map reaches the tile only with the data viewer's Save
 // on Save writes it before Save's click reads the settings.
 test("a default still being edited is saved by the data viewer's Save", async () => {
   renderViewer();
-  fireEvent.click(await openButton());
+  fireEvent.click(await openSection());
   fireEvent.click(
     screen.getByRole("button", { name: "Flood notes default styles" }),
   );
@@ -177,7 +189,7 @@ test("a default still being edited is saved by the data viewer's Save", async ()
 
 test("drawing a group shows only the map, and Done brings the viewer back", async () => {
   renderViewer();
-  fireEvent.click(await openButton());
+  fireEvent.click(await openSection());
   fireEvent.click(screen.getByRole("button", { name: "Draw in Flood notes" }));
 
   // Only the map and the editor's own Done/Cancel are left to act on.
@@ -201,13 +213,17 @@ test("drawing a group shows only the map, and Done brings the viewer back", asyn
   expect(screen.getByText("Edit Visualization")).toBeInTheDocument();
   expect(screen.getByLabelText("dataviewer-save-button")).toBeInTheDocument();
   expect(screen.getByTestId("dataviewer-inputs")).toBeVisible();
+  // The section is still open where the author left it.
+  expect(
+    screen.getByRole("button", { name: "Draw in Flood notes" }),
+  ).toBeVisible();
 });
 
 // The dialog takes focus back from anything outside it, so a picker opened on
 // the page itself could never be typed in.
 test("a group's color picker opens inside the dialog and keeps the focus", async () => {
   renderViewer();
-  fireEvent.click(await openButton());
+  fireEvent.click(await openSection());
   fireEvent.click(
     screen.getByRole("button", { name: "Flood notes default styles" }),
   );
@@ -229,7 +245,7 @@ test("a group's color picker opens inside the dialog and keeps the focus", async
 // dialog must not stand in for Close and throw the drawing away.
 test("a click beside the dialog while drawing leaves it open", async () => {
   renderViewer();
-  fireEvent.click(await openButton());
+  fireEvent.click(await openSection());
   fireEvent.click(screen.getByRole("button", { name: "Draw in Flood notes" }));
 
   fireEvent.click(screen.getByRole("dialog", { name: "DataViewer Modal" }));
@@ -244,7 +260,7 @@ test("a click beside the dialog while drawing leaves it open", async () => {
 // the dialog neither closes on it nor plays its "cannot close" bounce.
 test("Escape while drawing leaves the dialog open and still", async () => {
   renderViewer();
-  fireEvent.click(await openButton());
+  fireEvent.click(await openSection());
   fireEvent.click(screen.getByRole("button", { name: "Draw in Flood notes" }));
   const dialog = screen.getByRole("dialog", { name: "DataViewer Modal" });
 
@@ -254,15 +270,15 @@ test("Escape while drawing leaves the dialog open and still", async () => {
   expect(dialog).not.toHaveClass("modal-static");
 });
 
-// Escape in the panel closes what is open in it -- a picker, a confirmation --
-// and never the dialog, which would discard every unsaved setting.
-describe("Escape in the annotation panel", () => {
+// Escape in the section closes what is open in it -- a picker, a confirmation
+// -- and never the dialog, which would discard every unsaved setting.
+describe("Escape in the Map Annotations section", () => {
   // As a browser sends it: the dialog goes by the key's code.
   const ESCAPE = { key: "Escape", code: "Escape", keyCode: 27 };
 
-  it("leaves the dialog open, from the panel or from a picker", async () => {
+  it("leaves the dialog open, from the section or from a picker", async () => {
     renderViewer();
-    fireEvent.click(await openButton());
+    fireEvent.click(await openSection());
     fireEvent.keyDown(
       screen.getByRole("button", { name: "Add group" }),
       ESCAPE,
@@ -282,7 +298,7 @@ describe("Escape in the annotation panel", () => {
 
   it("keeps the group a delete confirmation asked about", async () => {
     renderViewer();
-    fireEvent.click(await openButton());
+    fireEvent.click(await openSection());
     fireEvent.click(screen.getByRole("button", { name: "Delete Flood notes" }));
     const confirmation = screen.getByRole("alertdialog", {
       name: "Delete Flood notes?",

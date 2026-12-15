@@ -269,7 +269,7 @@ test("an annotation group's layer carries its group name and title", async () =>
   expect(layer.getSource().getFeatures()).toHaveLength(2);
 });
 
-describe("the annotation button on the data viewer's preview map", () => {
+describe("annotation editing on the data viewer's preview map", () => {
   const groups = [
     { name: "Flood notes", items: annotationsLayer().annotations.items },
   ];
@@ -282,7 +282,7 @@ describe("the annotation button on the data viewer's preview map", () => {
   };
 
   let startSession;
-  const ButtonHarness = () => {
+  const EditingHarness = () => {
     const visualizationRef = useRef();
     const { mapReady } = useMapContext();
     const [session, setSession] = useState(null);
@@ -305,13 +305,13 @@ describe("the annotation button on the data viewer's preview map", () => {
       </div>
     );
   };
-  const mountButton = async () => {
+  const mountMap = async () => {
     render(
       <VariableInputsContext.Provider
         value={{ setVariableInputValues: jest.fn() }}
       >
         <MapContextProvider>
-          <ButtonHarness />
+          <EditingHarness />
         </MapContextProvider>
       </VariableInputsContext.Provider>,
     );
@@ -321,15 +321,18 @@ describe("the annotation button on the data viewer's preview map", () => {
     );
   };
 
-  it("shows the button on the map", async () => {
-    await mountButton();
+  // The groups are listed in the data viewer's Annotations section, not on
+  // the map.
+  it("shows nothing on the map until a group is drawn", async () => {
+    await mountMap();
     expect(
-      screen.getByRole("button", { name: "Show Annotation Control" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("toolbar", { name: "Annotation editor" }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /annotation/i })).toBeNull();
   });
 
   it("draws the editor and hides the group's saved layer during a session", async () => {
-    await mountButton();
+    await mountMap();
     // As a click on Draw would, once the map is there.
     act(() =>
       startSession({
@@ -346,9 +349,6 @@ describe("the annotation button on the data viewer's preview map", () => {
       screen.getByRole("toolbar", { name: "Annotation editor" }),
     ).toHaveTextContent("Editing annotations: Flood notes");
     expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Show Annotation Control" }),
-    ).toBeNull();
     // The working copy draws in its place, so it is not drawn twice.
     await waitFor(() =>
       expect(layerNamed(groupLayerConfig().props.name).getVisible()).toBe(
