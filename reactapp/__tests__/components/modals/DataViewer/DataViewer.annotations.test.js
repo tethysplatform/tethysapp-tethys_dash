@@ -262,7 +262,7 @@ test("a default still being edited is saved by the data viewer's Save", async ()
   fireEvent.click(
     screen.getByRole("button", { name: "Flood notes default styles" }),
   );
-  fireEvent.change(screen.getByLabelText("Default Line Width"), {
+  fireEvent.change(screen.getByLabelText("Default Text Size"), {
     target: { value: "4" },
   });
 
@@ -271,7 +271,7 @@ test("a default still being edited is saved by the data viewer's Save", async ()
   fireEvent.click(save);
 
   await waitFor(() => expect(updateTab).toHaveBeenCalled());
-  expect(savedSettings().annotations[0].defaults).toEqual({ lineWidth: 4 });
+  expect(savedSettings().annotations[0].defaults).toEqual({ textSize: 4 });
 });
 
 test("drawing a group shows only the map, and Done brings the viewer back", async () => {

@@ -238,6 +238,97 @@ describe("default styles", () => {
     ).toBeInTheDocument();
   });
 
+  // Flood notes holds one arrow; a text-only group holds only text. The
+  // rules themselves are tested with defaultFieldsForGroup.
+  it("shows only the default styles the group's annotations use", () => {
+    renderSection({
+      groups: [
+        floodNotes(),
+        {
+          name: "Labels",
+          defaults: {},
+          items: [
+            { id: "a1", kind: "text", coordinates: [0, 0], text: "Gauge" },
+          ],
+        },
+      ],
+    });
+    open();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Flood notes default styles" }),
+    );
+    let panel = screen.getByRole("group", {
+      name: "Flood notes default style settings",
+    });
+    expect(within(panel).getByText("Lines and arrows")).toBeInTheDocument();
+    expect(
+      within(panel).getByLabelText("Default Arrowheads"),
+    ).toBeInTheDocument();
+    expect(within(panel).queryByText("Text")).toBeNull();
+    expect(within(panel).queryByLabelText("Default Text Size")).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Labels default styles" }),
+    );
+    panel = screen.getByRole("group", {
+      name: "Labels default style settings",
+    });
+    expect(within(panel).getByText("Text")).toBeInTheDocument();
+    expect(
+      within(panel).getByLabelText("Default Text Size"),
+    ).toBeInTheDocument();
+    expect(within(panel).queryByText("Lines and arrows")).toBeNull();
+  });
+
+  // The commit lands on the press that moves on, so a section that vanished
+  // with it would take that press's target with it.
+  it("keeps every section of an empty group once a default is written", () => {
+    const { rerender } = renderSection();
+    open();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Site visits default styles" }),
+    );
+    fireEvent.change(screen.getByLabelText("Default Text Size"), {
+      target: { value: "20" },
+    });
+    fireEvent.pointerDown(document.body);
+    currentGroups = lastWrite();
+    expect(currentGroups[1].defaults).toEqual({ textSize: 20 });
+    rerender(section(currentGroups));
+
+    const panel = screen.getByRole("group", {
+      name: "Site visits default style settings",
+    });
+    expect(within(panel).getByText("Lines and arrows")).toBeInTheDocument();
+    expect(within(panel).getByText("Text")).toBeInTheDocument();
+  });
+
+  // What shows is read from the group as saved, not the default being edited:
+  // a field being cleared stays until the edit is finished.
+  it("keeps a field being cleared until the edit is written", () => {
+    const labels = {
+      name: "Labels",
+      defaults: { lineWidth: 4 },
+      items: [{ id: "a1", kind: "text", coordinates: [0, 0], text: "Gauge" }],
+    };
+    const { rerender } = renderSection({ groups: [labels] });
+    open();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Labels default styles" }),
+    );
+    const width = screen.getByLabelText("Default Line Width");
+    fireEvent.change(width, { target: { value: "" } });
+    expect(screen.getByLabelText("Default Line Width")).toBe(width);
+    expect(screen.getByText("Lines and arrows")).toBeInTheDocument();
+
+    fireEvent.pointerDown(document.body);
+    currentGroups = lastWrite();
+    expect(currentGroups[0].defaults).toEqual({});
+    rerender(section(currentGroups));
+    expect(screen.queryByText("Lines and arrows")).toBeNull();
+    expect(screen.getByLabelText("Default Text Size")).toBeInTheDocument();
+  });
+
   it("writes a changed default once the edit is finished, and clearing removes it", () => {
     renderSection();
     open();

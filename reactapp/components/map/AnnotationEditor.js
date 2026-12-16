@@ -20,6 +20,7 @@ import { Circle, Fill, Stroke, Style } from "ol/style.js";
 import { unByKey } from "ol/Observable.js";
 import {
   ARROWHEAD_OPTIONS,
+  FIELDS_BY_KIND,
   ANNOTATION_ID_KEY,
   ANNOTATION_KIND_KEY,
   ANNOTATION_STYLE_KEY,
@@ -37,7 +38,6 @@ import TextRotateInteraction, {
   rotateHandleCoordinate,
 } from "components/map/textRotateInteraction";
 import AnnotationStyleControl, {
-  FIELDS_BY_KIND,
   FIELD_LABELS,
 } from "components/inputs/AnnotationStyleControl";
 

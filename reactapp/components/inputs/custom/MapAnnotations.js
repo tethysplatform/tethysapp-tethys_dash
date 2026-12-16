@@ -11,11 +11,11 @@ import {
 } from "react-icons/fa";
 import CollapsibleSection from "components/inputs/CollapsibleSection";
 import AnnotationStyleControl, {
-  FIELDS_BY_KIND,
   FIELD_LABELS,
 } from "components/inputs/AnnotationStyleControl";
 import {
   DEFAULT_ARROWHEAD_OPTIONS,
+  defaultFieldsForGroup,
   resolveAnnotationDefaults,
 } from "components/map/annotations";
 import {
@@ -326,30 +326,36 @@ export const MapAnnotations = ({
   const renderDefaults = (group) => {
     const defaults = defaultsOf(group);
     const resolved = resolveAnnotationDefaults(defaults);
+    // Only the styles that matter to what the group holds. Read from the
+    // group as saved, not the draft, so a field being cleared stays put until
+    // the edit is finished.
+    const fieldsByKind = defaultFieldsForGroup(group);
     return (
       <Defaults
         role="group"
         aria-label={`${group.name} default style settings`}
       >
-        {DEFAULT_SECTIONS.map(({ key, title }) => (
-          <div key={key}>
-            <DefaultsTitle>{title}</DefaultsTitle>
-            {FIELDS_BY_KIND[key].map((field) => (
-              <Field key={field}>
-                <span>{FIELD_LABELS[field]}</span>
-                <AnnotationStyleControl
-                  field={field}
-                  value={resolved[field]}
-                  storedValue={defaults[field]}
-                  onChange={(value) => setDefault(group, field, value)}
-                  onCommit={flushDefaults}
-                  ariaPrefix="Default "
-                  arrowheadOptions={DEFAULT_ARROWHEAD_OPTIONS}
-                />
-              </Field>
-            ))}
-          </div>
-        ))}
+        {DEFAULT_SECTIONS.filter(({ key }) => fieldsByKind[key].length > 0).map(
+          ({ key, title }) => (
+            <div key={key}>
+              <DefaultsTitle>{title}</DefaultsTitle>
+              {fieldsByKind[key].map((field) => (
+                <Field key={field}>
+                  <span>{FIELD_LABELS[field]}</span>
+                  <AnnotationStyleControl
+                    field={field}
+                    value={resolved[field]}
+                    storedValue={defaults[field]}
+                    onChange={(value) => setDefault(group, field, value)}
+                    onCommit={flushDefaults}
+                    ariaPrefix="Default "
+                    arrowheadOptions={DEFAULT_ARROWHEAD_OPTIONS}
+                  />
+                </Field>
+              ))}
+            </div>
+          ),
+        )}
       </Defaults>
     );
   };

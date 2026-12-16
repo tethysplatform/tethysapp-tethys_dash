@@ -17,13 +17,6 @@ export const ARROWHEAD_LABELS = {
   both: "Both ends",
 };
 
-// Which style properties each kind of annotation draws with, so a line never
-// shows a text-size control.
-export const FIELDS_BY_KIND = {
-  line: ["lineColor", "lineWidth", "arrowheads"],
-  text: ["textColor", "textSize", "haloColor", "textAnchor", "textRotation"],
-};
-
 export const FIELD_LABELS = {
   lineColor: "Line Color",
   lineWidth: "Line Width",
