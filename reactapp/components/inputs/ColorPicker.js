@@ -17,6 +17,10 @@ export function isTransparentColor(color) {
     : /^#[0-9a-f]{4}$/i.test(hex) && hex[4] === "0";
 }
 
+// A complete color typed into the HEX field: 6 digits, or 8 with alpha, with
+// or without the "#".
+const COMPLETE_HEX = /^#?([0-9a-f]{6}|[0-9a-f]{8})$/i;
+
 const ColorPicker = ({ color, onChange, onChangeComplete, hideInput }) => {
   // The picker works in hue, saturation and value, which a hex color cannot
   // always carry: a grey has no hue, and a pale color's hue rounds away. So
@@ -54,13 +58,31 @@ const ColorPicker = ({ color, onChange, onChangeComplete, hideInput }) => {
     onChangeComplete(newColor.hex);
   };
 
+  // A complete hex typed into the HEX field is a finished pick too, taken
+  // as it is typed rather than when the field is left. A shorter value may
+  // be the start of a longer one (00a on the way to 00aa00), so it waits for
+  // the field to be left, as before. The color is read here from the digits:
+  // the library hands a value without "#" to the browser, which reads it as
+  // no color. The field's own change has reached the library by the time it
+  // bubbles here; this report replaces the one it left pending.
+  const onFieldChange = (event) => {
+    if (!onChangeComplete || event.target.id !== "hex") return;
+    const digits = COMPLETE_HEX.exec(event.target.value.trim())?.[1];
+    if (!digits) return;
+    onColorChange(ColorService.convert("hex", `#${digits}`));
+    onColorChange.flush();
+    onChangeComplete(reportedRef.current);
+  };
+
   return (
-    <RCPColorPicker
-      color={pickerColor}
-      onChange={onColorChange}
-      onChangeComplete={onChangeComplete ? onColorChangeComplete : undefined}
-      hideInput={hideInput}
-    />
+    <div onChange={onFieldChange}>
+      <RCPColorPicker
+        color={pickerColor}
+        onChange={onColorChange}
+        onChangeComplete={onChangeComplete ? onColorChangeComplete : undefined}
+        hideInput={hideInput}
+      />
+    </div>
   );
 };
 
@@ -68,8 +90,8 @@ ColorPicker.propTypes = {
   color: PropTypes.string.isRequired, // color in hex, rgb, or hsv
   onChange: PropTypes.func.isRequired, // callback function with new color in hex
   // Called once a drag or click in the picker is let go, with the final color
-  // in hex after `onChange` has had it, and when the HEX field is left, with
-  // the color typed there.
+  // in hex after `onChange` has had it; as soon as a complete hex (6 or 8
+  // digits) is typed into the HEX field; and when that field is left.
   onChangeComplete: PropTypes.func,
   hideInput: PropTypes.arrayOf(PropTypes.string), // array of inputs (hex, rgb, hsv) to hide
 };

@@ -168,6 +168,48 @@ describe("a color handed back as the picker reports it", () => {
   });
 });
 
+// Typed into the HEX field, a complete color applies as it is typed, like a
+// drag let go; a shorter value may be the start of a longer one.
+describe("a color typed into the HEX field", () => {
+  const renderTyped = () => {
+    const onChange = jest.fn();
+    const onChangeComplete = jest.fn();
+    render(
+      <ColorPicker
+        color="#ff0000"
+        onChange={onChange}
+        onChangeComplete={onChangeComplete}
+      />,
+    );
+    const hex = screen.getByRole("textbox", { name: "HEX" });
+    return { onChange, onChangeComplete, hex };
+  };
+
+  it("is a finished pick as soon as it is complete", () => {
+    const { onChange, onChangeComplete, hex } = renderTyped();
+    fireEvent.change(hex, { target: { value: "#00a" } });
+    expect(onChangeComplete).not.toHaveBeenCalled();
+
+    fireEvent.change(hex, { target: { value: "#00aa00" } });
+    expect(onChangeComplete).toHaveBeenCalledTimes(1);
+    expect(onChangeComplete).toHaveBeenCalledWith("#00aa00");
+    expect(onChange).toHaveBeenLastCalledWith("#00aa00");
+  });
+
+  it("takes 8 digits, alpha included", () => {
+    const { onChangeComplete, hex } = renderTyped();
+    fireEvent.change(hex, { target: { value: "#00aa0080" } });
+    expect(onChangeComplete).toHaveBeenCalledWith("#00aa0080");
+  });
+
+  it("is read from its digits when typed without the #", () => {
+    const { onChange, onChangeComplete, hex } = renderTyped();
+    fireEvent.change(hex, { target: { value: "00aa00" } });
+    expect(onChangeComplete).toHaveBeenCalledWith("#00aa00");
+    expect(onChange).toHaveBeenLastCalledWith("#00aa00");
+  });
+});
+
 describe("isTransparentColor", () => {
   test("detects zero-alpha hex colors", () => {
     expect(isTransparentColor("#ff000000")).toBe(true);

@@ -411,6 +411,23 @@ describe("default styles", () => {
 
   // A number applies as it is typed, so the map follows; an emptied field
   // waits to be left, so it is not hidden while a new value is typed.
+  it("writes a complete hex typed into a default's color picker at once", () => {
+    renderSection();
+    open();
+    openDefaults("Site visits");
+    fireEvent.click(
+      screen.getByLabelText("Default Line Color color popover square"),
+    );
+    const hex = within(screen.getByRole("tooltip")).getByRole("textbox", {
+      name: "HEX",
+    });
+    fireEvent.change(hex, { target: { value: "#00a" } });
+    expect(onGroupsChange).not.toHaveBeenCalled();
+    fireEvent.change(hex, { target: { value: "#00aa00" } });
+    expect(onGroupsChange).toHaveBeenCalledTimes(1);
+    expect(lastWrite()[1].defaults).toEqual({ lineColor: "#00aa00" });
+  });
+
   it("writes a typed number at once, and an emptied field when it is left", () => {
     const { rerender } = renderSection();
     open();
