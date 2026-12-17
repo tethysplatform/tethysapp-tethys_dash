@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import ColorPicker from "components/inputs/ColorPicker";
 import Overlay from "react-bootstrap/Overlay";
@@ -51,6 +51,24 @@ const ColorPickerPopover = ({
     setShowColorPopover(false);
     onClose?.();
   };
+  const closeRef = useRef(close);
+  closeRef.current = close;
+
+  // Escape closes the open picker, and only the picker. The key goes to
+  // whatever has the focus, which after a press on the swatch (it cannot
+  // take the focus) is often the dialog the picker sits in -- whose own
+  // Escape would close the dialog too. So it is taken here, before anything
+  // else sees it, for as long as the picker is open.
+  useEffect(() => {
+    if (!showColorPopover) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      closeRef.current();
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [showColorPopover]);
 
   return (
     <FlexDiv {...divProps}>

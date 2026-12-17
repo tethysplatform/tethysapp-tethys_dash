@@ -444,6 +444,29 @@ describe("Escape in the Map Annotations section", () => {
     expect(handleModalClose).toHaveBeenCalled();
   });
 
+  // A press on a swatch leaves the focus on the dialog, which the swatch
+  // cannot take, so Escape reaches the dialog from outside the section.
+  it("closes only an open picker when the dialog has the focus", async () => {
+    renderViewer();
+    fireEvent.click(await openSection());
+    openDefaults("Flood notes");
+    fireEvent.click(screen.getAllByLabelText(/color popover square/)[0]);
+    await screen.findByRole("tooltip");
+    const dialog = screen.getByRole("dialog", { name: "DataViewer Modal" });
+    dialog.focus();
+
+    fireEvent.keyDown(dialog, ESCAPE);
+    fireEvent.keyUp(dialog, ESCAPE);
+    expect(handleModalClose).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument(),
+    );
+
+    // With no picker open, Escape closes the dialog as it always has.
+    fireEvent.keyDown(dialog, ESCAPE);
+    expect(handleModalClose).toHaveBeenCalled();
+  });
+
   it("keeps the group a delete confirmation asked about", async () => {
     renderViewer();
     fireEvent.click(await openSection());

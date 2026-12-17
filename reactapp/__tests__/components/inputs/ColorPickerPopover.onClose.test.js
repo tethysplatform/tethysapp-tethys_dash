@@ -90,3 +90,49 @@ it("calls onClose once when the swatch's click also reaches the root close", () 
   act(() => overlay.onHide());
   expect(onClose).toHaveBeenCalledTimes(1);
 });
+
+// Escape closes an open picker, and only the picker: whatever has the focus
+// (often the dialog the picker is in, since the swatch cannot take it), the
+// key must not also reach a dialog's own Escape, which would close it.
+describe("Escape with the picker open", () => {
+  const ESCAPE = { key: "Escape", code: "Escape", keyCode: 27 };
+
+  it("closes the picker, once, and goes no further", () => {
+    const onClose = jest.fn();
+    const behind = jest.fn();
+    document.addEventListener("keydown", behind);
+    render(<Picker onClose={onClose} />);
+    fireEvent.click(swatch());
+
+    fireEvent.keyDown(document.body, ESCAPE);
+    document.removeEventListener("keydown", behind);
+
+    expect(screen.queryByTestId("popover")).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(behind).not.toHaveBeenCalled();
+  });
+
+  it("leaves Escape alone while the picker is closed", () => {
+    const behind = jest.fn();
+    document.addEventListener("keydown", behind);
+    render(<Picker />);
+    fireEvent.click(swatch());
+    fireEvent.click(swatch());
+
+    fireEvent.keyDown(document.body, ESCAPE);
+    document.removeEventListener("keydown", behind);
+    expect(behind).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves other keys alone while the picker is open", () => {
+    const behind = jest.fn();
+    document.addEventListener("keydown", behind);
+    render(<Picker />);
+    fireEvent.click(swatch());
+
+    fireEvent.keyDown(document.body, { key: "Enter", code: "Enter" });
+    document.removeEventListener("keydown", behind);
+    expect(behind).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("popover")).toBeInTheDocument();
+  });
+});
