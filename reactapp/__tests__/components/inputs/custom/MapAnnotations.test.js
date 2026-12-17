@@ -45,6 +45,21 @@ const renderSection = ({
 const header = () => screen.getByRole("button", { name: "Map Annotations" });
 const open = () => fireEvent.click(header());
 
+// Opens a group's default styles, and their sections, which start folded. An
+// opened section stays open from group to group, so only folded ones are
+// clicked.
+const openDefaults = (groupName) => {
+  fireEvent.click(
+    screen.getByRole("button", { name: `${groupName} default styles` }),
+  );
+  for (const name of ["Lines and arrows", "Text"]) {
+    const toggle = screen.queryByRole("button", { name });
+    if (toggle?.getAttribute("aria-expanded") === "false") {
+      fireEvent.click(toggle);
+    }
+  }
+};
+
 // A write is a list or an updater; either way, the groups it leaves.
 const resolve = (write) =>
   typeof write === "function" ? write(currentGroups) : write;
@@ -225,9 +240,7 @@ describe("default styles", () => {
       screen.getByRole("group", { name: "Flood notes default style settings" }),
     ).toBeInTheDocument();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Site visits default styles" }),
-    );
+    openDefaults("Site visits");
     expect(
       screen.queryByRole("group", {
         name: "Flood notes default style settings",
@@ -254,9 +267,7 @@ describe("default styles", () => {
       ],
     });
     open();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Flood notes default styles" }),
-    );
+    openDefaults("Flood notes");
     let panel = screen.getByRole("group", {
       name: "Flood notes default style settings",
     });
@@ -267,9 +278,7 @@ describe("default styles", () => {
     expect(within(panel).queryByText("Text")).toBeNull();
     expect(within(panel).queryByLabelText("Default Text Size")).toBeNull();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Labels default styles" }),
-    );
+    openDefaults("Labels");
     panel = screen.getByRole("group", {
       name: "Labels default style settings",
     });
@@ -285,9 +294,7 @@ describe("default styles", () => {
   it("keeps every section of an empty group once a default is written", () => {
     const { rerender } = renderSection();
     open();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Site visits default styles" }),
-    );
+    openDefaults("Site visits");
     fireEvent.change(screen.getByLabelText("Default Text Size"), {
       target: { value: "20" },
     });
@@ -313,9 +320,7 @@ describe("default styles", () => {
     };
     const { rerender } = renderSection({ groups: [labels] });
     open();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Labels default styles" }),
-    );
+    openDefaults("Labels");
     const width = screen.getByLabelText("Default Line Width");
     fireEvent.change(width, { target: { value: "" } });
     expect(screen.getByLabelText("Default Line Width")).toBe(width);
@@ -329,12 +334,49 @@ describe("default styles", () => {
     expect(screen.getByLabelText("Default Text Size")).toBeInTheDocument();
   });
 
-  it("writes a changed default once the edit is finished, and clearing removes it", () => {
+  it("starts each section of the default styles folded, and opens it on its own", () => {
     renderSection();
     open();
     fireEvent.click(
       screen.getByRole("button", { name: "Site visits default styles" }),
     );
+    const lines = screen.getByRole("button", { name: "Lines and arrows" });
+    const text = screen.getByRole("button", { name: "Text" });
+    expect(lines).toHaveAttribute("aria-expanded", "false");
+    expect(text).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText("Default Text Size")).toBeNull();
+    expect(screen.queryByLabelText("Default Line Width")).toBeNull();
+
+    fireEvent.click(text);
+    expect(text).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText("Default Text Size")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Default Line Width")).toBeNull();
+
+    // A default still being typed is written as its section folds away.
+    fireEvent.change(screen.getByLabelText("Default Text Size"), {
+      target: { value: "20" },
+    });
+    fireEvent.pointerDown(text);
+    fireEvent.click(text);
+    expect(lastWrite()[1].defaults).toEqual({ textSize: 20 });
+    expect(text).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText("Default Text Size")).toBeNull();
+
+    // Opened stays open in another group's defaults.
+    fireEvent.click(lines);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Flood notes default styles" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Lines and arrows" }),
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText("Default Line Width")).toBeInTheDocument();
+  });
+
+  it("writes a changed default once the edit is finished, and clearing removes it", () => {
+    renderSection();
+    open();
+    openDefaults("Site visits");
     const defaults = screen.getByRole("group", {
       name: "Site visits default style settings",
     });
@@ -356,9 +398,7 @@ describe("default styles", () => {
       groups: [floodNotes(), { ...siteVisits(), defaults: { lineWidth: 4 } }],
     });
     open();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Site visits default styles" }),
-    );
+    openDefaults("Site visits");
     const width = screen.getByLabelText("Default Line Width");
     fireEvent.change(width, { target: { value: "" } });
     fireEvent.blur(width);
@@ -368,9 +408,7 @@ describe("default styles", () => {
   it("writes a pending default before the next press anywhere", () => {
     renderSection();
     open();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Site visits default styles" }),
-    );
+    openDefaults("Site visits");
     fireEvent.change(screen.getByLabelText("Default Line Width"), {
       target: { value: "4" },
     });
@@ -382,9 +420,7 @@ describe("default styles", () => {
   it("writes a pending default when focus moves on, as a keyboard exit does", () => {
     renderSection();
     open();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Site visits default styles" }),
-    );
+    openDefaults("Site visits");
     fireEvent.change(screen.getByLabelText("Default Line Width"), {
       target: { value: "4" },
     });
@@ -399,9 +435,7 @@ describe("default styles", () => {
   it("writes a pending default under the old name before a rename", () => {
     renderSection();
     open();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Site visits default styles" }),
-    );
+    openDefaults("Site visits");
     fireEvent.change(screen.getByLabelText("Default Line Width"), {
       target: { value: "4" },
     });
@@ -426,17 +460,13 @@ describe("default styles", () => {
   it("finishes one group's pending default when another group's is started", () => {
     renderSection();
     open();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Site visits default styles" }),
-    );
+    openDefaults("Site visits");
     fireEvent.change(screen.getByLabelText("Default Line Width"), {
       target: { value: "4" },
     });
     // Starting on the other group's defaults (without a press or focus move
     // in between, which would have written the first one already).
-    fireEvent.click(
-      screen.getByRole("button", { name: "Flood notes default styles" }),
-    );
+    openDefaults("Flood notes");
     expect(onGroupsChange).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Default Line Width"), {
       target: { value: "9" },
@@ -459,9 +489,7 @@ describe("default styles", () => {
   it("writes a choice from a list at once", () => {
     renderSection();
     open();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Site visits default styles" }),
-    );
+    openDefaults("Site visits");
     fireEvent.change(screen.getByLabelText("Default Arrowheads"), {
       target: { value: "both" },
     });
@@ -476,9 +504,7 @@ describe("default styles", () => {
   it("never offers no arrowheads as a default: a line with none is a line", () => {
     renderSection();
     open();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Site visits default styles" }),
-    );
+    openDefaults("Site visits");
     const options = within(screen.getByLabelText("Default Arrowheads"))
       .getAllByRole("option")
       .map((option) => option.value);
@@ -488,9 +514,7 @@ describe("default styles", () => {
   it("keeps a renamed group's defaults open", () => {
     const { rerender } = renderSection();
     open();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Flood notes default styles" }),
-    );
+    openDefaults("Flood notes");
     fireEvent.click(screen.getByRole("button", { name: "Rename Flood notes" }));
     fireEvent.change(screen.getByLabelText("New name for Flood notes"), {
       target: { value: "Gauge notes" },

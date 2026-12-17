@@ -170,8 +170,9 @@ const Defaults = styled.div`
   padding-left: 8px;
 `;
 
-const DefaultsTitle = styled.div`
-  font-size: 0.8rem;
+// Each kind's defaults fold away on their own, under a toggle like the
+// group's "Default styles" one.
+const SectionToggle = styled(DefaultsToggle)`
   font-weight: 600;
   margin: 6px 0 4px;
 `;
@@ -212,6 +213,15 @@ export const MapAnnotations = ({
   const confirmOpenerRef = useRef(null);
   // The group whose default styles are showing; one at a time.
   const [defaultsOpen, setDefaultsOpen] = useState(null);
+  // The default styles sections opened, by kind. Both start folded, and an
+  // opened one stays open from group to group.
+  const [openSections, setOpenSections] = useState([]);
+  const toggleSection = (key) =>
+    setOpenSections((open) =>
+      open.includes(key)
+        ? open.filter((other) => other !== key)
+        : [...open, key],
+    );
   // Ids for linking each row's error message to its name field.
   const idBase = useId();
   const drawHintId = `${idBase}-draw-hint`;
@@ -338,21 +348,33 @@ export const MapAnnotations = ({
         {DEFAULT_SECTIONS.filter(({ key }) => fieldsByKind[key].length > 0).map(
           ({ key, title }) => (
             <div key={key}>
-              <DefaultsTitle>{title}</DefaultsTitle>
-              {fieldsByKind[key].map((field) => (
-                <Field key={field}>
-                  <span>{FIELD_LABELS[field]}</span>
-                  <AnnotationStyleControl
-                    field={field}
-                    value={resolved[field]}
-                    storedValue={defaults[field]}
-                    onChange={(value) => setDefault(group, field, value)}
-                    onCommit={flushDefaults}
-                    ariaPrefix="Default "
-                    arrowheadOptions={DEFAULT_ARROWHEAD_OPTIONS}
-                  />
-                </Field>
-              ))}
+              <SectionToggle
+                type="button"
+                aria-expanded={openSections.includes(key)}
+                onClick={() => toggleSection(key)}
+              >
+                {openSections.includes(key) ? (
+                  <FaChevronDown aria-hidden="true" />
+                ) : (
+                  <FaChevronRight aria-hidden="true" />
+                )}
+                {title}
+              </SectionToggle>
+              {openSections.includes(key) &&
+                fieldsByKind[key].map((field) => (
+                  <Field key={field}>
+                    <span>{FIELD_LABELS[field]}</span>
+                    <AnnotationStyleControl
+                      field={field}
+                      value={resolved[field]}
+                      storedValue={defaults[field]}
+                      onChange={(value) => setDefault(group, field, value)}
+                      onCommit={flushDefaults}
+                      ariaPrefix="Default "
+                      arrowheadOptions={DEFAULT_ARROWHEAD_OPTIONS}
+                    />
+                  </Field>
+                ))}
             </div>
           ),
         )}

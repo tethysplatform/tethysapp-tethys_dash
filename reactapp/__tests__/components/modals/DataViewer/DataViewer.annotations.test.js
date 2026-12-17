@@ -122,6 +122,21 @@ const renderViewer = ({ tabId = 1, tile } = {}) => {
 const openSection = () =>
   screen.findByRole("button", { name: "Map Annotations" });
 
+// Opens a group's default styles, and their sections, which start folded. An
+// opened section stays open from group to group, so only folded ones are
+// clicked.
+const openDefaults = (groupName) => {
+  fireEvent.click(
+    screen.getByRole("button", { name: `${groupName} default styles` }),
+  );
+  for (const name of ["Lines and arrows", "Text"]) {
+    const toggle = screen.queryByRole("button", { name });
+    if (toggle?.getAttribute("aria-expanded") === "false") {
+      fireEvent.click(toggle);
+    }
+  }
+};
+
 // Draw on Flood notes, once the preview has loaded and Draw is offered.
 const drawFloodNotes = async () => {
   const draw = () =>
@@ -259,9 +274,7 @@ test("a group added in the section reaches the tile only with the data viewer's 
 test("a default still being edited is saved by the data viewer's Save", async () => {
   renderViewer();
   fireEvent.click(await openSection());
-  fireEvent.click(
-    screen.getByRole("button", { name: "Flood notes default styles" }),
-  );
+  openDefaults("Flood notes");
   fireEvent.change(screen.getByLabelText("Default Text Size"), {
     target: { value: "4" },
   });
@@ -311,9 +324,7 @@ test("drawing a group shows only the map, and Done brings the viewer back", asyn
 test("a group's color picker opens inside the dialog and keeps the focus", async () => {
   renderViewer();
   fireEvent.click(await openSection());
-  fireEvent.click(
-    screen.getByRole("button", { name: "Flood notes default styles" }),
-  );
+  openDefaults("Flood notes");
   fireEvent.click(screen.getAllByLabelText(/color popover square/)[0]);
 
   const picker = await screen.findByRole("tooltip");
@@ -372,9 +383,7 @@ describe("Escape in the Map Annotations section", () => {
     );
     expect(handleModalClose).not.toHaveBeenCalled();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Flood notes default styles" }),
-    );
+    openDefaults("Flood notes");
     fireEvent.click(screen.getAllByLabelText(/color popover square/)[0]);
     const [hexField] = within(await screen.findByRole("tooltip")).getAllByRole(
       "textbox",
