@@ -58,6 +58,9 @@ const AnnotationColorControl = ({ label, value, onChange, onCommit }) => {
       color={value}
       onChange={(color) => onChange(colorValue(color))}
       onClose={onCommit}
+      // Each pick is finished when it is let go, so the map shows it then
+      // rather than at the next press.
+      onChangeComplete={onCommit}
       containerRef={containerRef}
       // The swatch's row, to find the dialog from.
       divProps={{ ref: anchorRef }}
@@ -79,8 +82,8 @@ AnnotationColorControl.propTypes = {
  * `undefined` for a cleared number field -- which means "unset" rather than
  * zero. It fires on every step of an edit (each move through the color
  * picker, each keystroke), for a live preview; `onCommit`, when given, fires
- * once the edit is finished: the picker closed, the number field left, a
- * choice made.
+ * once the edit is finished: a drag or click in the color picker let go, the
+ * picker closed, the number field left, a choice made.
  */
 const AnnotationStyleControl = ({
   field,

@@ -373,6 +373,39 @@ describe("default styles", () => {
     expect(screen.getByLabelText("Default Line Width")).toBeInTheDocument();
   });
 
+  // The map shows a default once it is written, so each pick in the color
+  // picker is written as it is let go: waiting for the next press would leave
+  // the map one pick behind the picker.
+  it("writes each pick in a default's color picker as it is let go", () => {
+    const { rerender } = renderSection();
+    open();
+    openDefaults("Site visits");
+    fireEvent.click(
+      screen.getByLabelText("Default Line Color color popover square"),
+    );
+    // jsdom leaves the picker 1 x 1: x 0 is white, x 1 the full hue (red).
+    const pick = (clientX) => {
+      // The picker's drag area has no role or label to find it by; the
+      // first is the saturation square.
+      const saturation = screen
+        .getByRole("tooltip")
+        // eslint-disable-next-line testing-library/no-node-access
+        .querySelector(".rcp-interactive");
+      fireEvent.mouseDown(saturation, { button: 0, clientX, clientY: 0 });
+      fireEvent.mouseUp(document, { clientX, clientY: 0 });
+    };
+
+    pick(0);
+    expect(onGroupsChange).toHaveBeenCalledTimes(1);
+    currentGroups = lastWrite();
+    expect(currentGroups[1].defaults.lineColor).toMatch(/^#ffffff/i);
+    rerender(section(currentGroups));
+
+    pick(1);
+    expect(onGroupsChange).toHaveBeenCalledTimes(2);
+    expect(lastWrite()[1].defaults.lineColor).toMatch(/^#ff0000/i);
+  });
+
   it("writes a changed default once the edit is finished, and clearing removes it", () => {
     renderSection();
     open();

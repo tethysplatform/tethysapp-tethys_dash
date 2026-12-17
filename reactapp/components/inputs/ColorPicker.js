@@ -14,7 +14,7 @@ export function isTransparentColor(color) {
     : /^#[0-9a-f]{4}$/i.test(hex) && hex[4] === "0";
 }
 
-const ColorPicker = ({ color, onChange, hideInput }) => {
+const ColorPicker = ({ color, onChange, onChangeComplete, hideInput }) => {
   const [pickerColor, setPickerColor] = useColor(color);
 
   // debounce the change before comitting it. Without this the color picker cursor shakes and causes weird behavior
@@ -28,10 +28,19 @@ const ColorPicker = ({ color, onChange, hideInput }) => {
     [],
   );
 
+  // The end of one pick: the release of a drag or click in the picker,
+  // wherever the pointer is let go. The debounced change is flushed first, so
+  // the caller has the final color in hand when it hears the pick is done.
+  const onColorChangeComplete = (newColor) => {
+    onColorChange.flush();
+    onChangeComplete(newColor.hex);
+  };
+
   return (
     <RCPColorPicker
       color={pickerColor}
       onChange={onColorChange}
+      onChangeComplete={onChangeComplete ? onColorChangeComplete : undefined}
       hideInput={hideInput}
     />
   );
@@ -40,6 +49,9 @@ const ColorPicker = ({ color, onChange, hideInput }) => {
 ColorPicker.propTypes = {
   color: PropTypes.string.isRequired, // color in hex, rgb, or hsv
   onChange: PropTypes.func.isRequired, // callback function with new color in hex
+  // Called with the final color in hex once a drag or click in the picker is
+  // let go, after `onChange` has had it.
+  onChangeComplete: PropTypes.func,
   hideInput: PropTypes.arrayOf(PropTypes.string), // array of inputs (hex, rgb, hsv) to hide
 };
 

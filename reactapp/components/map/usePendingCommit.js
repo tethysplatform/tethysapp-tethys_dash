@@ -6,7 +6,8 @@ import { useCallback, useEffect, useRef } from "react";
  * A caller marks an edit pending as it goes -- each move through a color
  * picker, each keystroke in a number field -- and `flush` performs the write
  * once, if anything is pending. `flush` is the caller's to call when an edit
- * finishes (the picker closes, the field is left); it also runs, while
+ * finishes (a pick in the color picker is let go, the picker closes, the
+ * field is left); it also runs, while
  * something is pending, on any pointer press and any focus move anywhere on
  * the page.
  *
