@@ -391,6 +391,9 @@ describe("default styles", () => {
         .getByRole("tooltip")
         // eslint-disable-next-line testing-library/no-node-access
         .querySelector(".rcp-interactive");
+      // As a browser sends them: the press that writes anything pending
+      // comes first.
+      fireEvent.pointerDown(saturation);
       fireEvent.mouseDown(saturation, { button: 0, clientX, clientY: 0 });
       fireEvent.mouseUp(document, { clientX, clientY: 0 });
     };

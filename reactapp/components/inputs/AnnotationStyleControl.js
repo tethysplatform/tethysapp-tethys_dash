@@ -37,19 +37,25 @@ const NUMBER_FIELD_LIMITS = {
   textRotation: { min: -360, max: 360 },
 };
 
-// A color field. Its picker opens inside the dialog the swatch is in, or on
-// the page when it is in none -- never inside the map: the map is a stacking
-// context of its own and the data viewer's preview column scrolls, so a picker
-// there is painted over or cut off. Nor on the page while a dialog is open: a
-// Bootstrap modal takes focus back from anything outside it, which leaves the
-// picker's hex field impossible to type in. It turns to whichever side of its
-// swatch has room (`flip`), since a map at the screen's edge leaves none on
-// the right.
+// A color field. Its picker opens inside the dialog box the swatch is in, or
+// on the page when it is in none -- never inside the map: the map is a
+// stacking context of its own and the data viewer's preview column scrolls, so
+// a picker there is painted over or cut off. Nor on the page while a dialog is
+// open: a Bootstrap modal takes focus back from anything outside it, which
+// leaves the picker's hex field impossible to type in. And inside the box's
+// content (.modal-content), not on the dialog's outer layer (.modal): a drag
+// out of the picker let go over the dialog clicks the nearest element holding
+// both ends, and on the outer layer that click is taken for one on the
+// backdrop, which closes the dialog. Not directly in the box (.modal-dialog)
+// either: Bootstrap turns pointer events off there, so presses would fall
+// through the picker to whatever is under it. It turns to whichever side of
+// its swatch has room (`flip`), since a map at the screen's edge leaves none
+// on the right.
 const AnnotationColorControl = ({ label, value, onChange, onCommit }) => {
   const anchorRef = useRef(null);
   const [container, setContainer] = useState(null);
   useLayoutEffect(() => {
-    setContainer(anchorRef.current?.closest(".modal") ?? document.body);
+    setContainer(anchorRef.current?.closest(".modal-content") ?? document.body);
   }, []);
   const containerRef = useMemo(() => ({ current: container }), [container]);
   return (

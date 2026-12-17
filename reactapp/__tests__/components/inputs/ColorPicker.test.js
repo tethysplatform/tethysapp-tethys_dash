@@ -78,6 +78,10 @@ describe("the end of a pick", () => {
   });
 
   it("works as before for a caller that does not ask", async () => {
+    // The library calls back from its own document listener, so a throw
+    // there is only reported, not thrown into the test.
+    const onError = jest.fn();
+    window.addEventListener("error", onError);
     const onChange = jest.fn();
     const { container } = render(
       <ColorPicker color="#ff0000" onChange={onChange} />,
@@ -91,6 +95,8 @@ describe("the end of a pick", () => {
         expect.stringMatching(/^#ffffff/i),
       ),
     );
+    window.removeEventListener("error", onError);
+    expect(onError).not.toHaveBeenCalled();
   });
 });
 

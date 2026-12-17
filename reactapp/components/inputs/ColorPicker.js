@@ -49,8 +49,9 @@ const ColorPicker = ({ color, onChange, onChangeComplete, hideInput }) => {
 ColorPicker.propTypes = {
   color: PropTypes.string.isRequired, // color in hex, rgb, or hsv
   onChange: PropTypes.func.isRequired, // callback function with new color in hex
-  // Called with the final color in hex once a drag or click in the picker is
-  // let go, after `onChange` has had it.
+  // Called once a drag or click in the picker is let go, with the final color
+  // in hex after `onChange` has had it, and when the HEX field is left, with
+  // the color typed there.
   onChangeComplete: PropTypes.func,
   hideInput: PropTypes.arrayOf(PropTypes.string), // array of inputs (hex, rgb, hsv) to hide
 };

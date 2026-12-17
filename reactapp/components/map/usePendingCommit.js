@@ -7,9 +7,8 @@ import { useCallback, useEffect, useRef } from "react";
  * picker, each keystroke in a number field -- and `flush` performs the write
  * once, if anything is pending. `flush` is the caller's to call when an edit
  * finishes (a pick in the color picker is let go, the picker closes, the
- * field is left); it also runs, while
- * something is pending, on any pointer press and any focus move anywhere on
- * the page.
+ * field is left); it also runs, while something is pending, on any pointer
+ * press and any focus move anywhere on the page.
  *
  * That last part is what makes deferring safe. Reaching the data viewer's Save
  * button takes either a press, which is captured before the click it starts,

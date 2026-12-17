@@ -109,7 +109,8 @@ ColorPickerPopover.propTypes = {
   // pick rather than one per step of a drag through the colors.
   onClose: PropTypes.func,
   // Called once each drag or click in the picker is let go, with the color
-  // picked, for a caller that should take each pick as it is made.
+  // picked, and when its HEX field is left, for a caller that should take
+  // each pick as it is made.
   onChangeComplete: PropTypes.func,
   // Open on the left instead when the right has no room for the picker.
   // Off by default: placement is otherwise always to the right.

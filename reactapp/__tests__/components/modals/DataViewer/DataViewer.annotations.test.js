@@ -331,12 +331,56 @@ test("a group's color picker opens inside the dialog and keeps the focus", async
   expect(
     screen.getByRole("dialog", { name: "DataViewer Modal" }),
   ).toContainElement(picker);
+  // In the dialog's content box, which jsdom cannot show the reason for:
+  // Bootstrap turns pointer events off on the box around it (.modal-dialog),
+  // where every press would fall through the picker to what is under it.
+  // eslint-disable-next-line testing-library/no-node-access
+  expect(picker.closest(".modal-content")).not.toBeNull();
   const [hexField] = within(picker).getAllByRole("textbox");
   hexField.focus();
   await waitFor(() => expect(hexField).toHaveFocus());
   // Still there once the dialog has had its chance to take it back.
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(hexField).toHaveFocus();
+});
+
+// A press in the picker and a release elsewhere make a click on the nearest
+// element holding both, as a browser does. The dialog closes on a click on its
+// own outer layer, which would throw away every unsaved setting.
+describe("a drag out of a group's color picker", () => {
+  const dragOutOfPicker = async (releaseOn) => {
+    renderViewer();
+    fireEvent.click(await openSection());
+    openDefaults("Flood notes");
+    fireEvent.click(screen.getAllByLabelText(/color popover square/)[0]);
+    const saturation = (await screen.findByRole("tooltip"))
+      // The picker's drag area has no role or label to find it by.
+      // eslint-disable-next-line testing-library/no-node-access
+      .querySelector(".rcp-interactive");
+    const release = releaseOn();
+
+    fireEvent.pointerDown(saturation);
+    fireEvent.mouseDown(saturation, { button: 0 });
+    fireEvent.mouseUp(release);
+    let holdsBoth = saturation;
+    while (!holdsBoth.contains(release)) {
+      // eslint-disable-next-line testing-library/no-node-access
+      holdsBoth = holdsBoth.parentElement;
+    }
+    fireEvent.click(holdsBoth);
+  };
+
+  it("leaves the dialog open when let go over the map", async () => {
+    await dragOutOfPicker(() => screen.getByLabelText("Map Div"));
+    expect(handleModalClose).not.toHaveBeenCalled();
+  });
+
+  it("leaves the dialog open when let go beside it", async () => {
+    await dragOutOfPicker(() =>
+      screen.getByRole("dialog", { name: "DataViewer Modal" }),
+    );
+    expect(handleModalClose).not.toHaveBeenCalled();
+  });
 });
 
 // The dialog's Save and Close are hidden while drawing, so a click beside the
