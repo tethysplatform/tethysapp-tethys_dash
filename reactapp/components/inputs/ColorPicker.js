@@ -1,6 +1,9 @@
 import PropTypes from "prop-types";
-import { ColorPicker as RCPColorPicker, useColor } from "react-color-palette";
-import { useMemo } from "react";
+import {
+  ColorPicker as RCPColorPicker,
+  ColorService,
+} from "react-color-palette";
+import { useEffect, useMemo, useRef, useState } from "react";
 import debounce from "lodash.debounce";
 import "react-color-palette/css";
 
@@ -15,12 +18,27 @@ export function isTransparentColor(color) {
 }
 
 const ColorPicker = ({ color, onChange, onChangeComplete, hideInput }) => {
-  const [pickerColor, setPickerColor] = useColor(color);
+  // The picker works in hue, saturation and value, which a hex color cannot
+  // always carry: a grey has no hue, and a pale color's hue rounds away. So
+  // it keeps its own, and takes `color` only when that is not the hex it last
+  // reported. A caller handing back each report, as one showing the color
+  // being picked does, used to reset the picker to what the hex could carry
+  // at every step: near the left of the square the hue flipped back and
+  // forth, and the picker jittered.
+  const [pickerColor, setPickerColor] = useState(() =>
+    ColorService.convert("hex", color),
+  );
+  const reportedRef = useRef(null);
+  useEffect(() => {
+    if (color === reportedRef.current) return;
+    setPickerColor(ColorService.convert("hex", color));
+  }, [color]);
 
-  // debounce the change before comitting it. Without this the color picker cursor shakes and causes weird behavior
+  // The caller hears of a drag at most every 5 ms, not at every pointer move.
   const onColorChange = useMemo(
     () =>
       debounce((newColor) => {
+        reportedRef.current = newColor.hex;
         onChange(newColor.hex);
         setPickerColor(newColor);
       }, 5), // debounce at 5ms

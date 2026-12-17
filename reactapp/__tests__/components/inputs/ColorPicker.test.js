@@ -1,4 +1,11 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  act,
+} from "@testing-library/react";
 import ColorPicker, { isTransparentColor } from "components/inputs/ColorPicker";
 
 global.ResizeObserver = require("resize-observer-polyfill");
@@ -97,6 +104,67 @@ describe("the end of a pick", () => {
     );
     window.removeEventListener("error", onError);
     expect(onError).not.toHaveBeenCalled();
+  });
+});
+
+// The picker works in hue, saturation and value, and a hex color cannot carry
+// all of it: a grey has no hue, and a pale color's hue rounds away. A caller
+// that hands back each color the picker reports, as the annotation panel does,
+// must not reset the picker to what the hex can carry.
+describe("a color handed back as the picker reports it", () => {
+  const { ResizeObserver } = window;
+  beforeEach(() => {
+    // Never reports a size, so the picker keeps its 1 x 1 default and a
+    // position in the square maps to a color.
+    window.ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+  });
+  afterEach(() => {
+    window.ResizeObserver = ResizeObserver;
+  });
+
+  const hueKnob = (container) =>
+    // The knobs have no role or label to find them by.
+    // eslint-disable-next-line testing-library/no-node-access, testing-library/no-container
+    container.querySelector(".rcp-hue-cursor").getAttribute("style");
+  const settle = () => act(() => new Promise((r) => setTimeout(r, 20)));
+
+  const Echo = () => {
+    const [color, setColor] = useState("#3399cc");
+    return <ColorPicker color={color} onChange={setColor} />;
+  };
+
+  it("keeps the picker's hue through a drag to the left of the square", async () => {
+    const { container } = render(<Echo />);
+    const start = hueKnob(container);
+    // eslint-disable-next-line testing-library/no-node-access, testing-library/no-container
+    const saturation = container.querySelector(".rcp-interactive");
+    const seen = [];
+    fireEvent.mouseDown(saturation, { button: 0, clientX: 0.5, clientY: 0.3 });
+    await settle();
+    seen.push(hueKnob(container));
+    for (const clientX of [0.2, 0.05, 0.01, 0]) {
+      fireEvent.mouseMove(document, { clientX, clientY: 0.3 });
+      await settle();
+      seen.push(hueKnob(container));
+    }
+    fireEvent.mouseUp(document, { clientX: 0, clientY: 0.3 });
+
+    expect(seen).toEqual(seen.map(() => start));
+  });
+
+  it("still takes a color the caller sets itself", async () => {
+    const { container, rerender } = render(
+      <ColorPicker color="#3399cc" onChange={jest.fn()} />,
+    );
+    const start = hueKnob(container);
+    rerender(<ColorPicker color="#ff0000" onChange={jest.fn()} />);
+    await settle();
+    expect(hueKnob(container)).not.toBe(start);
+    expect(hueKnob(container)).toBe("left: 0px;");
   });
 });
 
