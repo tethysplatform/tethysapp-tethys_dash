@@ -409,24 +409,28 @@ describe("default styles", () => {
     expect(lastWrite()[1].defaults.lineColor).toMatch(/^#ff0000/i);
   });
 
-  it("writes a changed default once the edit is finished, and clearing removes it", () => {
-    renderSection();
+  // A number applies as it is typed, so the map follows; an emptied field
+  // waits to be left, so it is not hidden while a new value is typed.
+  it("writes a typed number at once, and an emptied field when it is left", () => {
+    const { rerender } = renderSection();
     open();
     openDefaults("Site visits");
-    const defaults = screen.getByRole("group", {
-      name: "Site visits default style settings",
-    });
-    const width = within(defaults).getByLabelText("Default Line Width");
-    fireEvent.change(width, { target: { value: "4" } });
-    // Shown at once, written only when the field is left.
-    expect(width).toHaveValue("4");
-    expect(onGroupsChange).not.toHaveBeenCalled();
-    fireEvent.blur(width);
+    const width = () => screen.getByLabelText("Default Line Width");
+    fireEvent.change(width(), { target: { value: "4" } });
+    expect(width()).toHaveValue("4");
     expect(onGroupsChange).toHaveBeenCalledTimes(1);
-    expect(lastWrite()).toEqual([
+    currentGroups = lastWrite();
+    expect(currentGroups).toEqual([
       floodNotes(),
       { ...siteVisits(), defaults: { lineWidth: 4 } },
     ]);
+    rerender(section(currentGroups));
+
+    fireEvent.change(width(), { target: { value: "" } });
+    expect(onGroupsChange).toHaveBeenCalledTimes(1);
+    fireEvent.blur(width());
+    expect(onGroupsChange).toHaveBeenCalledTimes(2);
+    expect(lastWrite()[1].defaults).toEqual({});
   });
 
   it("writes a cleared default as removed", () => {
@@ -442,15 +446,17 @@ describe("default styles", () => {
   });
 
   it("writes a pending default before the next press anywhere", () => {
-    renderSection();
+    renderSection({
+      groups: [floodNotes(), { ...siteVisits(), defaults: { lineWidth: 4 } }],
+    });
     open();
     openDefaults("Site visits");
     fireEvent.change(screen.getByLabelText("Default Line Width"), {
-      target: { value: "4" },
+      target: { value: "" },
     });
     expect(onGroupsChange).not.toHaveBeenCalled();
     fireEvent.pointerDown(document.body);
-    expect(lastWrite()[1].defaults).toEqual({ lineWidth: 4 });
+    expect(lastWrite()[1].defaults).toEqual({});
   });
 
   it("writes a pending default when focus moves on, as a keyboard exit does", () => {
@@ -494,11 +500,13 @@ describe("default styles", () => {
   });
 
   it("finishes one group's pending default when another group's is started", () => {
-    renderSection();
+    renderSection({
+      groups: [floodNotes(), { ...siteVisits(), defaults: { lineWidth: 4 } }],
+    });
     open();
     openDefaults("Site visits");
     fireEvent.change(screen.getByLabelText("Default Line Width"), {
-      target: { value: "4" },
+      target: { value: "" },
     });
     // Starting on the other group's defaults (without a press or focus move
     // in between, which would have written the first one already).
@@ -507,18 +515,14 @@ describe("default styles", () => {
     fireEvent.change(screen.getByLabelText("Default Line Width"), {
       target: { value: "9" },
     });
-    // Starting the second draft wrote the first, and holds the second.
-    expect(onGroupsChange).toHaveBeenCalledTimes(1);
-    expect(lastWrite()[1].defaults).toEqual({ lineWidth: 4 });
-
-    fireEvent.blur(screen.getByLabelText("Default Line Width"));
+    // Starting the second wrote the first, then the typed number itself.
     expect(onGroupsChange).toHaveBeenCalledTimes(2);
     const final = onGroupsChange.mock.calls
       .map(([write]) => write)
       .reduce(resolveFrom, currentGroups);
     expect(final).toEqual([
       { ...floodNotes(), defaults: { lineColor: "#0000ff", lineWidth: 9 } },
-      { ...siteVisits(), defaults: { lineWidth: 4 } },
+      { ...siteVisits(), defaults: {} },
     ]);
   });
 

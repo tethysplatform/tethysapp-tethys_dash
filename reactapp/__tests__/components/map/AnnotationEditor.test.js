@@ -1264,38 +1264,35 @@ describe("reporting changes as they happen", () => {
     expect(lastChange()).toEqual([{ ...text, text: "Gauge" }]);
   });
 
-  it("reports a style change once it is finished, not at every step", () => {
+  it("reports each typed number, and each choice, as it is made", () => {
     mount(session({ items: [line, text] }));
     selectFeature(featureById("a1"));
     const width = screen.getByLabelText("Line Width");
     fireEvent.change(width, { target: { value: "6" } });
     fireEvent.change(width, { target: { value: "7" } });
-    // Previewed on the feature at once...
     expect(featureById("a1").get("annotationStyle")).toEqual({ lineWidth: 7 });
-    // ...but reported only when the field is left.
-    expect(changes).toHaveLength(0);
-    fireEvent.blur(width);
-    expect(changes).toHaveLength(1);
-    expect(changes[0][0]).toEqual({ ...line, style: { lineWidth: 7 } });
+    expect(changes).toHaveLength(2);
+    expect(changes[1][0]).toEqual({ ...line, style: { lineWidth: 7 } });
 
-    // A choice from a list is finished as it is made.
     fireEvent.change(screen.getByLabelText("Arrowheads"), {
       target: { value: "none" },
     });
-    expect(changes).toHaveLength(2);
+    expect(changes).toHaveLength(3);
   });
 
+  // An emptied field waits to be left, or for the next press anywhere.
   it("reports a pending style change before the next press anywhere", () => {
-    mount(session({ items: [line, text] }));
+    mount(session({ items: [{ ...line, style: { lineWidth: 5 } }, text] }));
     selectFeature(featureById("a1"));
     fireEvent.change(screen.getByLabelText("Line Width"), {
-      target: { value: "6" },
+      target: { value: "" },
     });
     expect(changes).toHaveLength(0);
 
     // Pressing a button outside the map, say: captured before its click.
     fireEvent.pointerDown(document.body);
     expect(changes).toHaveLength(1);
+    expect(changes[0][0]).toEqual(line);
     // Nothing more is pending, so the next press writes nothing.
     fireEvent.pointerDown(document.body);
     expect(changes).toHaveLength(1);

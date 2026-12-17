@@ -89,7 +89,8 @@ AnnotationColorControl.propTypes = {
  * zero. It fires on every step of an edit (each move through the color
  * picker, each keystroke), for a live preview; `onCommit`, when given, fires
  * once the edit is finished: a drag or click in the color picker let go, the
- * picker closed, the number field left, a choice made.
+ * picker closed, a number typed (an emptied field, when it is left), a
+ * choice made.
  */
 const AnnotationStyleControl = ({
   field,
@@ -130,6 +131,11 @@ const AnnotationStyleControl = ({
         onChange={(e) => {
           const next = coerceNumericField(e.target.value);
           onChange(next === "" ? undefined : next);
+          // A number applies as it is typed, so the map follows. An emptied
+          // field waits for the field to be left: written at once, it could
+          // hide a style no longer set while its new value is being typed.
+          // (A half-typed negative, a lone "-", reads as empty too.)
+          if (Number.isFinite(next)) onCommit?.();
         }}
         ariaLabel={label}
         allowEmpty
