@@ -13,11 +13,25 @@ import { WebsocketContext } from "components/contexts/WebSocketContext";
 
 // Only the hand-off is under test: what reaches the map visualization.
 const receivedProps = { current: null };
+// When set, the stand-in writes into the layers it is handed as the built-in
+// map's layer pass does: each layer's zIndex, and a stored style file name
+// swapped for the style it names.
+const mockWritesIntoLayers = { current: false };
 jest.mock("components/visualizations/Map", () => {
+  /* eslint-disable react/prop-types -- a test stand-in, not a component. */
   const MockMapVisualization = (props) => {
     receivedProps.current = props;
+    if (mockWritesIntoLayers.current) {
+      (props.layers ?? []).forEach((layer, index) => {
+        layer.configuration.props.zIndex = index + 1;
+        if (typeof layer.configuration.style === "string") {
+          layer.configuration.style = { default: { polygon: {} } };
+        }
+      });
+    }
     return <div data-testid="mock-map-visualization" />;
   };
+  /* eslint-enable react/prop-types */
   return MockMapVisualization;
 });
 
@@ -25,6 +39,7 @@ const groups = [{ name: "Flood notes", defaults: {}, items: [] }];
 
 beforeEach(() => {
   receivedProps.current = null;
+  mockWritesIntoLayers.current = false;
 });
 
 test("a map is given the annotation groups from its settings", () => {
@@ -159,4 +174,93 @@ describe("editing a map's annotations", () => {
       );
     },
   );
+});
+
+// A variable used only by a map's annotation text. The map draws the new text
+// from its settings; its args are unchanged, so it must not be fetched again.
+// A refetch hands it new layer objects, and with the text changing at the same
+// moment the map rebuilds every data layer, downloading its features again.
+describe("a variable only a map's annotations use", () => {
+  const oregon = () => ({
+    configuration: {
+      type: "VectorLayer",
+      props: {
+        name: "Oregon",
+        source: { type: "GeoJSON", props: {}, geojson: "oregon.geojson" },
+      },
+      style: "oregon-style.json",
+    },
+  });
+  const tree = (site) => (
+    <AppContext.Provider value={{ visualizations: [] }}>
+      <EditingContext.Provider value={{ isEditing: false }}>
+        <WebsocketContext.Provider value={{ getMessageForRequest: () => null }}>
+          <VariableInputsContext.Provider
+            value={{
+              variableInputValues: { Site: site },
+              variableInputDateFormats: {},
+              variableInputSliderMeta: {},
+              setVariableInputValues: jest.fn(),
+            }}
+          >
+            <GridItemContext.Provider
+              value={{
+                gridItemSource: "Map",
+                gridItemArgsString: JSON.stringify({
+                  baseMap: "OpenStreetMap",
+                  layers: [oregon()],
+                }),
+                gridItemMetadataString: JSON.stringify({
+                  refreshRate: 0,
+                  annotations: [
+                    {
+                      name: "Callouts",
+                      defaults: {},
+                      items: [
+                        {
+                          id: "a1",
+                          kind: "text",
+                          coordinates: [-123, 44],
+                          // eslint-disable-next-line no-template-curly-in-string
+                          text: "Flow at ${Site}",
+                        },
+                      ],
+                    },
+                  ],
+                }),
+                gridItemUUID: "map-uuid",
+                shouldLoad: true,
+              }}
+            >
+              <BaseVisualization />
+            </GridItemContext.Provider>
+          </VariableInputsContext.Provider>
+        </WebsocketContext.Provider>
+      </EditingContext.Provider>
+    </AppContext.Provider>
+  );
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("fetches the map once, though the map writes into the layers it is handed", async () => {
+    mockWritesIntoLayers.current = true;
+    jest.spyOn(utilities, "getVisualization");
+    const { rerender } = render(tree("North Fork"));
+    await waitFor(() => expect(receivedProps.current?.layers).toHaveLength(1));
+    const layers = receivedProps.current.layers;
+    expect(utilities.getVisualization).toHaveBeenCalledTimes(1);
+
+    rerender(tree("Mill Creek"));
+    await waitFor(() =>
+      expect(receivedProps.current.annotationGroups[0].items[0].text).toBe(
+        "Flow at Mill Creek",
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(utilities.getVisualization).toHaveBeenCalledTimes(1);
+    expect(receivedProps.current.layers).toBe(layers);
+  });
 });

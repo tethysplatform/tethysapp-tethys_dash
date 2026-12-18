@@ -108,6 +108,18 @@ const FeaturePendingHint = styled.div`
   word-break: break-word;
 `;
 
+// A copy of a value through its arrays and plain objects; anything else, a
+// Date say, is the same value.
+const copyPlain = (value) => {
+  if (Array.isArray(value)) return value.map(copyPlain);
+  if (value && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, copyPlain(item)]),
+    );
+  }
+  return value;
+};
+
 export const Visualization = memo(
   ({
     vizRef,
@@ -533,7 +545,13 @@ const BaseVisualization = () => {
       }
       itemData.args = updatedGridItemArgs;
       itemData.requestId = requestId.current;
-      gridItemArgsWithVariableInputs.current = updatedGridItemArgs;
+      // A copy of its own: the args go on to the visualization, which may
+      // write into them -- the built-in map's layer pass sets each layer's
+      // zIndex and swaps a stored style file for the style it names. Kept
+      // as the same objects, the next comparison would read that as the args
+      // having changed, refetch on every variable change, and hand the map
+      // new layers, which it rebuilds and downloads again.
+      gridItemArgsWithVariableInputs.current = copyPlain(updatedGridItemArgs);
       gridItemSourceFetched.current = gridItemSource;
       customMessages.current = customMessaging;
       secretStateFetched.current = secretState;
