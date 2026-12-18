@@ -49,7 +49,7 @@ const groups = [
 const tree = (
   annotationGroups,
   layers = [stationsLayer()],
-  annotationEditing = undefined,
+  { annotationEditing, refreshCount = 0, baseMap } = {},
 ) => (
   <AppContext.Provider value={{ sessionNonce: "test-nonce" }}>
     <LayoutContext.Provider value={{ uuid: "dashboard-uuid" }}>
@@ -69,6 +69,8 @@ const tree = (
                 layers={layers}
                 annotationGroups={annotationGroups}
                 annotationEditing={annotationEditing}
+                refreshCount={refreshCount}
+                baseMap={baseMap}
               />
             </MapContextProvider>
           </TabContext.Provider>
@@ -138,6 +140,88 @@ describe("a refetch that brings the same layers", () => {
 
     expect(receivedLayers.current).toBe(published);
   });
+
+  // A variable that both a layer plugin's args and an annotation's text use:
+  // the refetch brings the plugin's args unresolved, so every layer arrives
+  // unchanged, while the annotation's text has changed.
+  const [flood, visits] = groups;
+  const withText = (text) => [
+    { ...flood, items: [{ ...flood.items[0], text }] },
+    visits,
+  ];
+
+  it("keeps the configs of unchanged layers beside an annotation change", async () => {
+    const view = render(tree(groups));
+    await waitFor(() => expect(nonBaseLayers()).toHaveLength(3));
+    const [stations] = receivedLayers.current;
+
+    // Twice: the second pass reuses what the first one handed the map.
+    for (const text of ["Gauge 2", "Gauge 3"]) {
+      view.rerender(tree(withText(text)));
+      await waitFor(() =>
+        expect(nonBaseLayers()[1].annotations.items[0].text).toBe(text),
+      );
+      expect(nonBaseLayers()[0]).toBe(stations);
+    }
+  });
+
+  // The base map coming renumbers every layer's zIndex, and the map gives a
+  // layer it keeps no new one.
+  it("hands the map the layers as they arrived when the base map comes", async () => {
+    const view = render(tree(groups));
+    await waitFor(() => expect(nonBaseLayers()).toHaveLength(3));
+
+    const refetched = [stationsLayer()];
+    view.rerender(
+      tree(withText("Gauge 2"), refetched, {
+        baseMap:
+          "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(receivedLayers.current).toContain(refetched[0].configuration),
+    );
+  });
+
+  it("hands a changed layer its new config, keeping the one beside it", async () => {
+    const rivers = (file) => ({
+      configuration: {
+        type: "VectorLayer",
+        props: {
+          name: "Rivers",
+          source: { type: "GeoJSON", props: {}, geojson: file },
+        },
+      },
+    });
+    const view = render(
+      tree(undefined, [stationsLayer(), rivers("rivers.json")]),
+    );
+    await waitFor(() => expect(nonBaseLayers()).toHaveLength(2));
+    const [stations] = receivedLayers.current;
+
+    const refetched = [stationsLayer(), rivers("rivers-2.json")];
+    view.rerender(tree(undefined, refetched));
+    await waitFor(() =>
+      expect(nonBaseLayers()[1]).toBe(refetched[1].configuration),
+    );
+
+    expect(nonBaseLayers()[0]).toBe(stations);
+  });
+
+  // A refresh is meant to rebuild the vector layers, which download their
+  // features again.
+  it("hands the map the refetched configs on a refresh", async () => {
+    const view = render(tree(groups, [stationsLayer()], { refreshCount: 0 }));
+    await waitFor(() => expect(nonBaseLayers()).toHaveLength(3));
+
+    const refetched = [stationsLayer()];
+    view.rerender(tree(groups, refetched, { refreshCount: 1 }));
+
+    await waitFor(() =>
+      expect(nonBaseLayers()[0]).toBe(refetched[0].configuration),
+    );
+  });
 });
 
 test("a map with no annotation groups gets only its own layers", async () => {
@@ -157,7 +241,7 @@ describe("annotation editing on the preview", () => {
   });
 
   const tile = (annotationEditing) =>
-    tree(groups, [stationsLayer()], annotationEditing);
+    tree(groups, [stationsLayer()], { annotationEditing });
 
   // A map whose layers are read the moment a click is processed.
   const fakeMap = () => ({

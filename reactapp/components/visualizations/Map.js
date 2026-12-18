@@ -425,6 +425,10 @@ const MapVisualization = ({
   const mapSelectionRef = useRef(resolvedMapSelection);
   mapSelectionRef.current = resolvedMapSelection;
   const currentLayers = useRef([]);
+  // The layers the latest full pass started preparing, by position, beside
+  // the copies of them as they arrived, and whether it had a base map (see
+  // the pass).
+  const lastPass = useRef({ pristine: [], layers: [], withBaseMap: false });
   const currentBaseMap = useRef();
   const currentRefreshCount = useRef(refreshCount);
   // Whether the configs on the map are the ones the latest layer pass
@@ -1074,6 +1078,7 @@ const MapVisualization = ({
           swapBaseMap();
           return;
         }
+
         layerPass.current += 1;
         const pass = layerPass.current;
         layersPublished.current = false;
@@ -1088,13 +1093,41 @@ const MapVisualization = ({
           swapBaseMap();
         }
 
+        // A layer that arrives unchanged since the last pass goes to the map
+        // as the config that pass prepared, as in the base map swap above:
+        // the map rebuilds a vector layer, refetching its features, unless
+        // handed the object it built it from. A pass runs when any one layer changes, an
+        // annotation included, and a refetch brings every layer as a new
+        // object -- a plugin layer's args unresolved, so a variable both it
+        // and an annotation use brought nothing else new. Layers are matched
+        // by position: one added, moved or removed ahead of the rest rebuilds
+        // them, as before. Not on a refresh, which is meant to rebuild them,
+        // nor when the base map comes or goes, which renumbers every layer's
+        // zIndex, and the map gives a layer it keeps no new zIndex.
+        const previous = lastPass.current;
+        const withBaseMap = Boolean(baseMapLayer);
+        const passLayers =
+          refreshed || withBaseMap !== previous.withBaseMap
+            ? layers
+            : layers.map((layer, index) =>
+                index < previous.layers.length &&
+                valuesEqual(pristineLayers[index], previous.pristine[index])
+                  ? previous.layers[index]
+                  : layer,
+              );
+        lastPass.current = {
+          pristine: pristineLayers ?? [],
+          layers: passLayers ?? [],
+          withBaseMap,
+        };
+
         // Prepared in parallel. These are independent per layer -- each awaits
         // its own network reads and mutates only its own config -- so the wall
         // clock was the sum of every layer's latency for no reason. Order is
         // preserved by assembling the legend from the original array afterwards.
         setLayerPrepStatus(
           Object.fromEntries(
-            layers
+            passLayers
               .map((layer) => layer.configuration?.props?.name)
               .filter(Boolean)
               .map((name) => [name, { state: "loading" }]),
@@ -1107,7 +1140,7 @@ const MapVisualization = ({
             return rest;
           });
         await Promise.all(
-          layers.map(async (layer) => {
+          passLayers.map(async (layer) => {
             try {
               await loadLayerJSONs(layer, uuid);
             } finally {
@@ -1122,7 +1155,7 @@ const MapVisualization = ({
         // shapefile is on screen while a slow raster is still reading its
         // header. Waiting for every layer first made the map only as quick as
         // its slowest layer, which is what this barrier used to be.
-        const newMapLayers = layers.map((layer) => layer.configuration);
+        const newMapLayers = passLayers.map((layer) => layer.configuration);
         if (baseMapLayer) {
           newMapLayers.unshift(baseMapLayer);
         }
@@ -1146,14 +1179,14 @@ const MapVisualization = ({
         // A runtime raster is skipped: it has no file until its plugin runs,
         // and its range is resolved per fetch by the runtime fetcher instead.
         await Promise.all(
-          layers.map((layer) =>
+          passLayers.map((layer) =>
             isRuntimeRasterConfig(layer.configuration)
               ? undefined
               : applyAutoRamp(layer.configuration),
           ),
         );
 
-        for (const layer of layers) {
+        for (const layer of passLayers) {
           if (hasLegend(layer.legend)) {
             if (
               layer.legend === "default" &&
