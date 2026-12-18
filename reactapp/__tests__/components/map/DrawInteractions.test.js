@@ -213,6 +213,18 @@ test("Draw Interactions click draw and then stop", async () => {
   expect(drawing.current).toBe(false);
 });
 
+// An annotation session takes the toolbar off the map and brings it back with
+// no tool on. The map ignores clicks while the flag is set, so a flag left on
+// would leave every click on the map dead after the session.
+test("taking the toolbar off the map mid-drawing leaves drawing mode", async () => {
+  const { drawing, unmount } = await renderDrawing({ options: ["Point"] });
+  expect(drawing.current).toBe(true);
+
+  unmount();
+
+  expect(drawing.current).toBe(false);
+});
+
 test("Draw Interactions clear features", async () => {
   const sourceClear = jest.spyOn(VectorSource.prototype, "clear");
 

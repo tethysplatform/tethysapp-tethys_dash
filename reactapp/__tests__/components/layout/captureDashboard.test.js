@@ -147,6 +147,8 @@ describe("captureDashboardCanvas", () => {
         exclude: expect.arrayContaining([
           ".dashboard-item-menu",
           ".modebar-container",
+          '[aria-label="Map Alerts"]',
+          ".map-status-row",
           ".ol-popup-closer",
           ".map-query-spinner",
           ".linked-cursor-marker",

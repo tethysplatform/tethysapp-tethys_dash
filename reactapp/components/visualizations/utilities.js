@@ -7,6 +7,7 @@ import {
   isPreset,
 } from "components/inputs/dateUtils";
 import { format } from "date-fns";
+import { builtInMapLayerControl } from "components/map/mapControls";
 import {
   applyTransform,
   parseVariableToken,
@@ -550,7 +551,7 @@ export async function getVisualization({
     setVizData({
       baseMap: itemData.args.baseMap,
       layers,
-      layerControl: itemData.args.layerControl,
+      layerControl: builtInMapLayerControl(itemData.args),
       map_extent: itemData.args.map_extent,
       mapConfig: itemData.args.mapConfig,
       mapDrawing: itemData.args.mapDrawing,
@@ -761,6 +762,9 @@ export async function getVisualization({
         layers: responseData.layers,
         baseMap: responseData.baseMap,
         layerControl: responseData.layerControl,
+        // The plugin's preferred control placements; the grid item's own
+        // `mapControls` metadata overrides them.
+        mapControls: responseData.mapControls,
       });
     } else if (apiResponse.viz_type === "custom") {
       setVizType("custom");
@@ -1085,11 +1089,13 @@ function isNameIn(values) {
 // template no longer raises the unset-input warning. That is the deliberate
 // trade for not letting a label blank the map.
 //
-// `annotations` (only at `layers[i].configuration.annotations`) — an
+// `annotations` (only at `layers[i].configuration.annotations`) — an older
 // Annotations layer's authored lines and callouts, scoped exactly like
 // `labels` and for the same reason. Callout text may reference a variable
 // input, but a callout is not the map's data: an unset variable draws as empty
-// text rather than replacing the whole map with the unset-input panel.
+// text rather than replacing the whole map with the unset-input panel. Only a
+// map inside a popup layout can still hold such a layer; a dashboard map's
+// annotations are groups in its settings, which these scanners never walk.
 //
 // Substitution is a separate path: `updateObjectWithVariableInputs` does not
 // consult this set, so label templates and annotation text keep getting their

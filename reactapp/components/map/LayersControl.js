@@ -12,17 +12,19 @@ import FloatingMapControl, {
 } from "components/map/FloatingMapControl";
 import { canZoomToLayer, zoomToLayer } from "components/map/layerExtent";
 import { SNAP_PREVIEW_LAYER_NAME } from "components/map/snapping";
+import { ANNOTATION_GROUP_KEY } from "components/map/annotationGroups";
 
 // A layer property: set to false, the layer is left out of this control. A
 // click's pin and outline carry it, from the map's Map Selection setting.
 export const SHOW_IN_LAYER_CONTROL = "showInLayerControl";
 
-// See LegendControl: the positioning lives on the anchor, the control itself is
-// portalled out of the map tile's stacking context.
+// See LegendControl: MapControlLayout picks the corner, this only lets the
+// control shrink with it.
 const ControlWrapper = styled(FloatingMapControl)`
-  position: absolute;
-  bottom: 1rem;
-  right: 1rem;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-width: 100%;
 `;
 
 const ErrorBadge = styled.div`
@@ -43,11 +45,20 @@ const LayerControlContainer = styled.div`
   z-index: 1000;
   border: 1px solid #ccc;
   border-radius: 4px;
-  min-width: ${(props) => (props.$isexpanded ? "13vw" : "40px")};
-  max-width: "20vw";
+  /* Open, at least 13vw wide, but never wider than its column: half the
+     overlay (MapControlLayout, a size container), less half the gap between
+     the columns. Not a percentage -- the wrapper around this is only as wide
+     as this is, so 100% of it would be this panel's own content width, and
+     the floor would never apply. */
+  min-width: ${(props) =>
+    props.$isexpanded ? "min(13vw, calc(50cqw - 0.25rem))" : "40px"};
+  max-width: 100%;
   /* Three-quarters of the MAP, not of the viewport -- see LegendControl. */
   max-height: ${(props) => props.$maxheight};
   height: ${(props) => (props.$isexpanded ? "auto" : "40px")};
+  /* Shrinks to share its corner's height, never below its own toggle. */
+  flex: 0 1 auto;
+  min-height: 40px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -81,6 +92,17 @@ const ZoomButton = styled.button`
     cursor: default;
     opacity: 0.35;
   }
+`;
+
+const SectionHeading = styled.b`
+  display: block;
+  margin-top: 10px;
+  margin-bottom: 5px;
+`;
+
+// Clear of the close button, which sits over the panel's top right corner.
+const Title = styled.b`
+  padding-right: 1.5rem;
 `;
 
 const CloseButton = styled.button`
@@ -155,6 +177,97 @@ const LayersControl = ({
     setLayerVisibility(updatedLayerVisibility);
   }
 
+  // Annotation groups get a section of their own below the map layers. Each
+  // row keeps its index in the whole list, which is what an unnamed layer's
+  // fallback name (and so its visibility key) was always built from.
+  const indexedLayers = layers.map((layer, index) => ({ layer, index }));
+  const mapLayerRows = indexedLayers.filter(
+    ({ layer }) => !layer.get(ANNOTATION_GROUP_KEY),
+  );
+  const annotationRows = indexedLayers.filter(({ layer }) =>
+    layer.get(ANNOTATION_GROUP_KEY),
+  );
+
+  function renderLayerRow({ layer, index }) {
+    const layerName = layer.get("name") ?? `Layer ${index + 1}`;
+    // A layer can carry a title to show in place of its name, which
+    // stays the key its visibility and status are tracked under.
+    const label = layer.get("title") ?? layerName;
+    const layerId = layer.get("layerId");
+    // Runtime dynamic_map_layer errors are scoped to layers tagged
+    // with a layerId. Static layers render only the visibility
+    // checkbox, as before.
+    const isRuntime = !!layerId;
+    // Loading is reported by the map's banner, not here: this panel
+    // is collapsed by default, so a hairline bar inside it was the
+    // least visible place to say a layer is still working. Failures
+    // stay, because they carry a message that only makes sense
+    // against the layer it belongs to.
+    //
+    // One badge, from whichever source has it. The merged status is
+    // where a runtime fetch's failure already arrives, so reading
+    // both printed every dynamic layer's error twice; the status is
+    // preferred so this panel says exactly what the banner says.
+    const status = layerStatus?.[layerName];
+    const statusError = status?.state === "error" ? status : null;
+    const failure =
+      statusError ?? (isRuntime ? errorsByLayerId[layerId] : null);
+
+    return (
+      <div
+        key={index}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          marginBottom: "5px",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center" }}>
+          <label
+            style={{
+              display: "flex",
+              alignItems: "center",
+              flex: 1,
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={layerVisibility[layerName]}
+              onChange={(e) =>
+                updateVisibility(layer, layerName, e.target.checked)
+              }
+              style={{ marginRight: "8px" }}
+              aria-label={label + " Set Visible"}
+            />
+            <span>{label}</span>
+          </label>
+          {/* Disabled, not hidden, for a layer that cannot say
+              where it is (a server-rendered WMS or ArcGIS image),
+              so every row keeps the same shape. */}
+          <ZoomButton
+            type="button"
+            aria-label={label + " Zoom to Layer"}
+            title="Zoom to layer"
+            disabled={!canZoomToLayer(layer)}
+            onClick={() => zoomToLayer(visualizationRef.current, layer)}
+          >
+            <FaSearchPlus aria-hidden="true" />
+          </ZoomButton>
+        </div>
+        {/* Message only. The map's banner reports which layers
+            have failed and why; this repeats it against the layer
+            it belongs to, and there is no longer any action to
+            offer -- a failed layer is recovered by reloading. */}
+        {failure && (
+          <ErrorBadge role="alert">
+            <FaExclamationTriangle aria-hidden="true" />
+            <span style={{ flex: 1 }}>{failure.message}</span>
+          </ErrorBadge>
+        )}
+      </div>
+    );
+  }
+
   return (
     <ControlWrapper mapDivRef={mapDivRef}>
       <MapSizedControlContainer
@@ -164,7 +277,7 @@ const LayersControl = ({
       >
         {isexpanded ? (
           <>
-            <b>Map Layers</b>
+            <Title>Map Layers</Title>
             <CloseButton
               aria-label="Close Layers Control"
               onClick={() => setisexpanded(false)}
@@ -175,88 +288,16 @@ const LayersControl = ({
               aria-label="Map Layers"
               style={{ marginTop: "20px", width: "100%" }}
             >
-              {layers.map((layer, index) => {
-                const layerName = layer.get("name") ?? `Layer ${index + 1}`;
-                // A layer can carry a title to show in place of its name, which
-                // stays the key its visibility and status are tracked under.
-                const label = layer.get("title") ?? layerName;
-                const layerId = layer.get("layerId");
-                // Runtime dynamic_map_layer errors are scoped to layers tagged
-                // with a layerId. Static layers render only the visibility
-                // checkbox, as before.
-                const isRuntime = !!layerId;
-                // Loading is reported by the map's banner, not here: this panel
-                // is collapsed by default, so a hairline bar inside it was the
-                // least visible place to say a layer is still working. Failures
-                // stay, because they carry a message that only makes sense
-                // against the layer it belongs to.
-                //
-                // One badge, from whichever source has it. The merged status is
-                // where a runtime fetch's failure already arrives, so reading
-                // both printed every dynamic layer's error twice; the status is
-                // preferred so this panel says exactly what the banner says.
-                const status = layerStatus?.[layerName];
-                const statusError = status?.state === "error" ? status : null;
-                const failure =
-                  statusError ?? (isRuntime ? errorsByLayerId[layerId] : null);
-
-                return (
-                  <div
-                    key={index}
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      marginBottom: "5px",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center" }}>
-                      <label
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          flex: 1,
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={layerVisibility[layerName]}
-                          onChange={(e) =>
-                            updateVisibility(layer, layerName, e.target.checked)
-                          }
-                          style={{ marginRight: "8px" }}
-                          aria-label={label + " Set Visible"}
-                        />
-                        <span>{label}</span>
-                      </label>
-                      {/* Disabled, not hidden, for a layer that cannot say
-                          where it is (a server-rendered WMS or ArcGIS image),
-                          so every row keeps the same shape. */}
-                      <ZoomButton
-                        type="button"
-                        aria-label={label + " Zoom to Layer"}
-                        title="Zoom to layer"
-                        disabled={!canZoomToLayer(layer)}
-                        onClick={() =>
-                          zoomToLayer(visualizationRef.current, layer)
-                        }
-                      >
-                        <FaSearchPlus aria-hidden="true" />
-                      </ZoomButton>
-                    </div>
-                    {/* Message only. The map's banner reports which layers
-                        have failed and why; this repeats it against the layer
-                        it belongs to, and there is no longer any action to
-                        offer -- a failed layer is recovered by reloading. */}
-                    {failure && (
-                      <ErrorBadge role="alert">
-                        <FaExclamationTriangle aria-hidden="true" />
-                        <span style={{ flex: 1 }}>{failure.message}</span>
-                      </ErrorBadge>
-                    )}
-                  </div>
-                );
-              })}
+              {mapLayerRows.map(renderLayerRow)}
             </div>
+            {annotationRows.length > 0 && (
+              <>
+                <SectionHeading>Annotations</SectionHeading>
+                <div aria-label="Annotations" style={{ width: "100%" }}>
+                  {annotationRows.map(renderLayerRow)}
+                </div>
+              </>
+            )}
           </>
         ) : (
           // Collapsed control - show the layers icon button

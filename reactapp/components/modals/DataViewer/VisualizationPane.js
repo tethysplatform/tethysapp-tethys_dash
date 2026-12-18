@@ -36,6 +36,11 @@ import TooltipButton from "components/buttons/TooltipButton";
 import { BsSearch } from "react-icons/bs";
 import VisualizationSelector from "components/modals/DataViewer/VisualizationSelector";
 import { useAppTourContext } from "components/contexts/AppTourContext";
+import { MapAnnotations } from "components/inputs/custom/MapAnnotations";
+import { annotationEditingPropType } from "components/map/useAnnotationEditing";
+import MapControlsSettings, {
+  mapControlsEditingPropType,
+} from "components/modals/DataViewer/MapControlsSettings";
 import "components/modals/wideModal.css";
 
 const DropdownDiv = styled.div`
@@ -52,6 +57,12 @@ const FlexDiv = styled.div`
   width: 100%;
 `;
 
+// Spaced as DataInput spaces the inputs above it.
+const SectionDiv = styled.div`
+  padding-bottom: 1rem;
+  margin-right: 1rem;
+`;
+
 export const VisualizationArguments = ({
   selectedVizTypeOption,
   vizArguments,
@@ -61,6 +72,8 @@ export const VisualizationArguments = ({
   gridItemIndex,
   visualizationRef,
   secretPlace,
+  annotationEditing,
+  mapControlsEditing,
 }) => {
   const renderInput = useCallback(
     (obj, key) => {
@@ -155,7 +168,52 @@ export const VisualizationArguments = ({
     return null;
   }
 
-  const VizArgs = vizArguments.flatMap((arg) => renderArgs(arg));
+  // A map's Map Annotations section sits just above Map Selection, or after
+  // the inputs of a plugin's map, which has none. The groups are settings,
+  // not args, so a plugin's map has them too.
+  const annotationSection = annotationEditing && (
+    <SectionDiv key="map-annotations">
+      <MapAnnotations
+        groups={annotationEditing.groups}
+        onGroupsChange={annotationEditing.onGroupsChange}
+        onSessionChange={annotationEditing.onSessionChange}
+        canDraw={annotationEditing.canDraw}
+      />
+    </SectionDiv>
+  );
+  // Its Map Controls section sits right below Map Extent. Placements are
+  // settings too, so a plugin's map, which has no Map Extent, gets the
+  // section after its inputs, above Map Annotations.
+  const controlsSection = mapControlsEditing && (
+    <SectionDiv key="map-controls">
+      <MapControlsSettings
+        mapControls={mapControlsEditing.mapControls}
+        pluginDefaults={mapControlsEditing.pluginDefaults}
+        layerControl={mapControlsEditing.layerControl}
+        ready={mapControlsEditing.ready}
+        setSettings={mapControlsEditing.setSettings}
+      />
+    </SectionDiv>
+  );
+  const mapExtentAt = vizArguments.findIndex(
+    (arg) => arg.type === "custom-MapExtent",
+  );
+  const mapSelectionAt = vizArguments.findIndex(
+    (arg) => arg.type === "custom-MapSelection",
+  );
+  const VizArgs = vizArguments.flatMap((arg, index) => [
+    ...(annotationSection && index === mapSelectionAt
+      ? [annotationSection]
+      : []),
+    ...renderArgs(arg),
+    ...(controlsSection && index === mapExtentAt ? [controlsSection] : []),
+  ]);
+  if (controlsSection && mapExtentAt === -1) {
+    VizArgs.push(controlsSection);
+  }
+  if (annotationSection && mapSelectionAt === -1) {
+    VizArgs.push(annotationSection);
+  }
   return VizArgs;
 };
 
@@ -183,6 +241,8 @@ function VisualizationPane({
   visualizationRef,
   setShowingSubModal,
   requestId,
+  annotationEditing,
+  mapControlsEditing,
 }) {
   const [showVisualizationSelectorModal, setShowVisualizationSelectorModal] =
     useState(false);
@@ -522,6 +582,8 @@ function VisualizationPane({
         gridItemIndex={gridItemIndex}
         visualizationRef={visualizationRef}
         secretPlace={secretPlace}
+        annotationEditing={annotationEditing}
+        mapControlsEditing={mapControlsEditing}
       />
 
       {showVisualizationSelectorModal && (
@@ -556,6 +618,12 @@ VisualizationArguments.propTypes = {
     layer: PropTypes.string,
     source: PropTypes.string,
   }),
+  // The map's annotation groups and their writers, for the Map Annotations
+  // section, or null. See useAnnotationEditing.
+  annotationEditing: annotationEditingPropType,
+  // The map's control placements and what they fall back to, for the Map
+  // Controls section, or null.
+  mapControlsEditing: mapControlsEditingPropType,
 };
 
 VisualizationPane.propTypes = {
@@ -580,6 +648,13 @@ VisualizationPane.propTypes = {
   ]),
   setShowingSubModal: PropTypes.func,
   requestId: PropTypes.string,
+  // The map's annotation groups and their writers, or null when the
+  // visualization is not a map or is in a popup layout. See
+  // useAnnotationEditing.
+  annotationEditing: annotationEditingPropType,
+  // The map's control placements and what they fall back to, or null when
+  // the visualization is not a map. Built by the DataViewer.
+  mapControlsEditing: mapControlsEditingPropType,
 };
 
 export default memo(VisualizationPane);

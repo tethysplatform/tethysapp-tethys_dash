@@ -7,14 +7,21 @@ import FloatingMapControl, {
 import { FaTimes, FaListUl } from "react-icons/fa";
 import PropTypes from "prop-types";
 
-// Positioning stays here, on the anchor FloatingMapControl leaves behind, so
-// the corner is defined in one place. The control itself is portalled to the
-// body: a fill-viewport tile is position:fixed and seals its subtree into a
-// stacking context, which no descendant z-index can escape.
+// The corner is MapControlLayout's to choose. These only let the control
+// shrink when its corner runs short of height, so an open legend scrolls
+// rather than running off the map.
+const LegendRoot = styled.div`
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-width: 100%;
+`;
+
 const LegendWrapper = styled(FloatingMapControl)`
-  position: absolute;
-  bottom: 1rem;
-  left: 1rem;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-width: 100%;
 `;
 
 const LegendControlContainer = styled.div`
@@ -24,12 +31,15 @@ const LegendControlContainer = styled.div`
   border: 1px solid #ccc;
   border-radius: 4px;
   width: ${(props) => (props.$isexpanded ? "13vw" : "40px")};
-  max-width: 20vw;
-  /* Three-quarters of the MAP, not of the viewport. The control is portalled to
-     document.body, so a viewport-relative cap would happily overflow a short
-     map tile and paint over neighbouring grid items. */
+  /* Never wider than its column, which is half the map. */
+  max-width: 100%;
+  /* Three-quarters of the MAP, not of the viewport, so a viewport-relative cap
+     cannot overflow a short map tile. */
   max-height: ${(props) => props.$maxheight};
   height: ${(props) => (props.$isexpanded ? "auto" : "40px")};
+  /* Shrinks to share its corner's height, never below its own toggle. */
+  flex: 0 1 auto;
+  min-height: 40px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -59,7 +69,7 @@ const LegendControl = ({ legendItems, mapDivRef }) => {
   const [isexpanded, setisexpanded] = useState(false);
 
   return (
-    <div aria-label="Map Legend">
+    <LegendRoot aria-label="Map Legend">
       {legendItems.filter((item) => item !== null).length > 0 && (
         <LegendWrapper mapDivRef={mapDivRef}>
           <MapSizedControlContainer
@@ -102,7 +112,7 @@ const LegendControl = ({ legendItems, mapDivRef }) => {
           </MapSizedControlContainer>
         </LegendWrapper>
       )}
-    </div>
+    </LegendRoot>
   );
 };
 

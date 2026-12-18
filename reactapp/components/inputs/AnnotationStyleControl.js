@@ -1,8 +1,9 @@
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import Form from "react-bootstrap/Form";
 import NormalInput from "components/inputs/NormalInput";
 import ColorPickerPopOver from "components/inputs/ColorPickerPopOver";
-import AnchorPicker, { ANCHOR_LABELS } from "components/inputs/AnchorPicker";
+import { ANCHOR_LABELS } from "components/inputs/AnchorPicker";
 import {
   coerceNumericField,
   colorValue,
@@ -14,13 +15,6 @@ export const ARROWHEAD_LABELS = {
   end: "End",
   start: "Start",
   both: "Both ends",
-};
-
-// Which style properties each kind of annotation draws with, so a line never
-// shows a text-size control.
-export const FIELDS_BY_KIND = {
-  line: ["lineColor", "lineWidth", "arrowheads"],
-  text: ["textColor", "textSize", "haloColor", "textAnchor", "textRotation"],
 };
 
 export const FIELD_LABELS = {
@@ -43,10 +37,60 @@ const NUMBER_FIELD_LIMITS = {
   textRotation: { min: -360, max: 360 },
 };
 
+// A color field. Its picker opens inside the dialog box the swatch is in, or
+// on the page when it is in none -- never inside the map: the map is a
+// stacking context of its own and the data viewer's preview column scrolls, so
+// a picker there is painted over or cut off. Nor on the page while a dialog is
+// open: a Bootstrap modal takes focus back from anything outside it, which
+// leaves the picker's hex field impossible to type in. And inside the box's
+// content (.modal-content), not on the dialog's outer layer (.modal): a drag
+// out of the picker let go over the dialog clicks the nearest element holding
+// both ends, and on the outer layer that click is taken for one on the
+// backdrop, which closes the dialog. Not directly in the box (.modal-dialog)
+// either: Bootstrap turns pointer events off there, so presses would fall
+// through the picker to whatever is under it. It turns to whichever side of
+// its swatch has room (`flip`), since a map at the screen's edge leaves none
+// on the right.
+const AnnotationColorControl = ({ label, value, onChange, onCommit }) => {
+  const anchorRef = useRef(null);
+  const [container, setContainer] = useState(null);
+  useLayoutEffect(() => {
+    setContainer(anchorRef.current?.closest(".modal-content") ?? document.body);
+  }, []);
+  const containerRef = useMemo(() => ({ current: container }), [container]);
+  return (
+    <ColorPickerPopOver
+      label={label}
+      color={value}
+      onChange={(color) => onChange(colorValue(color))}
+      onClose={onCommit}
+      // Each pick is finished when it is let go, so the map shows it then
+      // rather than at the next press.
+      onChangeComplete={onCommit}
+      containerRef={containerRef}
+      // The swatch's row, to find the dialog from.
+      divProps={{ ref: anchorRef }}
+      flip
+      hideLabel
+    />
+  );
+};
+
+AnnotationColorControl.propTypes = {
+  label: PropTypes.string.isRequired,
+  value: PropTypes.string,
+  onChange: PropTypes.func.isRequired,
+  onCommit: PropTypes.func,
+};
+
 /**
  * One annotation style control. `onChange` receives the new value, or
  * `undefined` for a cleared number field -- which means "unset" rather than
- * zero.
+ * zero. It fires on every step of an edit (each move through the color
+ * picker, each keystroke), for a live preview; `onCommit`, when given, fires
+ * once the edit is finished: a drag or click in the color picker let go, the
+ * picker closed, a number typed (an emptied field, when it is left), a
+ * choice made.
  */
 const AnnotationStyleControl = ({
   field,
@@ -54,19 +98,22 @@ const AnnotationStyleControl = ({
   storedValue,
   onChange,
   ariaPrefix = "",
-  containerRef,
   arrowheadOptions,
-  compactAnchor,
+  onCommit,
 }) => {
   const label = `${ariaPrefix}${FIELD_LABELS[field]}`;
+  // A choice is finished the moment it is made.
+  const choose = (next) => {
+    onChange(next);
+    onCommit?.();
+  };
   if (COLOR_FIELDS.includes(field)) {
     return (
-      <ColorPickerPopOver
+      <AnnotationColorControl
         label={label}
-        color={value}
-        onChange={(color) => onChange(colorValue(color))}
-        containerRef={containerRef}
-        hideLabel
+        value={value}
+        onChange={onChange}
+        onCommit={onCommit}
       />
     );
   }
@@ -84,9 +131,15 @@ const AnnotationStyleControl = ({
         onChange={(e) => {
           const next = coerceNumericField(e.target.value);
           onChange(next === "" ? undefined : next);
+          // A number applies as it is typed, so the map follows. An emptied
+          // field waits for the field to be left: written at once, it could
+          // hide a style no longer set while its new value is being typed.
+          // (A half-typed negative, a lone "-", reads as empty too.)
+          if (Number.isFinite(next)) onCommit?.();
         }}
         ariaLabel={label}
         allowEmpty
+        onBlur={onCommit}
       />
     );
   }
@@ -95,7 +148,7 @@ const AnnotationStyleControl = ({
       <Form.Select
         aria-label={label}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => choose(e.target.value)}
       >
         {arrowheadOptions.map((option) => (
           <option key={option} value={option}>
@@ -105,22 +158,21 @@ const AnnotationStyleControl = ({
       </Form.Select>
     );
   }
-  if (field === "textAnchor" && compactAnchor) {
-    return (
-      <Form.Select
-        aria-label={label}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        {LABEL_ANCHOR_OPTIONS.map((anchor) => (
-          <option key={anchor} value={anchor}>
-            {ANCHOR_LABELS[anchor]}
-          </option>
-        ))}
-      </Form.Select>
-    );
-  }
-  return <AnchorPicker value={value} onChange={onChange} label={label} />;
+  // Text placement: a short list, which fits the editor panel and the data
+  // viewer's Map Annotations section where the anchor grid would not.
+  return (
+    <Form.Select
+      aria-label={label}
+      value={value}
+      onChange={(e) => choose(e.target.value)}
+    >
+      {LABEL_ANCHOR_OPTIONS.map((anchor) => (
+        <option key={anchor} value={anchor}>
+          {ANCHOR_LABELS[anchor]}
+        </option>
+      ))}
+    </Form.Select>
+  );
 };
 
 AnnotationStyleControl.propTypes = {
@@ -130,9 +182,9 @@ AnnotationStyleControl.propTypes = {
   storedValue: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
   onChange: PropTypes.func.isRequired,
   ariaPrefix: PropTypes.string,
-  containerRef: PropTypes.object,
   arrowheadOptions: PropTypes.arrayOf(PropTypes.string),
-  compactAnchor: PropTypes.bool,
+  /** Called once an edit is finished; see the component's comment. */
+  onCommit: PropTypes.func,
 };
 
 export default AnnotationStyleControl;

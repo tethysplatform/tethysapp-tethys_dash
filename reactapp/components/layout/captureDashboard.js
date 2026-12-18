@@ -1,6 +1,8 @@
 import { snapdom } from "@zumer/snapdom";
+import { readContentTop } from "components/layout/headerMode";
 import { getTethysAppRoot } from "services/utilities";
 import { captureLockedMapLayers } from "components/map/captureLockedLayers";
+import { STATUS_CLASS as MAP_STATUS_CLASS } from "components/map/MapControlLayout";
 
 /* Interactive chrome that must not land in a capture. Everything portaled to
    the page root - modals, dropdown menus, the layout alerts - is already outside
@@ -16,15 +18,16 @@ export const CAPTURE_EXCLUDED_SELECTORS = [
   '[data-testid="subplot-toggle-control"]',
   // On-map controls. The legend itself stays; its show button and the layer
   // switcher do not. A clicked feature's attribute table stays, without its
-  // close button - like the popup modal, it is shown only while open. The query
-  // spinner, a linked map's cursor marker and the hover tooltip are transient
-  // and do not.
+  // close button - like the popup modal, it is shown only while open. The map's
+  // alerts and loading status, the query spinner, a linked map's cursor marker
+  // and the hover tooltip are transient and do not.
   '[aria-label="Show Legend Control"]',
   // The collapsed legend's box, which would otherwise stay as an empty square.
   '.legend-control:has([aria-label="Show Legend Control"])',
   '[aria-label="Show Layers Control"]',
   '[aria-label="Layers Control"]',
   '[aria-label="Map Alerts"]',
+  `.${MAP_STATUS_CLASS}`,
   ".ol-popup-closer",
   ".map-query-spinner",
   ".linked-cursor-marker",
@@ -262,14 +265,6 @@ export async function inlineCrossOriginImages(
   return problems;
 }
 
-export function getHeaderHeight() {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue(
-    "--ts-header-height",
-  );
-  const parsed = parseFloat(raw);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
 export function getActiveGrid() {
   const grids = document.querySelectorAll(".react-grid-layout");
   for (const grid of grids) {
@@ -305,7 +300,7 @@ function visibleClip(grid) {
   const rects = [grid.getBoundingClientRect()];
   const fill = grid.querySelector('[data-fill-viewport="true"]');
   if (fill) rects.push(fill.getBoundingClientRect());
-  const top = Math.max(Math.min(...rects.map((r) => r.top)), getHeaderHeight());
+  const top = Math.max(Math.min(...rects.map((r) => r.top)), readContentTop());
   const bottom = Math.min(
     Math.max(...rects.map((r) => r.bottom)),
     window.innerHeight,

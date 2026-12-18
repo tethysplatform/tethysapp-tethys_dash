@@ -69,6 +69,34 @@ test("Settings Pane", async () => {
   ).toBeInTheDocument();
 });
 
+test("a map's Settings tab has neither Map Controls nor the load warning", async () => {
+  render(
+    createLoadedComponent({
+      children: (
+        <TestingComponent
+          vizType="map"
+          // An OpenLayers map, not an element: no tagName, no plotly class.
+          visualizationRefElement={{}}
+        />
+      ),
+      options: { inDataViewerMode: true },
+    }),
+  );
+
+  expect(
+    await screen.findByLabelText("Refresh Rate (Minutes) Input"),
+  ).toBeInTheDocument();
+  // Map Controls is in the Visualization tab, below Map Extent.
+  expect(
+    screen.queryByRole("button", { name: "Map Controls" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByText(
+      "Visualization must be loaded to change additional settings.",
+    ),
+  ).not.toBeInTheDocument();
+});
+
 test("Settings Pane with visualizationRef Element", async () => {
   render(
     createLoadedComponent({

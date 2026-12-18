@@ -23,22 +23,6 @@ Base Map
 
 A list of available basemaps for the map.
 
--------------------
-Layer Controls
--------------------
-
-
-Determines whether a layer control panel is shown. Each layer in the panel has a checkbox to toggle its visibility and a magnifier button to zoom to it.
-
-**Zoom to layer.** Clicking a layer's magnifier fits the map to that layer's extent, with a small margin on every side. It works whether or not the layer is currently visible. A map in a view group moves the rest of its group with it, as any pan or zoom would.
-
-- **Vector layers** (GeoJSON, KML, Shapefile, annotations) zoom to their features. A layer that has not been shown yet may take a moment to load before the map moves. An **ESRI Feature Service** zooms to the part of the service in the current view. A layer with no features does not move the map.
-- **Raster layers** (GeoTIFF, Zarr, static image) zoom to the extent of the file or image. A raster whose file failed to open has its button disabled.
-- **Tile layers**, including the basemap, zoom to their full tile coverage, which for a basemap is the whole world.
-- **ESRI Image and Map Service** and **WMS** layers cannot be zoomed to, so their button is disabled.
-
-A layer that is a single point, or very small, is zoomed to no closer than its **Zoom Limit**, set on the layer's :ref:`Layer tab <layer_tab>` (zoom level 16 when left blank). The map never zooms to where the layer is hidden by its own **Min Zoom**, **Max Zoom**, **Min Resolution** or **Max Resolution**.
-
 -----------------
 Layers
 -----------------
@@ -104,6 +88,18 @@ Every member of a group can carry a Linked Extents layer, and a group can have a
 **Limitations.** A map whose view crosses the antimeridian (180° longitude), or contains a pole, may draw a wrong outline or none at all.
 
 
+------------
+Map Controls
+------------
+
+
+The **Map Controls** section, below **Map Extent**, sets where the map's layer control and legend sit. Click its header to open it. Choose a corner for each from the **Layers** and **Legend** lists, **Top left**, **Top right**, **Bottom left** or **Bottom right**, or **Hidden** to leave it off the map. The preview moves the control as soon as you choose.
+
+Controls placed in the same corner stack, with the layer control nearest the corner. When two open controls share a side of the map, each shrinks and scrolls so that both fit. A new map shows the layer control at the bottom right and the legend at the bottom left.
+
+A map from a plugin may choose where its own controls sit, and a choice made here takes precedence over it. For such a map, the section follows the plugin's own inputs, and its lists become available once the map preview has loaded.
+
+
 ----------------
 Map Drawing
 ----------------
@@ -146,15 +142,33 @@ A layer's click tolerance ring still draws when the pin is hidden. Hovering neve
 
 |
 
+-------------------
+Layer Controls
+-------------------
+
+
+The layer control lists the map's layers. Each layer in it has a checkbox to toggle its visibility and a magnifier button to zoom to it. It sits at the bottom right of the map unless it is moved or hidden under `Map Controls`_.
+
+The map's annotation groups are listed in their own **Annotations** section, below the layers. See :ref:`annotations_layer`.
+
+**Zoom to layer.** Clicking a layer's magnifier fits the map to that layer's extent, with a small margin on every side. It works whether or not the layer is currently visible. A map in a view group moves the rest of its group with it, as any pan or zoom would.
+
+- **Vector layers** (GeoJSON, KML, Shapefile, annotations) zoom to their features. A layer that has not been shown yet may take a moment to load before the map moves. An **ESRI Feature Service** zooms to the part of the service in the current view. A layer with no features does not move the map.
+- **Raster layers** (GeoTIFF, Zarr, static image) zoom to the extent of the file or image. A raster whose file failed to open has its button disabled.
+- **Tile layers**, including the basemap, zoom to their full tile coverage, which for a basemap is the whole world.
+- **ESRI Image and Map Service** and **WMS** layers cannot be zoomed to, so their button is disabled.
+
+A layer that is a single point, or very small, is zoomed to no closer than its **Zoom Limit**, set on the layer's :ref:`Layer tab <layer_tab>` (zoom level 16 when left blank). The map never zooms to where the layer is hidden by its own **Min Zoom**, **Max Zoom**, **Min Resolution** or **Max Resolution**.
+
 -------------------------
 Map Status and Alerts
 -------------------------
 
-Maps report what they are doing in a stack of messages in the corner of the map itself, rather than leaving a layer that is still working — or has failed — looking like an empty map.
+Maps report what they are doing in messages across the top of the map itself, rather than leaving a layer that is still working — or has failed — looking like an empty map.
 
-- **Loading** (informational): Names every layer currently loading, e.g. ``Loading Flowlines, Depth Grid…``. A plugin layer that reports progress with ``self.send_update(...)`` shows its percentage alongside its name. The message clears itself when the layers settle.
+- **Loading** (informational): Names every layer currently loading, on one line, e.g. ``Loading Flowlines, Depth Grid…``; a list too long for the line is cut short. A plugin layer that reports progress with ``self.send_update(...)`` shows its percentage alongside its name. The message clears itself when the layers settle, and the map's controls stay where they are while it shows.
 - **Failure** (red): Names each layer that failed and why — an unreachable host, an unreadable coordinate system, a file over the size limit, a plugin that is not installed. Dismiss it to get it out of the way; it returns if a later load fails differently. The same message is repeated inside the layer control next to the layer it belongs to.
 
-The layer control lists each layer's failure message beside its visibility checkbox. Loading is reported only by the map's alert stack, since the layer control is collapsed by default.
+The layer control lists each layer's failure message beside its visibility checkbox. Loading is reported only by the map's loading message, since the layer control is collapsed by default.
 
 
