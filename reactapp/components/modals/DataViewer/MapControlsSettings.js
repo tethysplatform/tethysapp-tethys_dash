@@ -21,6 +21,21 @@ const Hint = styled.p`
   margin-bottom: 0.5rem;
 `;
 
+// The lists sit side by side while the editor's column has room for both,
+// and stack on a narrow screen: each is at least LIST_MIN_WIDTH wide, room
+// for its longest choice ("Bottom right") and the menu's arrow. The column is
+// a third of the dialog, so they stack below a window about 1290px wide.
+const Lists = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1rem;
+`;
+
+const LIST_MIN_WIDTH = "10rem";
+const LIST_DIV_PROPS = {
+  style: { flex: `1 1 ${LIST_MIN_WIDTH}`, minWidth: 0 },
+};
+
 // The menu opens on the page body, above the modal (Bootstrap's sits at
 // 1055), rather than inside the editor's column. That column scrolls, so a
 // menu drawn inside it was clipped at its bottom edge and the last options
@@ -78,29 +93,28 @@ const MapControlsSettings = ({
   return (
     <CollapsibleSection title="Map Controls">
       <SectionBody aria-label="Map Controls Settings">
-        <Hint>
-          Where each control sits on the map. Controls that share a corner
-          stack, the first listed here nearest the corner.
-        </Hint>
         {!ready && (
           <Hint>Placement is available once the map preview has loaded.</Hint>
         )}
-        {MAP_CONTROLS.map(({ key, label }) => (
-          <DataSelect
-            key={key}
-            label={label}
-            selectedOption={
-              ready
-                ? findSelectOptionByValue(PLACEMENT_OPTIONS, current[key])
-                : null
-            }
-            onChange={onChange(key)}
-            options={PLACEMENT_OPTIONS}
-            creatable={false}
-            isDisabled={!ready}
-            {...MENU_PORTAL_PROPS}
-          />
-        ))}
+        <Lists data-testid="map-controls-lists">
+          {MAP_CONTROLS.map(({ key, label }) => (
+            <DataSelect
+              key={key}
+              label={label}
+              selectedOption={
+                ready
+                  ? findSelectOptionByValue(PLACEMENT_OPTIONS, current[key])
+                  : null
+              }
+              onChange={onChange(key)}
+              options={PLACEMENT_OPTIONS}
+              creatable={false}
+              isDisabled={!ready}
+              divProps={{ ...LIST_DIV_PROPS, "data-testid": `list-${key}` }}
+              {...MENU_PORTAL_PROPS}
+            />
+          ))}
+        </Lists>
       </SectionBody>
     </CollapsibleSection>
   );

@@ -78,6 +78,22 @@ test("until the map's own placements are known, offers no choice", () => {
   }
 });
 
+test("the lists share a row that wraps, so a narrow column stacks them", () => {
+  renderSettings({ ready: false });
+  const lists = screen.getByTestId("map-controls-lists");
+  expect(lists).toHaveStyle({ display: "flex", flexWrap: "wrap" });
+  for (const key of ["layers", "legend"]) {
+    const list = screen.getByTestId(`list-${key}`);
+    expect(lists).toContainElement(list);
+    // Side by side only while each can be at least 10rem wide.
+    expect(list).toHaveStyle({ flex: "1 1 10rem" });
+  }
+  // The note spans the section, above the row.
+  expect(lists).not.toContainElement(
+    screen.getByText("Placement is available once the map preview has loaded."),
+  );
+});
+
 test("once they are known, the lists are offered without the note", () => {
   renderSettings({ layerControl: true, ready: true });
   expect(
