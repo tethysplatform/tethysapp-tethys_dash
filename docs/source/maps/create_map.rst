@@ -88,6 +88,18 @@ Every member of a group can carry a Linked Extents layer, and a group can have a
 **Limitations.** A map whose view crosses the antimeridian (180° longitude), or contains a pole, may draw a wrong outline or none at all.
 
 
+------------
+Map Controls
+------------
+
+
+The **Map Controls** section, below **Map Extent**, sets where the map's layer control and legend sit. Click its header to open it. Choose a corner for each from the **Layers** and **Legend** lists, **Top left**, **Top right**, **Bottom left** or **Bottom right**, or **Hidden** to leave it off the map. The preview moves the control as soon as you choose.
+
+Controls placed in the same corner stack, with the layer control nearest the corner. When two open controls share a side of the map, each shrinks and scrolls so that both fit. A new map shows the layer control at the bottom right and the legend at the bottom left.
+
+A map from a plugin may choose where its own controls sit, and a choice made here takes precedence over it. For such a map, the section follows the plugin's own inputs, and its lists become available once the map preview has loaded.
+
+
 ----------------
 Map Drawing
 ----------------
@@ -147,17 +159,6 @@ The map's annotation groups are listed in their own **Annotations** section, bel
 - **ESRI Image and Map Service** and **WMS** layers cannot be zoomed to, so their button is disabled.
 
 A layer that is a single point, or very small, is zoomed to no closer than its **Zoom Limit**, set on the layer's :ref:`Layer tab <layer_tab>` (zoom level 16 when left blank). The map never zooms to where the layer is hidden by its own **Min Zoom**, **Max Zoom**, **Min Resolution** or **Max Resolution**.
-
-------------
-Map Controls
-------------
-
-
-On the visualization editor's **Settings** tab, **Map Controls** sets where the map's layer control and legend sit. Choose a corner for each from the **Layers** and **Legend** lists, **Top left**, **Top right**, **Bottom left** or **Bottom right**, or **Hidden** to leave it off the map. The preview moves the control as soon as you choose.
-
-Controls placed in the same corner stack, with the layer control nearest the corner. When two open controls share a side of the map, each shrinks and scrolls so that both fit. A new map shows the layer control at the bottom right and the legend at the bottom left.
-
-A map from a plugin may choose where its own controls sit. A choice made here takes precedence over it.
 
 -------------------------
 Map Status and Alerts

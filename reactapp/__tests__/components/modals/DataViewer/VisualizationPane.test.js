@@ -1510,8 +1510,8 @@ test("Visualization Pane Use Existing Args Map", async () => {
   expect(await screen.findByText("Map")).toBeInTheDocument();
   const layerTable = await screen.findByRole("table");
   expect(layerTable.rows.length).toBe(1); // just header
-  // No layerControl input: Map Controls on the Settings tab places the
-  // layers list. The saved arg is still carried, below, as the legacy default.
+  // No layerControl input: the Map Controls section places the layers list.
+  // The saved arg is still carried, below, as the legacy default.
   expect(screen.queryByText("Layer Control")).not.toBeInTheDocument();
   expect(screen.queryByText("True")).not.toBeInTheDocument();
 
@@ -2507,6 +2507,107 @@ describe("the Map Annotations section", () => {
     ]);
     expect(await screen.findByText("Map Annotations")).toBeInTheDocument();
     expect(order()).toEqual(["First Arg", "Second Arg", "Map Annotations"]);
+  });
+});
+
+describe("the Map Controls section", () => {
+  const annotationEditing = {
+    groups: [],
+    onGroupsChange: jest.fn(),
+    session: null,
+    onSessionChange: jest.fn(),
+    canDraw: true,
+  };
+  const mapControlsEditing = {
+    mapControls: { legend: "top-right" },
+    layerControl: true,
+    ready: true,
+    setSettings: jest.fn(),
+  };
+  const renderArguments = (vizArguments, controls = mapControlsEditing) =>
+    render(
+      createLoadedComponent({
+        children: (
+          // Map Extent's input reads the map context.
+          <MapContextProvider>
+            <VisualizationArguments
+              selectedVizTypeOption={{ value: "Some Map" }}
+              vizArguments={vizArguments}
+              vizInputsValues={{}}
+              handleInputChange={jest.fn()}
+              setShowingSubModal={jest.fn()}
+              gridItemIndex={0}
+              visualizationRef={jest.fn()}
+              annotationEditing={annotationEditing}
+              mapControlsEditing={controls}
+            />
+          </MapContextProvider>
+        ),
+        options: { inDataViewerMode: true },
+      }),
+    );
+  // In document order: the args' labels and the sections' headers.
+  const order = () =>
+    screen
+      .getAllByText(
+        /^(First Arg|Second Arg|Map (Extent|Controls|Annotations|Selection))$/,
+      )
+      .map((element) => element.textContent);
+
+  it("sits right below Map Extent", async () => {
+    renderArguments([
+      { label: "First Arg", name: "first_arg", type: "text" },
+      { label: "map_extent", name: "map_extent", type: "custom-MapExtent" },
+      {
+        label: "mapSelection",
+        name: "mapSelection",
+        type: "custom-MapSelection",
+      },
+      { label: "Second Arg", name: "second_arg", type: "text" },
+    ]);
+    expect(await screen.findByText("Map Controls")).toBeInTheDocument();
+    expect(order()).toEqual([
+      "First Arg",
+      "Map Extent",
+      "Map Controls",
+      "Map Annotations",
+      "Map Selection",
+      "Second Arg",
+    ]);
+  });
+
+  it("follows the inputs of a plugin's map, above Map Annotations", async () => {
+    renderArguments([
+      { label: "First Arg", name: "first_arg", type: "text" },
+      { label: "Second Arg", name: "second_arg", type: "text" },
+    ]);
+    expect(await screen.findByText("Map Controls")).toBeInTheDocument();
+    expect(order()).toEqual([
+      "First Arg",
+      "Second Arg",
+      "Map Controls",
+      "Map Annotations",
+    ]);
+  });
+
+  it("shows the placements it is handed", async () => {
+    renderArguments([{ label: "First Arg", name: "first_arg", type: "text" }]);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Map Controls" }),
+    );
+    expect(screen.getByText("Top right")).toBeInTheDocument();
+    expect(screen.getByText("Bottom right")).toBeInTheDocument();
+  });
+
+  it("is not offered for a visualization that is not a map", async () => {
+    renderArguments(
+      [{ label: "First Arg", name: "first_arg", type: "text" }],
+      null,
+    );
+    expect(await screen.findByText("First Arg")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Map Controls" }),
+    ).not.toBeInTheDocument();
   });
 });
 

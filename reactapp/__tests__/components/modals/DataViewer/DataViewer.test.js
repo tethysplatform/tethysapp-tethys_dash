@@ -929,8 +929,12 @@ test("Dashboard Viewer Modal Map hides its layers list from Map Controls", async
   fireEvent.click(baseMapOption);
 
   // A new map shows its layers list bottom right, as the old checkbox
-  // defaulted to; Map Controls is where it is hidden now.
-  fireEvent.click(await screen.findByText("Settings"));
+  // defaulted to; the Map Controls section is where it is hidden now.
+  fireEvent.click(
+    within(visualizationTabContent).getByRole("button", {
+      name: "Map Controls",
+    }),
+  );
   const mapControls = await screen.findByLabelText("Map Controls Settings");
   expect(within(mapControls).getByText("Bottom right")).toBeInTheDocument();
   await selectEvent.select(

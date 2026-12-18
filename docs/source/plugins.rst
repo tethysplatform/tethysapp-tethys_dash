@@ -1132,7 +1132,7 @@ configurations for configs and layers.
 
         {"layers": "top-right", "legend": "hidden"}
 
-      A control left out, or given a value not in that list, sits where it otherwise would: the layer control at the bottom right when ``layerControl`` is true and hidden when it is not, the legend at the bottom left. A dashboard author's choice under **Map Controls** on the Settings tab takes precedence, control by control.
+      A control left out, or given a value not in that list, sits where it otherwise would: the layer control at the bottom right when ``layerControl`` is true and hidden when it is not, the legend at the bottom left. A dashboard author's choice in the map's **Map Controls** section takes precedence, control by control.
     - **map_extent** (optional): The extent the map opens at, and the linked view group it belongs to. Either a bare extent string, or an object: ::
 
         {"extent": "-14471534, 2273031, -6679169, 7361866", "viewGroup": "Basins"}

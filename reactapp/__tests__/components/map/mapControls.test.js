@@ -3,11 +3,23 @@ import {
   MAP_CONTROL_KEYS,
   MAP_CONTROL_PLACEMENTS,
   MAP_CONTROL_PLACEMENT_LABELS,
+  builtInMapLayerControl,
   groupMapControlsByCorner,
   isMapControlPlacement,
   mapControlsPropType,
   resolveMapControls,
 } from "components/map/mapControls";
+
+describe("builtInMapLayerControl", () => {
+  test.each([
+    ["ticked", { layerControl: true }, true],
+    ["unticked", { layerControl: false }, false],
+    ["saved without the checkbox", { baseMap: "x" }, true],
+    ["with no args at all", undefined, true],
+  ])("a built-in map %s shows its layers list: %s", (_, args, expected) => {
+    expect(builtInMapLayerControl(args)).toBe(expected);
+  });
+});
 
 describe("resolveMapControls", () => {
   test.each([

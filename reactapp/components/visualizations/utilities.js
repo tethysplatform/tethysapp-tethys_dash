@@ -7,6 +7,7 @@ import {
   isPreset,
 } from "components/inputs/dateUtils";
 import { format } from "date-fns";
+import { builtInMapLayerControl } from "components/map/mapControls";
 import {
   applyTransform,
   parseVariableToken,
@@ -550,10 +551,7 @@ export async function getVisualization({
     setVizData({
       baseMap: itemData.args.baseMap,
       layers,
-      // Every built-in map saved while the editor had a layerControl checkbox
-      // carries it, true unless unticked. One made since has none, and gets
-      // what the checkbox defaulted to: the layers list, bottom right.
-      layerControl: itemData.args.layerControl ?? true,
+      layerControl: builtInMapLayerControl(itemData.args),
       map_extent: itemData.args.map_extent,
       mapConfig: itemData.args.mapConfig,
       mapDrawing: itemData.args.mapDrawing,

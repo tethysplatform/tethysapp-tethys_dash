@@ -17,7 +17,6 @@ const TestingComponent = ({
   vizInputsValues = {},
   currentSettings = {},
   vizType,
-  vizData,
 }) => {
   const [settings, setSettings] = useState(currentSettings);
   const visualizationRef = useRef(visualizationRefElement);
@@ -31,7 +30,6 @@ const TestingComponent = ({
         visualizationRef={visualizationRef}
         vizInputsValues={vizInputsValues}
         vizType={vizType}
-        vizData={vizData}
       />
       <p data-testid="settings">{JSON.stringify(settings)}</p>
     </>
@@ -71,7 +69,7 @@ test("Settings Pane", async () => {
   ).toBeInTheDocument();
 });
 
-test("a map gets Map Controls, from its plugin's placements, and no load warning", async () => {
+test("a map's Settings tab has neither Map Controls nor the load warning", async () => {
   render(
     createLoadedComponent({
       children: (
@@ -79,10 +77,6 @@ test("a map gets Map Controls, from its plugin's placements, and no load warning
           vizType="map"
           // An OpenLayers map, not an element: no tagName, no plotly class.
           visualizationRefElement={{}}
-          vizData={{
-            layerControl: false,
-            mapControls: { legend: "top-right" },
-          }}
         />
       ),
       options: { inDataViewerMode: true },
@@ -90,21 +84,17 @@ test("a map gets Map Controls, from its plugin's placements, and no load warning
   );
 
   expect(
-    await screen.findByLabelText("Map Controls Settings"),
+    await screen.findByLabelText("Refresh Rate (Minutes) Input"),
   ).toBeInTheDocument();
-  expect(screen.getByText("Top right")).toBeInTheDocument();
-  expect(screen.getByText("Hidden")).toBeInTheDocument();
+  // Map Controls is in the Visualization tab, below Map Extent.
+  expect(
+    screen.queryByRole("button", { name: "Map Controls" }),
+  ).not.toBeInTheDocument();
   expect(
     screen.queryByText(
       "Visualization must be loaded to change additional settings.",
     ),
   ).not.toBeInTheDocument();
-
-  await selectEvent.select(screen.getByLabelText("layers"), ["Top left"], {
-    // The menu opens on the page body, outside the pane.
-    container: document.body,
-  });
-  await expectSettings('"mapControls":{"layers":"top-left"}');
 });
 
 test("Settings Pane with visualizationRef Element", async () => {
@@ -875,7 +865,6 @@ TestingComponent.propTypes = {
   currentSettings: PropTypes.object,
   vizInputsValues: PropTypes.arrayOf(PropTypes.object),
   vizType: PropTypes.string,
-  vizData: PropTypes.object,
 };
 
 test("Hide Scrollbar is offered for a Text visualization and toggles the setting", async () => {

@@ -48,6 +48,17 @@ export const MAP_CONTROLS = [
 
 export const MAP_CONTROL_KEYS = MAP_CONTROLS.map((control) => control.key);
 
+/**
+ * A built-in map's legacy `layerControl`, from its args. Every map saved while
+ * the editor had a Layer Control checkbox carries it, true unless unticked;
+ * one made since has none, and gets what the checkbox defaulted to: the layers
+ * list shown. The map and the editor's Map Controls section both read it here,
+ * so a choice is always measured against what the map draws.
+ */
+export function builtInMapLayerControl(args) {
+  return args?.layerControl ?? true;
+}
+
 /** Whether `value` is a placement this version knows. */
 export function isMapControlPlacement(value) {
   return MAP_CONTROL_PLACEMENTS.includes(value);
