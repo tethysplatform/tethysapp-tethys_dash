@@ -24,8 +24,10 @@ export const MAP_CONTROL_PLACEMENT_LABELS = {
 
 /**
  * The controls a map can place, in stacking order: controls sharing a corner
- * are drawn in this order, the first one nearest the corner. A new control is
- * one entry here.
+ * are drawn in this order, the first one nearest the corner. A new control
+ * whose default is a fixed corner is one entry here; one whose default depends
+ * on the map, as the layers list's does on `layerControl`, also needs that
+ * input passed to resolveMapControls by its callers.
  *
  * `defaultPlacement` is where a control sits when neither the dashboard nor
  * the plugin says, and reproduces where it sat before placement could be

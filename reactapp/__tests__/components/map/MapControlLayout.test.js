@@ -153,14 +153,18 @@ test("a status lies over the corners, out of the flow", () => {
   const top = screen.getByTestId("map-top-row");
   expect(top).toContainElement(row);
   expect(top).toHaveStyle("position: relative");
-  expect(cssOf(screen.getByTestId("map-control-layout"))).not.toMatch(
-    /[{;]gap:/,
-  );
+  // Each absence below is checked against rules that were found: a lookup
+  // that matched nothing would pass a bare not.toMatch.
+  const overlayCss = cssOf(screen.getByTestId("map-control-layout"));
+  expect(overlayCss).toMatch(/position:\s*absolute/);
+  expect(overlayCss).not.toMatch(/[{;]gap:/);
   CORNERS.forEach((corner) => expect(group(corner)).not.toContainElement(row));
   // Under the controls, whose slots stack above it whatever the control sets
   // for itself, and passing the pointer to the map: it can never hide a
   // control or take its clicks.
-  expect(cssOf(row)).not.toMatch(/z-index/);
+  const rowCss = cssOf(row);
+  expect(rowCss).toMatch(/pointer-events:\s*none/);
+  expect(rowCss).not.toMatch(/z-index/);
   const slot = screen.getByTestId("map-control-slot-layers");
   expect(slot).toHaveStyle("position: relative");
   expect(slot).toHaveStyle("z-index: 1");
