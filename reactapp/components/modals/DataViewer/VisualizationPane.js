@@ -36,6 +36,8 @@ import TooltipButton from "components/buttons/TooltipButton";
 import { BsSearch } from "react-icons/bs";
 import VisualizationSelector from "components/modals/DataViewer/VisualizationSelector";
 import { useAppTourContext } from "components/contexts/AppTourContext";
+import { MapAnnotations } from "components/inputs/custom/MapAnnotations";
+import { annotationEditingPropType } from "components/map/useAnnotationEditing";
 import "components/modals/wideModal.css";
 
 const DropdownDiv = styled.div`
@@ -52,6 +54,12 @@ const FlexDiv = styled.div`
   width: 100%;
 `;
 
+// Spaced as DataInput spaces the inputs above it.
+const SectionDiv = styled.div`
+  padding-bottom: 1rem;
+  margin-right: 1rem;
+`;
+
 export const VisualizationArguments = ({
   selectedVizTypeOption,
   vizArguments,
@@ -61,6 +69,7 @@ export const VisualizationArguments = ({
   gridItemIndex,
   visualizationRef,
   secretPlace,
+  annotationEditing,
 }) => {
   const renderInput = useCallback(
     (obj, key) => {
@@ -155,7 +164,31 @@ export const VisualizationArguments = ({
     return null;
   }
 
-  const VizArgs = vizArguments.flatMap((arg) => renderArgs(arg));
+  // A map's Map Annotations section sits just above Map Selection, or after
+  // the inputs of a plugin's map, which has none. The groups are settings,
+  // not args, so a plugin's map has them too.
+  const annotationSection = annotationEditing && (
+    <SectionDiv key="map-annotations">
+      <MapAnnotations
+        groups={annotationEditing.groups}
+        onGroupsChange={annotationEditing.onGroupsChange}
+        onSessionChange={annotationEditing.onSessionChange}
+        canDraw={annotationEditing.canDraw}
+      />
+    </SectionDiv>
+  );
+  const mapSelectionAt = vizArguments.findIndex(
+    (arg) => arg.type === "custom-MapSelection",
+  );
+  const VizArgs = vizArguments.flatMap((arg, index) => [
+    ...(annotationSection && index === mapSelectionAt
+      ? [annotationSection]
+      : []),
+    ...renderArgs(arg),
+  ]);
+  if (annotationSection && mapSelectionAt === -1) {
+    VizArgs.push(annotationSection);
+  }
   return VizArgs;
 };
 
@@ -183,6 +216,7 @@ function VisualizationPane({
   visualizationRef,
   setShowingSubModal,
   requestId,
+  annotationEditing,
 }) {
   const [showVisualizationSelectorModal, setShowVisualizationSelectorModal] =
     useState(false);
@@ -522,6 +556,7 @@ function VisualizationPane({
         gridItemIndex={gridItemIndex}
         visualizationRef={visualizationRef}
         secretPlace={secretPlace}
+        annotationEditing={annotationEditing}
       />
 
       {showVisualizationSelectorModal && (
@@ -556,6 +591,9 @@ VisualizationArguments.propTypes = {
     layer: PropTypes.string,
     source: PropTypes.string,
   }),
+  // The map's annotation groups and their writers, for the Map Annotations
+  // section, or null. See useAnnotationEditing.
+  annotationEditing: annotationEditingPropType,
 };
 
 VisualizationPane.propTypes = {
@@ -580,6 +618,10 @@ VisualizationPane.propTypes = {
   ]),
   setShowingSubModal: PropTypes.func,
   requestId: PropTypes.string,
+  // The map's annotation groups and their writers, or null when the
+  // visualization is not a map or is in a popup layout. See
+  // useAnnotationEditing.
+  annotationEditing: annotationEditingPropType,
 };
 
 export default memo(VisualizationPane);

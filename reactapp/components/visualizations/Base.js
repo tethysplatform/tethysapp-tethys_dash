@@ -39,6 +39,7 @@ import Spinner from "react-bootstrap/Spinner";
 import { WebsocketContext } from "components/contexts/WebSocketContext";
 import ProgressBar from "react-bootstrap/ProgressBar";
 import LiveChat from "components/visualizations/LiveChat";
+import { annotationEditingPropType } from "components/map/useAnnotationEditing";
 
 const StyledSpinner = styled(Spinner)`
   margin: auto;
@@ -107,6 +108,18 @@ const FeaturePendingHint = styled.div`
   word-break: break-word;
 `;
 
+// A copy of a value through its arrays and plain objects; anything else, a
+// Date say, is the same value.
+const copyPlain = (value) => {
+  if (Array.isArray(value)) return value.map(copyPlain);
+  if (value && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, copyPlain(item)]),
+    );
+  }
+  return value;
+};
+
 export const Visualization = memo(
   ({
     vizRef,
@@ -116,6 +129,7 @@ export const Visualization = memo(
     progressMessage,
     dataviewerViz,
     refreshCount,
+    annotationEditing,
   }) => {
     if (progressMessage && vizType === "loader") {
       const msgObj = JSON.parse(progressMessage);
@@ -210,6 +224,11 @@ export const Visualization = memo(
             mapConfig={vizData.mapConfig}
             mapDrawing={vizData.mapDrawing}
             mapSelection={vizData.mapSelection}
+            // From the settings, not the fetched data: annotation groups are
+            // dashboard-authored, so a plugin map gets them too, and editing
+            // them changes no args and so fetches nothing.
+            annotationGroups={vizMetadata?.annotations}
+            annotationEditing={annotationEditing}
             dataviewerViz={dataviewerViz}
             refreshCount={refreshCount}
           />
@@ -526,7 +545,13 @@ const BaseVisualization = () => {
       }
       itemData.args = updatedGridItemArgs;
       itemData.requestId = requestId.current;
-      gridItemArgsWithVariableInputs.current = updatedGridItemArgs;
+      // A copy of its own: the args go on to the visualization, which may
+      // write into them -- the built-in map's layer pass sets each layer's
+      // zIndex and swaps a stored style file for the style it names. Kept
+      // as the same objects, the next comparison would read that as the args
+      // having changed, refetch on every variable change, and hand the map
+      // new layers, which it rebuilds and downloads again.
+      gridItemArgsWithVariableInputs.current = copyPlain(updatedGridItemArgs);
       gridItemSourceFetched.current = gridItemSource;
       customMessages.current = customMessaging;
       secretStateFetched.current = secretState;
@@ -607,6 +632,9 @@ Visualization.propTypes = {
   // Forwarded to MapVisualization so dynamic_map_layer plugins can force
   // a re-fetch even when their args are unchanged.
   refreshCount: PropTypes.number,
+  // The data viewer's annotation editing for a map preview; never given on the
+  // dashboard. See map/useAnnotationEditing.js.
+  annotationEditing: annotationEditingPropType,
 };
 
 // Custom comparison function for BaseVisualization

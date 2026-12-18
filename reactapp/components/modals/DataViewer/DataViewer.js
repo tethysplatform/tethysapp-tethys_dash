@@ -42,6 +42,7 @@ import {
 } from "components/map/viewGroup";
 import { v4 as uuidv4 } from "uuid";
 import { WebsocketContext } from "components/contexts/WebSocketContext";
+import useAnnotationEditing from "components/map/useAnnotationEditing";
 import "components/modals/wideModal.css";
 import "components/modals/DataViewer/DataViewer.css";
 
@@ -186,12 +187,6 @@ export function DataViewerContent({
   setShowGridItemMessage,
 }) {
   const mapContext = useMapContext();
-  // A static image's extent or a layer's annotations being edited on the
-  // preview map. Only the map and its own Done/Cancel stay on screen, so the
-  // author is never offered the visualization's inputs or Save mid-edit.
-  const editingOnMap = Boolean(
-    mapContext?.extentDrawMode || mapContext?.annotationEditSession,
-  );
   const {
     gridItemSource,
     gridItemArgsString,
@@ -202,7 +197,8 @@ export function DataViewerContent({
   const { visualizations } = useContext(AppContext);
   const { discardPendingSecrets } = useContext(LayoutContext);
   const discardSecretsEntered = useDiscardSecretsEntered();
-  const { tabs, getActiveTab, updateTab, updateTabs } = useContext(TabContext);
+  const { tabs, activeTabId, getActiveTab, updateTab, updateTabs } =
+    useContext(TabContext);
   // --- Initialization logic for visualization states ---
   let initialSelectedVizTypeOption = findVisualizationBySource(
     visualizations,
@@ -255,6 +251,28 @@ export function DataViewerContent({
   const [settings, setSettings] = useState(gridMetadata);
   const [tabKey, setTabKey] = useState("visualization");
   const requestId = useRef(uuidv4());
+
+  // A map's annotations: listed in the Visualization tab's Map Annotations
+  // section and drawn on the preview. Their edits are settings like any other
+  // here: this Save keeps them and Close discards them. The section is there
+  // for any map visualization outside a popup layout, from the moment it is
+  // picked; drawing waits for the preview to load as a map (a new map has no
+  // preview until its basemap is chosen), and stands aside while a static
+  // image's extent is being drawn.
+  const annotationEditing = useAnnotationEditing({
+    settings,
+    setSettings,
+    offered:
+      selectedVizTypeOption?.type === "map" && activeTabId !== POPUP_TAB_ID,
+    canDraw: vizType === "map" && !mapContext?.extentDrawMode,
+  });
+
+  // A static image's extent or an annotation group being drawn on the preview
+  // map. Only the map and its own Done/Cancel stay on screen, so the author is
+  // never offered the visualization's inputs or Save mid-edit.
+  const editingOnMap = Boolean(
+    mapContext?.extentDrawMode || annotationEditing?.session,
+  );
 
   function saveChanges(e) {
     e.preventDefault();
@@ -444,7 +462,14 @@ export function DataViewerContent({
     <Modal
       show={showModal}
       onHide={activeAppTour ? closeAndSetAppTour : closeWithoutSaving}
-      keyboard={!editingOnMap}
+      // While the map is being edited, Save and Close are hidden until its
+      // own Done or Cancel, so neither Escape nor a click beside the dialog
+      // may close it and throw that work away. Escape is refused quietly: the
+      // map's editors use it, and it is no attempt to leave.
+      onEscapeKeyDown={
+        editingOnMap ? (event) => event.preventDefault() : undefined
+      }
+      backdrop={editingOnMap ? "static" : true}
       className="dataviewer"
       dialogClassName="semiWideModalDialog"
       style={showingSubModal && { zIndex: 1050 }}
@@ -498,6 +523,7 @@ export function DataViewerContent({
                       visualizationRef={visualizationRef}
                       setShowingSubModal={setShowingSubModal}
                       requestId={requestId.current}
+                      annotationEditing={annotationEditing}
                     />
                   </Tab>
                   <Tab
@@ -562,6 +588,7 @@ export function DataViewerContent({
                     variableInputDateFormats,
                   })}
                   progressMessage={getMessageForRequest(requestId.current)}
+                  annotationEditing={annotationEditing}
                 />
               )}
             </StyledVizCol>

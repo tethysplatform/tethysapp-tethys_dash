@@ -123,11 +123,14 @@ const zoomsOnChange = (layer) => {
  * input change alike, so each new set of layers is sorted here, before the
  * rebuild. A ticked layer owes a zoom on the map's first load, and when a
  * variable input changed what its source resolves to. What is recorded is
- * the resolved source the zoom is for, under the layer's name. The zoom
- * happens when MapComponent adds a layer built from that source, through the
- * returned `onLayerAdded`. It is matched by name and source rather than by
- * config object because a popup map is handed copies, and because the source
- * tells a build superseded by a newer change from the one that replaced it.
+ * the resolved source the zoom is for, under the layer's name, with every
+ * source it was owed for at the same stamp. The zoom happens when MapComponent
+ * adds a layer built from one of them, through the returned `onLayerAdded`. It
+ * is matched by name and source rather than by config object because a popup
+ * map is handed copies, and because the source tells a build superseded by a
+ * newer change from the one that replaced it. Earlier sources at the same
+ * stamp count because the layer pass hands the map, for a layer that arrives
+ * unchanged, the config it prepared before.
  *
  * A fit waits for the layer's data, and lands only if the layer's stamp is
  * still the one the zoom was owed for: a quick second change must not be
@@ -157,8 +160,8 @@ export function useStaticLayerZoom({
   // Layer name to the stamp and resolved source of each ticked layer last
   // seen. Null until the map's first layers, which are its first load.
   const seenRef = useRef(null);
-  // Layer name to the resolved source whose build zooms the map, and the
-  // stamp the zoom was owed for.
+  // Layer name to the resolved source whose build zooms the map, the stamp
+  // the zoom was owed for, and every source it was owed for at that stamp.
   const owedRef = useRef(new Map());
   // Layer name to what drops a zoom waiting for the map's size to settle.
   const waitsRef = useRef(new Map());
@@ -186,7 +189,16 @@ export function useStaticLayerZoom({
       if (firstLoad || stillOwed || changed) {
         // The source as resolved now: a refresh can move a relative date in
         // it, and the build that delivers the zoom is built from this one.
-        owed.set(name, { source, stamp });
+        // Or from one it was owed for before at this stamp: the layer pass
+        // hands the map, for a layer that arrives unchanged, the config it
+        // prepared before (`lastPass` in visualizations/Map.js), whose
+        // source no longer equals this one once a file is resolved into it.
+        const earlier = owedRef.current.get(name);
+        const owedFor =
+          stillOwed && same(earlier.stamp, stamp)
+            ? earlier.owedFor
+            : new WeakSet();
+        owed.set(name, { source, stamp, owedFor: owedFor.add(source) });
       }
     });
     waitsRef.current.forEach((drop, name) => {
@@ -213,7 +225,10 @@ export function useStaticLayerZoom({
     (_olLayer, layerConfig) => {
       const name = layerConfig?.props?.name;
       const owed = owedRef.current.get(name);
-      if (!owed || !same(owed.source, layerConfig.props.source)) return;
+      const source = layerConfig?.props?.source;
+      if (!owed || !(same(owed.source, source) || owed.owedFor.has(source))) {
+        return;
+      }
       owedRef.current.delete(name);
       const map = mapRef.current;
       const isCurrent = () => {

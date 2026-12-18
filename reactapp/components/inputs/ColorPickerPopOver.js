@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import ColorPicker from "components/inputs/ColorPicker";
 import Overlay from "react-bootstrap/Overlay";
@@ -34,9 +34,41 @@ const ColorPickerPopover = ({
   containerRef,
   divProps,
   hideLabel = false,
+  onClose,
+  onChangeComplete,
+  flip = false,
 }) => {
   const divTarget = useRef(null);
   const [showColorPopover, setShowColorPopover] = useState(false);
+  // Read by `close`: one click on the swatch can close the picker twice --
+  // the swatch's own handler, then the overlay's root close for a click
+  // outside it -- and `onClose` must fire once.
+  const openRef = useRef(false);
+  openRef.current = showColorPopover;
+  const close = () => {
+    if (!openRef.current) return;
+    openRef.current = false;
+    setShowColorPopover(false);
+    onClose?.();
+  };
+  const closeRef = useRef(close);
+  closeRef.current = close;
+
+  // Escape closes the open picker, and only the picker. The key goes to
+  // whatever has the focus, which after a press on the swatch (it cannot
+  // take the focus) is often the dialog the picker sits in -- whose own
+  // Escape would close the dialog too. So it is taken here, before anything
+  // else sees it, for as long as the picker is open.
+  useEffect(() => {
+    if (!showColorPopover) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      closeRef.current();
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [showColorPopover]);
 
   return (
     <FlexDiv {...divProps}>
@@ -51,7 +83,7 @@ const ColorPickerPopover = ({
       <ColorSwatch
         ref={divTarget}
         aria-label={`${label} color popover square`}
-        onClick={() => setShowColorPopover(!showColorPopover)}
+        onClick={() => (showColorPopover ? close() : setShowColorPopover(true))}
         $color={color || "#cccccc"}
         title={`Click to change ${label.toLowerCase()} color`}
       />
@@ -60,8 +92,9 @@ const ColorPickerPopover = ({
         target={divTarget.current}
         show={showColorPopover}
         placement="right"
+        flip={flip}
         rootClose
-        onHide={() => setShowColorPopover(false)}
+        onHide={close}
       >
         <Popover className="color-picker-popover">
           <StyledPopoverBody>
@@ -69,6 +102,7 @@ const ColorPickerPopover = ({
               hideInput={["rgb", "hsv"]}
               color={pickerColor || color || "#cccccc"}
               onChange={onChange}
+              onChangeComplete={onChangeComplete}
             />
           </StyledPopoverBody>
         </Popover>
@@ -89,6 +123,16 @@ ColorPickerPopover.propTypes = {
   divProps: PropTypes.object,
   // Hide the visible label text; the accessible name is unaffected.
   hideLabel: PropTypes.bool,
+  // Called when the picker closes, for a caller that keeps one change per
+  // pick rather than one per step of a drag through the colors.
+  onClose: PropTypes.func,
+  // Called once each drag or click in the picker is let go, with the color
+  // picked, and when its HEX field is left, for a caller that should take
+  // each pick as it is made.
+  onChangeComplete: PropTypes.func,
+  // Open on the left instead when the right has no room for the picker.
+  // Off by default: placement is otherwise always to the right.
+  flip: PropTypes.bool,
 };
 
 export default ColorPickerPopover;

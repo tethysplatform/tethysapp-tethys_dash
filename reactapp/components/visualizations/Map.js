@@ -10,6 +10,8 @@ import {
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { isDecorationLayerEntry } from "components/map/decorationLayers";
+import { buildAnnotationGroupLayers } from "components/map/annotationGroups";
+import { annotationEditingPropType } from "components/map/useAnnotationEditing";
 import MapComponent from "components/map/Map";
 import AttributeValue from "components/map/AttributeValue";
 import HoverTooltip, {
@@ -339,13 +341,57 @@ const MapVisualization = ({
   mapExtent,
   mapDrawing,
   mapSelection,
-  layers,
+  layers: savedLayers,
+  annotationGroups,
+  annotationEditing,
   visualizationRef,
   baseMap,
   layerControl,
   dataviewerViz,
   refreshCount,
 }) => {
+  // The map's annotation groups, drawn as decoration layers after its own
+  // layers so annotations always sit on top. Keyed on the groups' content:
+  // the data viewer rebuilds its settings object on every render, and a new
+  // `layers` array each time would rerun every effect that depends on it.
+  // With no groups, `layers` is the saved array itself, untouched; while the
+  // saved layers have not arrived it stays undefined, which the layer pass
+  // waits on, rather than publishing the annotations alone and then again.
+  const annotationGroupsKey = JSON.stringify(annotationGroups ?? null);
+  const annotationLayers = useMemo(
+    () => buildAnnotationGroupLayers(annotationGroups),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [annotationGroupsKey],
+  );
+  const layers = useMemo(
+    () =>
+      savedLayers && annotationLayers.length > 0
+        ? [...savedLayers, ...annotationLayers]
+        : savedLayers,
+    [savedLayers, annotationLayers],
+  );
+  // The layers as they arrived, which the layer pass compares the next ones
+  // with. The pass writes into the configs it prepares -- each layer's
+  // zIndex, its resolved files -- so comparing with those would find a change
+  // in the next fetch even when nothing changed, and hand the map new configs
+  // that rebuild every vector layer. Copied here, during render and before
+  // any pass has touched them: the saved layers once per fetch, the groups'
+  // layers once per change, since an annotation edit reuses the saved ones.
+  const pristineSavedLayers = useMemo(
+    () => savedLayers && JSON.parse(JSON.stringify(savedLayers)),
+    [savedLayers],
+  );
+  const pristineAnnotationLayers = useMemo(
+    () => JSON.parse(JSON.stringify(annotationLayers)),
+    [annotationLayers],
+  );
+  const pristineLayers = useMemo(
+    () =>
+      pristineSavedLayers && pristineAnnotationLayers.length > 0
+        ? [...pristineSavedLayers, ...pristineAnnotationLayers]
+        : pristineSavedLayers,
+    [pristineSavedLayers, pristineAnnotationLayers],
+  );
   const [mapLegend, setMapLegend] = useState();
   const [mapLayers, setMapLayers] = useState();
   // Which layers are still being prepared (style fetch, raster header read).
@@ -379,6 +425,10 @@ const MapVisualization = ({
   const mapSelectionRef = useRef(resolvedMapSelection);
   mapSelectionRef.current = resolvedMapSelection;
   const currentLayers = useRef([]);
+  // The layers the latest full pass started preparing, by position, beside
+  // the copies of them as they arrived, and whether it had a base map (see
+  // the pass).
+  const lastPass = useRef({ pristine: [], layers: [], withBaseMap: false });
   const currentBaseMap = useRef();
   const currentRefreshCount = useRef(refreshCount);
   // Whether the configs on the map are the ones the latest layer pass
@@ -443,7 +493,11 @@ const MapVisualization = ({
   const { gridItemUUID } = useContext(GridItemContext) ?? {};
   const mapContextValue = useMapContext();
   const extentDrawMode = mapContextValue?.extentDrawMode ?? null;
-  const annotationEditSession = mapContextValue?.annotationEditSession ?? null;
+  // Whether an annotation group is being drawn on the data viewer's preview.
+  const annotationSessionOpen = Boolean(annotationEditing?.session);
+  // Read by onMapClick, which MapComponent binds only when the layers change.
+  const annotationSessionOpenRef = useRef(annotationSessionOpen);
+  annotationSessionOpenRef.current = annotationSessionOpen;
 
   const safeActiveFeatureIndex =
     popupContent && popupContent.length > 0
@@ -459,7 +513,7 @@ const MapVisualization = ({
   const showModal =
     !modalDismissed &&
     !extentDrawMode &&
-    !annotationEditSession &&
+    !annotationSessionOpen &&
     hasModalPopup(activeFeature);
   const activeModalFeature = showModal ? activeFeature : null;
 
@@ -522,13 +576,26 @@ const MapVisualization = ({
     }
   }, [cancelHover]);
 
+  // Opening an annotation session clears what an earlier click left on the
+  // map -- its popup, outline and pin -- so none of it sits over the drawing,
+  // and none of it can be acted on while clicks belong to the editor.
+  useEffect(() => {
+    if (!annotationSessionOpen) return;
+    dismissPopupBeforeSwap();
+    if (markerLayer.current) {
+      visualizationRef.current?.removeLayer(markerLayer.current);
+      markerLayer.current = null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [annotationSessionOpen]);
+
   // No tooltip while an extent is being drawn or annotations edited: the
   // pointer is doing something else. One already up comes down as the mode
   // starts, rather than waiting for the next move.
   useEffect(() => {
-    hoverBlockedRef.current = Boolean(extentDrawMode || annotationEditSession);
+    hoverBlockedRef.current = Boolean(extentDrawMode || annotationSessionOpen);
     if (hoverBlockedRef.current) cancelHover();
-  }, [extentDrawMode, annotationEditSession, cancelHover]);
+  }, [extentDrawMode, annotationSessionOpen, cancelHover]);
 
   const { getMessageForRequest } = useContext(WebsocketContext) ?? {};
   const mapExtentVariable = readViewGroupSettings(mapExtent).variable;
@@ -943,7 +1010,7 @@ const MapVisualization = ({
   useEffect(() => {
     const updateLayers = async () => {
       const layersChanged =
-        layers && !valuesEqual(layers, currentLayers.current);
+        layers && !valuesEqual(pristineLayers, currentLayers.current);
       const baseMapChanged = !valuesEqual(baseMap, currentBaseMap.current);
       // A refresh prepares every layer again from its saved config, and the
       // map rebuilds the vector layers, so one drawn from a URL or a feature
@@ -956,7 +1023,7 @@ const MapVisualization = ({
         const previousBaseMap = currentBaseMap.current;
         currentBaseMap.current = baseMap;
         currentRefreshCount.current = refreshCount;
-        currentLayers.current = JSON.parse(JSON.stringify(layers));
+        currentLayers.current = pristineLayers;
         const newMapLegend = [];
 
         const baseMapLayer = baseMap ? getBaseMapLayer(baseMap) : null;
@@ -1011,6 +1078,7 @@ const MapVisualization = ({
           swapBaseMap();
           return;
         }
+
         layerPass.current += 1;
         const pass = layerPass.current;
         layersPublished.current = false;
@@ -1025,13 +1093,41 @@ const MapVisualization = ({
           swapBaseMap();
         }
 
+        // A layer that arrives unchanged since the last pass goes to the map
+        // as the config that pass prepared, as in the base map swap above:
+        // the map rebuilds a vector layer, refetching its features, unless
+        // handed the object it built it from. A pass runs when any one layer changes, an
+        // annotation included, and a refetch brings every layer as a new
+        // object -- a plugin layer's args unresolved, so a variable both it
+        // and an annotation use brought nothing else new. Layers are matched
+        // by position: one added, moved or removed ahead of the rest rebuilds
+        // them, as before. Not on a refresh, which is meant to rebuild them,
+        // nor when the base map comes or goes, which renumbers every layer's
+        // zIndex, and the map gives a layer it keeps no new zIndex.
+        const previous = lastPass.current;
+        const withBaseMap = Boolean(baseMapLayer);
+        const passLayers =
+          refreshed || withBaseMap !== previous.withBaseMap
+            ? layers
+            : layers.map((layer, index) =>
+                index < previous.layers.length &&
+                valuesEqual(pristineLayers[index], previous.pristine[index])
+                  ? previous.layers[index]
+                  : layer,
+              );
+        lastPass.current = {
+          pristine: pristineLayers ?? [],
+          layers: passLayers ?? [],
+          withBaseMap,
+        };
+
         // Prepared in parallel. These are independent per layer -- each awaits
         // its own network reads and mutates only its own config -- so the wall
         // clock was the sum of every layer's latency for no reason. Order is
         // preserved by assembling the legend from the original array afterwards.
         setLayerPrepStatus(
           Object.fromEntries(
-            layers
+            passLayers
               .map((layer) => layer.configuration?.props?.name)
               .filter(Boolean)
               .map((name) => [name, { state: "loading" }]),
@@ -1044,7 +1140,7 @@ const MapVisualization = ({
             return rest;
           });
         await Promise.all(
-          layers.map(async (layer) => {
+          passLayers.map(async (layer) => {
             try {
               await loadLayerJSONs(layer, uuid);
             } finally {
@@ -1059,7 +1155,7 @@ const MapVisualization = ({
         // shapefile is on screen while a slow raster is still reading its
         // header. Waiting for every layer first made the map only as quick as
         // its slowest layer, which is what this barrier used to be.
-        const newMapLayers = layers.map((layer) => layer.configuration);
+        const newMapLayers = passLayers.map((layer) => layer.configuration);
         if (baseMapLayer) {
           newMapLayers.unshift(baseMapLayer);
         }
@@ -1083,14 +1179,14 @@ const MapVisualization = ({
         // A runtime raster is skipped: it has no file until its plugin runs,
         // and its range is resolved per fetch by the runtime fetcher instead.
         await Promise.all(
-          layers.map((layer) =>
+          passLayers.map((layer) =>
             isRuntimeRasterConfig(layer.configuration)
               ? undefined
               : applyAutoRamp(layer.configuration),
           ),
         );
 
-        for (const layer of layers) {
+        for (const layer of passLayers) {
           if (hasLegend(layer.legend)) {
             if (
               layer.legend === "default" &&
@@ -1367,6 +1463,9 @@ const MapVisualization = ({
 
     // istanbul ignore next
     if (drawing.current || isProcessing) return;
+    // A click while annotations are being drawn belongs to the editor: it
+    // must not drop a pin, query layers or open a popup.
+    if (annotationSessionOpenRef.current) return;
 
     // Compute the queryable layer set FIRST, before any side effects. If
     // nothing is click-eligible (e.g., the map has only hover-tagged
@@ -2038,6 +2137,7 @@ const MapVisualization = ({
         runtimeLayerState={runtimeLayerState}
         layerPrepStatus={layerPrepStatus}
         runtimeLayerFetchStatus={runtimeLayerFetchStatus}
+        annotationEditing={annotationEditing}
       />
       <PopupModal
         show={!!activeModalFeature}
@@ -2093,6 +2193,18 @@ MapVisualization.propTypes = {
       configuration: configurationPropType,
     }),
   ),
+  // The grid item settings' `annotations`: named groups of annotations, drawn
+  // above the layers (see map/annotationGroups.js).
+  annotationGroups: PropTypes.arrayOf(
+    PropTypes.shape({
+      name: PropTypes.string,
+      defaults: PropTypes.object,
+      items: PropTypes.array,
+    }),
+  ),
+  // The data viewer's annotation editing: the groups as being edited, their
+  // writer and the drawing session. Never given on the dashboard.
+  annotationEditing: annotationEditingPropType,
   visualizationRef: PropTypes.shape({ current: PropTypes.any }), // react ref pointing to the ol Map
   baseMap: PropTypes.string, // url for basemap layer, maps to baseMapLayers layers in components/visualizations/utilities.js
   layerControl: PropTypes.bool, // deterimines if a layer control menu should be present
