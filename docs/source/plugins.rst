@@ -1128,6 +1128,11 @@ configurations for configs and layers.
         - **legend** (required): an object that contains a title key and items key. The items key value is an array of object with label and color keys for the legend.
         - **style** (required): See maps :ref:`legend_tab` for more information.
     - **layerControl** (optional): A boolean indicating if a layer control should be available. The control toggles each layer's visibility and zooms the map to a layer.
+    - **mapControls** (optional): Where the map's controls sit, as a default the dashboard can change: a dictionary with ``"layers"`` and ``"legend"`` keys, each one of ``"top-left"``, ``"top-right"``, ``"bottom-left"``, ``"bottom-right"`` or ``"hidden"``. ::
+
+        {"layers": "top-right", "legend": "hidden"}
+
+      A control left out, or given a value not in that list, sits where it otherwise would: the layer control at the bottom right when ``layerControl`` is true and hidden when it is not, the legend at the bottom left. A dashboard author's choice in the map's **Map Controls** section takes precedence, control by control.
     - **map_extent** (optional): The extent the map opens at, and the linked view group it belongs to. Either a bare extent string, or an object: ::
 
         {"extent": "-14471534, 2273031, -6679169, 7361866", "viewGroup": "Basins"}

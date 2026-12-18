@@ -57,7 +57,7 @@ An empty dashboard item appears when you enter edit mode. Click the three dots o
 
 1. **Visualization Type:** ``Map``
 2. **Base Map:** ``World Light Gray Base``
-3. **Layer Control:** ``False`` (users won't toggle layers)
+3. **Map Controls:** open the section and set **Layers** to ``Hidden`` (users won't toggle layers)
 
 .. image:: ../../images/tutorials/rfc_max_stage/02_map_visualization_setup.png
    :align: center

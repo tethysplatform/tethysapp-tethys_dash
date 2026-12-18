@@ -18,13 +18,13 @@ import { ANNOTATION_GROUP_KEY } from "components/map/annotationGroups";
 // click's pin and outline carry it, from the map's Map Selection setting.
 export const SHOW_IN_LAYER_CONTROL = "showInLayerControl";
 
-// See LegendControl: the positioning lives on the anchor, the control itself is
-// portalled out of the map tile's stacking context.
+// See LegendControl: MapControlLayout picks the corner, this only lets the
+// control shrink with it.
 const ControlWrapper = styled(FloatingMapControl)`
-  position: absolute;
-  /* Above the floating toolbar when the map fills the viewport (App.scss). */
-  bottom: max(1rem, var(--ts-tile-bottom-right-inset, 0px));
-  right: 1rem;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-width: 100%;
 `;
 
 const ErrorBadge = styled.div`
@@ -45,11 +45,20 @@ const LayerControlContainer = styled.div`
   z-index: 1000;
   border: 1px solid #ccc;
   border-radius: 4px;
-  min-width: ${(props) => (props.$isexpanded ? "13vw" : "40px")};
-  max-width: "20vw";
+  /* Open, at least 13vw wide, but never wider than its column: half the
+     overlay (MapControlLayout, a size container), less half the gap between
+     the columns. Not a percentage -- the wrapper around this is only as wide
+     as this is, so 100% of it would be this panel's own content width, and
+     the floor would never apply. */
+  min-width: ${(props) =>
+    props.$isexpanded ? "min(13vw, calc(50cqw - 0.25rem))" : "40px"};
+  max-width: 100%;
   /* Three-quarters of the MAP, not of the viewport -- see LegendControl. */
   max-height: ${(props) => props.$maxheight};
   height: ${(props) => (props.$isexpanded ? "auto" : "40px")};
+  /* Shrinks to share its corner's height, never below its own toggle. */
+  flex: 0 1 auto;
+  min-height: 40px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -89,6 +98,11 @@ const SectionHeading = styled.b`
   display: block;
   margin-top: 10px;
   margin-bottom: 5px;
+`;
+
+// Clear of the close button, which sits over the panel's top right corner.
+const Title = styled.b`
+  padding-right: 1.5rem;
 `;
 
 const CloseButton = styled.button`
@@ -263,7 +277,7 @@ const LayersControl = ({
       >
         {isexpanded ? (
           <>
-            <b>Map Layers</b>
+            <Title>Map Layers</Title>
             <CloseButton
               aria-label="Close Layers Control"
               onClick={() => setisexpanded(false)}

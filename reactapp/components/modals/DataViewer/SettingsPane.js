@@ -216,6 +216,12 @@ function SettingsPane({
     }
   };
 
+  // Text has no settings that wait on a loaded visualization, and its preview
+  // is the editor -- which would leave the load warning up forever. Nor has a
+  // map: its settings are in the Visualization tab, and its ref holds an
+  // OpenLayers map, not an element, so the warning would never clear.
+  const waitsForLoad = vizType !== "text" && vizType !== "map";
+
   return (
     <div ref={settingsPaneRef}>
       <NormalInput
@@ -273,9 +279,7 @@ function SettingsPane({
         initialCustomMessaging={settings.customMessaging}
         onChange={onCustomMessagingChange}
       />
-      {/* Text has no settings that wait on a loaded visualization, and its
-          preview is the editor -- which would leave the load warning up forever. */}
-      {vizType === "text" ? null : visualizationRef.current?.tagName ? (
+      {!waitsForLoad ? null : visualizationRef.current?.tagName ? (
         <>
           {visualizationRef.current.tagName.toLowerCase() === "img" &&
             visualizationRef.current.naturalWidth && (

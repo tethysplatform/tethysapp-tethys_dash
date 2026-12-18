@@ -38,6 +38,9 @@ import VisualizationSelector from "components/modals/DataViewer/VisualizationSel
 import { useAppTourContext } from "components/contexts/AppTourContext";
 import { MapAnnotations } from "components/inputs/custom/MapAnnotations";
 import { annotationEditingPropType } from "components/map/useAnnotationEditing";
+import MapControlsSettings, {
+  mapControlsEditingPropType,
+} from "components/modals/DataViewer/MapControlsSettings";
 import "components/modals/wideModal.css";
 
 const DropdownDiv = styled.div`
@@ -70,6 +73,7 @@ export const VisualizationArguments = ({
   visualizationRef,
   secretPlace,
   annotationEditing,
+  mapControlsEditing,
 }) => {
   const renderInput = useCallback(
     (obj, key) => {
@@ -177,6 +181,23 @@ export const VisualizationArguments = ({
       />
     </SectionDiv>
   );
+  // Its Map Controls section sits right below Map Extent. Placements are
+  // settings too, so a plugin's map, which has no Map Extent, gets the
+  // section after its inputs, above Map Annotations.
+  const controlsSection = mapControlsEditing && (
+    <SectionDiv key="map-controls">
+      <MapControlsSettings
+        mapControls={mapControlsEditing.mapControls}
+        pluginDefaults={mapControlsEditing.pluginDefaults}
+        layerControl={mapControlsEditing.layerControl}
+        ready={mapControlsEditing.ready}
+        setSettings={mapControlsEditing.setSettings}
+      />
+    </SectionDiv>
+  );
+  const mapExtentAt = vizArguments.findIndex(
+    (arg) => arg.type === "custom-MapExtent",
+  );
   const mapSelectionAt = vizArguments.findIndex(
     (arg) => arg.type === "custom-MapSelection",
   );
@@ -185,7 +206,11 @@ export const VisualizationArguments = ({
       ? [annotationSection]
       : []),
     ...renderArgs(arg),
+    ...(controlsSection && index === mapExtentAt ? [controlsSection] : []),
   ]);
+  if (controlsSection && mapExtentAt === -1) {
+    VizArgs.push(controlsSection);
+  }
   if (annotationSection && mapSelectionAt === -1) {
     VizArgs.push(annotationSection);
   }
@@ -217,6 +242,7 @@ function VisualizationPane({
   setShowingSubModal,
   requestId,
   annotationEditing,
+  mapControlsEditing,
 }) {
   const [showVisualizationSelectorModal, setShowVisualizationSelectorModal] =
     useState(false);
@@ -557,6 +583,7 @@ function VisualizationPane({
         visualizationRef={visualizationRef}
         secretPlace={secretPlace}
         annotationEditing={annotationEditing}
+        mapControlsEditing={mapControlsEditing}
       />
 
       {showVisualizationSelectorModal && (
@@ -594,6 +621,9 @@ VisualizationArguments.propTypes = {
   // The map's annotation groups and their writers, for the Map Annotations
   // section, or null. See useAnnotationEditing.
   annotationEditing: annotationEditingPropType,
+  // The map's control placements and what they fall back to, for the Map
+  // Controls section, or null.
+  mapControlsEditing: mapControlsEditingPropType,
 };
 
 VisualizationPane.propTypes = {
@@ -622,6 +652,9 @@ VisualizationPane.propTypes = {
   // visualization is not a map or is in a popup layout. See
   // useAnnotationEditing.
   annotationEditing: annotationEditingPropType,
+  // The map's control placements and what they fall back to, or null when
+  // the visualization is not a map. Built by the DataViewer.
+  mapControlsEditing: mapControlsEditingPropType,
 };
 
 export default memo(VisualizationPane);

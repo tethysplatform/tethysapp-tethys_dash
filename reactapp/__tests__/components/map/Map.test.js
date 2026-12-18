@@ -16,6 +16,7 @@ import { Map, View } from "ol";
 import {
   exampleStyle,
   layerConfigGeoJSON,
+  legendItems,
 } from "__tests__/utilities/constants";
 import {
   GridItemContext,
@@ -28,6 +29,7 @@ import * as olMapboxStyle from "ol-mapbox-style";
 import WebGLTileLayer from "ol/layer/WebGLTile";
 import GeoTIFFSource from "ol/source/GeoTIFF.js";
 import OLMap from "ol/Map.js";
+import { cssOf } from "__tests__/utilities/styledCss";
 
 global.ResizeObserver = require("resize-observer-polyfill"); // Mock GeoTIFF source so auto-fit tests don't trigger real network fetches.
 
@@ -162,6 +164,75 @@ test("Default Map with layer control and legend", async () => {
   expect(
     await screen.findByLabelText("Show Layers Control"),
   ).toBeInTheDocument();
+});
+
+describe("control placement", () => {
+  const renderMap = (mapProps) =>
+    render(
+      <VariableInputsContext.Provider
+        value={{ setVariableInputValues: jest.fn() }}
+      >
+        <MapContextProvider>
+          <TestingComponent mapProps={mapProps} />
+        </MapContextProvider>
+      </VariableInputsContext.Provider>,
+    );
+
+  const corner = (name) => within(screen.getByTestId(`map-controls-${name}`));
+
+  test("without mapControls, controls sit where they always have", async () => {
+    renderMap({ layerControl: true, legend: [legendItems] });
+    await screen.findByLabelText("Layers Control");
+    expect(
+      corner("bottom-right").getByLabelText("Layers Control"),
+    ).toBeInTheDocument();
+    expect(
+      corner("bottom-left").getByLabelText("Map Legend"),
+    ).toBeInTheDocument();
+  });
+
+  test("mapControls places each control", async () => {
+    renderMap({
+      layerControl: false,
+      legend: [legendItems],
+      mapControls: { layers: "top-left", legend: "top-right" },
+    });
+    await screen.findByLabelText("Layers Control");
+    expect(
+      corner("top-left").getByLabelText("Layers Control"),
+    ).toBeInTheDocument();
+    expect(
+      corner("top-right").getByLabelText("Map Legend"),
+    ).toBeInTheDocument();
+  });
+
+  test("a hidden control is not mounted, whatever layerControl says", async () => {
+    renderMap({
+      layerControl: true,
+      legend: [legendItems],
+      mapControls: { layers: "hidden", legend: "hidden" },
+    });
+    expect(await screen.findByTestId("map-control-layout")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Layers Control")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Map Legend")).not.toBeInTheDocument();
+  });
+
+  test("the DataViewer readout leads the top-right corner", async () => {
+    renderMap({
+      dataviewerViz: true,
+      layerControl: true,
+      mapControls: { layers: "top-right", legend: "bottom-left" },
+    });
+    await screen.findByLabelText("Info Div");
+    const slots = corner("top-right")
+      .getAllByTestId(/^map-control-slot-/)
+      .map((slot) => slot.getAttribute("data-testid"));
+    expect(slots).toStrictEqual([
+      "map-control-slot-info",
+      "map-control-slot-layers",
+    ]);
+    expect(corner("top-right").getByLabelText("Info Div")).toBeInTheDocument();
+  });
 });
 
 test("Custom Map Config and View Config", async () => {
@@ -2055,16 +2126,21 @@ describe("WebGLTile ramp-style render path (Unit 7)", () => {
       </VariableInputsContext.Provider>,
     );
 
-    // Both live inside the one anchor. Two anchors resolve to the same
-    // rectangle and would overlay each other -- which jsdom cannot see, so the
-    // stacking is pinned structurally rather than visually.
+    // The failure stays in the alerts above the corners; the loading report is
+    // the map's status, laid over the corners so no control moves while layers
+    // load.
     const stack = await screen.findByRole("group", { name: "Map Alerts" });
     expect(within(stack).getByRole("alert")).toHaveTextContent(
       "Basin Boundaries: boom",
     );
-    expect(within(stack).getByRole("status")).toHaveTextContent(
-      "Loading Teacup Diagram",
-    );
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Loading Teacup Diagram");
+    expect(stack).not.toContainElement(status);
+    expect(screen.getByTestId("map-status-row")).toContainElement(status);
+    // One line, to fit the band above the top corners; a long list is cut
+    // short on screen, not in the text a screen reader reads.
+    expect(cssOf(status)).toMatch(/white-space:nowrap/);
+    expect(cssOf(status)).toMatch(/text-overflow:ellipsis/);
   });
 
   test("the alert stack is lifted above the OpenLayers viewport", async () => {
@@ -2095,12 +2171,10 @@ describe("WebGLTile ramp-style render path (Unit 7)", () => {
       </VariableInputsContext.Provider>,
     );
 
-    await screen.findByRole("group", { name: "Map Alerts" });
-    const anchor = screen
-      .getAllByTestId("floating-map-control-inplace")
-      .find((el) => within(el).queryByRole("group", { name: "Map Alerts" }));
-    expect(anchor).toBeTruthy();
-    expect(window.getComputedStyle(anchor).zIndex).toBe("1000");
+    const stack = await screen.findByRole("group", { name: "Map Alerts" });
+    const layout = screen.getByTestId("map-control-layout");
+    expect(layout).toContainElement(stack);
+    expect(window.getComputedStyle(layout).zIndex).toBe("1000");
   });
 
   test("dismissing a failure leaves the loading report on screen", async () => {
@@ -2294,6 +2368,13 @@ describe("WebGLTile ramp-style render path (Unit 7)", () => {
     // goes there.
     jest.spyOn(Map.prototype, "getSize").mockReturnValue([256, 256]);
     jest.spyOn(Map.prototype, "renderSync").mockImplementation(() => {});
+    // The mocked size makes the map renderable, and jsdom has no WebGL: an
+    // animation-frame render that lands before the test ends draws the
+    // rasters' WebGLTile layers and throws from the renderer (OpenLayers'
+    // WebGL helper finds no canvas). Whether a frame lands in time is a race,
+    // so this failed only sometimes -- on a slow CI runner, or run alone.
+    // The view is the subject here, not drawing.
+    jest.spyOn(Map.prototype, "render").mockImplementation(() => {});
     const setViewSpy = jest.spyOn(Map.prototype, "setView");
     const addLayerSpy = jest.spyOn(Map.prototype, "addLayer");
 

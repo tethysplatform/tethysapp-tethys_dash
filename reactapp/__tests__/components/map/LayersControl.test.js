@@ -14,6 +14,7 @@ import LayersControl, {
 } from "components/map/LayersControl";
 import { WebsocketContext } from "components/contexts/WebSocketContext";
 import { makeMapDiv } from "__tests__/utilities/mapDiv";
+import { cssOf } from "__tests__/utilities/styledCss";
 import { createSnapLayer } from "components/map/snapping";
 import { ANNOTATION_GROUP_KEY } from "components/map/annotationGroups";
 
@@ -108,6 +109,24 @@ test("LayersControl leaves the snap preview out of the list", async () => {
   expect(await screen.findByText("Roads")).toBeInTheDocument();
   expect(screen.queryByText("Snap Preview")).not.toBeInTheDocument();
   expect(screen.queryByText("Layer 2")).not.toBeInTheDocument();
+});
+
+// On main the floor was a plain 13vw. A percentage of the wrapper, which is
+// only as wide as the panel, would leave the floor at the panel's own content
+// width -- so it is measured against the map's control overlay instead.
+test("LayersControl opens at least 13vw wide, never past its column", async () => {
+  const visualizationRef = {
+    current: { getLayers: () => ({ getArray: () => [] }) },
+  };
+  render(<LayersControl updater={false} visualizationRef={visualizationRef} />);
+  fireEvent.click(await screen.findByLabelText("Show Layers Control"));
+
+  const panel = screen.getByLabelText("Layers Control");
+  expect(cssOf(panel)).toMatch(/min-width:\s*min\(13vw,\s*calc\(50cqw/);
+  // The close button sits over the panel's top right corner.
+  expect(screen.getByText("Map Layers", { selector: "b" })).toHaveStyle(
+    "padding-right: 1.5rem",
+  );
 });
 
 test("LayersControl shows a layer's title, and leaves out a layer that asks to be", async () => {

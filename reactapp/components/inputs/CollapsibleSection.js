@@ -3,10 +3,10 @@ import PropTypes from "prop-types";
 import styled from "styled-components";
 
 // A titled group of inputs that opens and closes from its header: the map's
-// Map Extent, Map Drawing, Map Annotations and Map Selection sections in the
-// visualization editor. Closed at first; its content is rendered only while
-// it is open. The header is a button, so a section opens from the keyboard
-// too and says whether it is open.
+// Map Extent, Map Controls, Map Drawing, Map Annotations and Map Selection
+// sections in the visualization editor. Closed at first; its content is
+// rendered only while it is open. The header is a button, so a section opens
+// from the keyboard too and says whether it is open.
 
 const Frame = styled.div`
   border: 1px solid #dedddd;

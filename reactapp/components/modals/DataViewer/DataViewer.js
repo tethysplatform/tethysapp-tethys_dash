@@ -1,4 +1,4 @@
-import { useState, useRef, useContext } from "react";
+import { useState, useRef, useContext, useMemo } from "react";
 import PropTypes from "prop-types";
 import Button from "react-bootstrap/Button";
 import Modal from "react-bootstrap/Modal";
@@ -43,6 +43,7 @@ import {
 import { v4 as uuidv4 } from "uuid";
 import { WebsocketContext } from "components/contexts/WebSocketContext";
 import useAnnotationEditing from "components/map/useAnnotationEditing";
+import { builtInMapLayerControl } from "components/map/mapControls";
 import "components/modals/wideModal.css";
 import "components/modals/DataViewer/DataViewer.css";
 
@@ -266,6 +267,44 @@ export function DataViewerContent({
       selectedVizTypeOption?.type === "map" && activeTabId !== POPUP_TAB_ID,
     canDraw: vizType === "map" && !mapContext?.extentDrawMode,
   });
+
+  // A map's control placements: the Visualization tab's Map Controls section,
+  // right below Map Extent, offered for every map, a popup layout's included.
+  // Where a control sits when nothing is chosen comes from the map itself. A
+  // built-in map's is its own legacy layerControl arg, read as the map reads
+  // it (builtInMapLayerControl), known from the moment Map is picked. A
+  // plugin's map's is what its plugin returned, known only once
+  // its preview has loaded as a map -- a new plugin resets the preview -- so
+  // until then the section offers no choice.
+  const isMap = selectedVizTypeOption?.type === "map";
+  const isBuiltInMap =
+    isMap && selectedVizTypeOption?.source === BUILT_IN_MAP_SOURCE;
+  const builtInLayerControl = builtInMapLayerControl(vizInputsValues);
+  const mapControlsEditing = useMemo(
+    () =>
+      isMap
+        ? {
+            mapControls: settings.mapControls,
+            setSettings,
+            ...(isBuiltInMap
+              ? { layerControl: builtInLayerControl, ready: true }
+              : {
+                  pluginDefaults: vizData?.mapControls,
+                  layerControl: vizData?.layerControl,
+                  ready: vizType === "map",
+                }),
+          }
+        : null,
+    [
+      isMap,
+      isBuiltInMap,
+      settings.mapControls,
+      builtInLayerControl,
+      vizData?.mapControls,
+      vizData?.layerControl,
+      vizType,
+    ],
+  );
 
   // A static image's extent or an annotation group being drawn on the preview
   // map. Only the map and its own Done/Cancel stay on screen, so the author is
@@ -524,6 +563,7 @@ export function DataViewerContent({
                       setShowingSubModal={setShowingSubModal}
                       requestId={requestId.current}
                       annotationEditing={annotationEditing}
+                      mapControlsEditing={mapControlsEditing}
                     />
                   </Tab>
                   <Tab
@@ -538,10 +578,14 @@ export function DataViewerContent({
                       // A Text item is edited, not previewed: the right side
                       // shows the text editor, so no visualization ever
                       // loads to set vizType. Name it from the selection.
+                      // So is a map: nothing on the tab waits for its
+                      // preview, which may not have loaded yet.
                       vizType={
                         selectedVizTypeOption?.value === "Text"
                           ? "text"
-                          : vizType
+                          : selectedVizTypeOption?.type === "map"
+                            ? "map"
+                            : vizType
                       }
                       visualizationRef={visualizationRef}
                       vizInputsValues={vizInputsValues}

@@ -878,7 +878,7 @@ test("Dashboard Viewer Modal Switch tabs", async () => {
   expect(visualizationTab).not.toHaveClass("active");
 });
 
-test("Dashboard Viewer Modal Map False layer control", async () => {
+test("Dashboard Viewer Modal Map hides its layers list from Map Controls", async () => {
   const mockedDashboard = JSON.parse(JSON.stringify(userDashboard));
   const gridItem = mockedDashboard.tabs[0].gridItems[0];
   const mockHandleModalClose = jest.fn();
@@ -928,13 +928,21 @@ test("Dashboard Viewer Modal Map False layer control", async () => {
   expect(baseMapOption).toBeInTheDocument();
   fireEvent.click(baseMapOption);
 
-  const showLayersDropdown = comboboxes[2];
-  await selectEvent.openMenu(showLayersDropdown);
-  const showLayersFalseOption = await screen.findByRole("option", {
-    name: "False",
-  });
-  expect(showLayersFalseOption).toBeInTheDocument();
-  fireEvent.click(showLayersFalseOption);
+  // A new map shows its layers list bottom right, as the old checkbox
+  // defaulted to; the Map Controls section is where it is hidden now.
+  fireEvent.click(
+    within(visualizationTabContent).getByRole("button", {
+      name: "Map Controls",
+    }),
+  );
+  const mapControls = await screen.findByLabelText("Map Controls Settings");
+  expect(within(mapControls).getByText("Bottom right")).toBeInTheDocument();
+  await selectEvent.select(
+    within(mapControls).getByLabelText("layers"),
+    ["Hidden"],
+    // The menu opens on the page body, outside the pane.
+    { container: document.body },
+  );
 
   const dataviewerSaveButton = await screen.findByLabelText(
     "dataviewer-save-button",
@@ -947,7 +955,6 @@ test("Dashboard Viewer Modal Map False layer control", async () => {
           args_string: JSON.stringify({
             baseMap:
               "https://server.arcgisonline.com/arcgis/rest/services/Canvas/World_Light_Gray_Base/MapServer",
-            layerControl: false,
             layers: [],
             map_extent: { extent: "-10686671.12,4721671.57,4.5" },
             mapDrawing: {},
@@ -956,7 +963,9 @@ test("Dashboard Viewer Modal Map False layer control", async () => {
           h: 20,
           i: "1",
           id: 1,
-          metadata_string: "{}",
+          metadata_string: JSON.stringify({
+            mapControls: { layers: "hidden" },
+          }),
           source: "Map",
           uuid: "some-uuid-1",
           w: 20,
@@ -1020,14 +1029,6 @@ test("Dashboard Viewer Modal Map saves its Map Selection setting", async () => {
   expect(baseMapOption).toBeInTheDocument();
   fireEvent.click(baseMapOption);
 
-  const showLayersDropdown = comboboxes[2];
-  await selectEvent.openMenu(showLayersDropdown);
-  const showLayersFalseOption = await screen.findByRole("option", {
-    name: "False",
-  });
-  expect(showLayersFalseOption).toBeInTheDocument();
-  fireEvent.click(showLayersFalseOption);
-
   // Only the change from the defaults is saved.
   fireEvent.click(await screen.findByText("Map Selection"));
   fireEvent.click(
@@ -1045,7 +1046,6 @@ test("Dashboard Viewer Modal Map saves its Map Selection setting", async () => {
           args_string: JSON.stringify({
             baseMap:
               "https://server.arcgisonline.com/arcgis/rest/services/Canvas/World_Light_Gray_Base/MapServer",
-            layerControl: false,
             layers: [],
             map_extent: { extent: "-10686671.12,4721671.57,4.5" },
             mapDrawing: {},

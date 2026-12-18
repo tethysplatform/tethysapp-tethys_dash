@@ -49,6 +49,7 @@ import {
   resolveMapSelection,
   mapSelectionLegendEntries,
 } from "components/map/mapSelection";
+import { resolveMapControls } from "components/map/mapControls";
 import { rankQueriedFeatures } from "components/map/ranking";
 import { refreshServiceLayers } from "components/map/refreshServiceLayers";
 import { defaultStroke } from "components/inputs/RuleEditor";
@@ -347,9 +348,25 @@ const MapVisualization = ({
   visualizationRef,
   baseMap,
   layerControl,
+  mapControls,
+  pluginMapControls,
   dataviewerViz,
   refreshCount,
 }) => {
+  // Keyed on the resolved placements rather than the inputs: the metadata
+  // arrives as a fresh object on every render of the DataViewer preview, and a
+  // new object here would re-render the memoized map each time.
+  const placementsKey = JSON.stringify(
+    resolveMapControls({
+      metadata: mapControls,
+      pluginDefaults: pluginMapControls,
+      layerControl,
+    }),
+  );
+  const resolvedMapControls = useMemo(
+    () => JSON.parse(placementsKey),
+    [placementsKey],
+  );
   // The map's annotation groups, drawn as decoration layers after its own
   // layers so annotations always sit on top. Keyed on the groups' content:
   // the data viewer rebuilds its settings object on every render, and a new
@@ -2122,7 +2139,7 @@ const MapVisualization = ({
         mapExtent={mapExtent}
         layers={layersForMap}
         legend={displayedMapLegend}
-        layerControl={layerControl}
+        mapControls={resolvedMapControls}
         mapDrawing={mapDrawing}
         drawing={drawing}
         onMapClick={inDataViewerMode ? () => {} : onMapClick}
@@ -2207,7 +2224,14 @@ MapVisualization.propTypes = {
   annotationEditing: annotationEditingPropType,
   visualizationRef: PropTypes.shape({ current: PropTypes.any }), // react ref pointing to the ol Map
   baseMap: PropTypes.string, // url for basemap layer, maps to baseMapLayers layers in components/visualizations/utilities.js
-  layerControl: PropTypes.bool, // deterimines if a layer control menu should be present
+  // Legacy on/off for the layers list: true puts it bottom right when neither
+  // the dashboard nor the plugin places it.
+  layerControl: PropTypes.bool,
+  // The grid item's dashboard-authored placements; win over the plugin's. Not
+  // validated here: resolveMapControls skips anything it does not know.
+  mapControls: PropTypes.object,
+  // The placements a map plugin returned, as defaults the dashboard overrides.
+  pluginMapControls: PropTypes.object,
   dataviewerViz: PropTypes.bool, // determines if the map is in the dataviewer so that it doesnt affect the main map
   mapDrawing: mapDrawingPropType, // contains draw interaction metadata like options and limits
   // Whether a click's pin and outline are drawn and listed in the legend; only
