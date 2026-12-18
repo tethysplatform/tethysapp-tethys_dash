@@ -45,9 +45,13 @@ const LayerControlContainer = styled.div`
   z-index: 1000;
   border: 1px solid #ccc;
   border-radius: 4px;
-  /* min() so a narrow map's half-width column still holds it: min-width
-     would otherwise win over max-width and push it past the column. */
-  min-width: ${(props) => (props.$isexpanded ? "min(13vw, 100%)" : "40px")};
+  /* Open, at least 13vw wide, but never wider than its column: half the
+     overlay (MapControlLayout, a size container), less half the gap between
+     the columns. Not a percentage -- the wrapper around this is only as wide
+     as this is, so 100% of it would be this panel's own content width, and
+     the floor would never apply. */
+  min-width: ${(props) =>
+    props.$isexpanded ? "min(13vw, calc(50cqw - 0.25rem))" : "40px"};
   max-width: 100%;
   /* Three-quarters of the MAP, not of the viewport -- see LegendControl. */
   max-height: ${(props) => props.$maxheight};
@@ -94,6 +98,11 @@ const SectionHeading = styled.b`
   display: block;
   margin-top: 10px;
   margin-bottom: 5px;
+`;
+
+// Clear of the close button, which sits over the panel's top right corner.
+const Title = styled.b`
+  padding-right: 1.5rem;
 `;
 
 const CloseButton = styled.button`
@@ -268,7 +277,7 @@ const LayersControl = ({
       >
         {isexpanded ? (
           <>
-            <b>Map Layers</b>
+            <Title>Map Layers</Title>
             <CloseButton
               aria-label="Close Layers Control"
               onClick={() => setisexpanded(false)}

@@ -53,7 +53,8 @@ export function isMapControlPlacement(value) {
   return MAP_CONTROL_PLACEMENTS.includes(value);
 }
 
-function asObject(value) {
+/** `value` when it is a plain object, else an empty one. */
+export function asObject(value) {
   return value && typeof value === "object" && !Array.isArray(value)
     ? value
     : {};

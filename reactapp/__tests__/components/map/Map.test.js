@@ -29,6 +29,7 @@ import * as olMapboxStyle from "ol-mapbox-style";
 import WebGLTileLayer from "ol/layer/WebGLTile";
 import GeoTIFFSource from "ol/source/GeoTIFF.js";
 import OLMap from "ol/Map.js";
+import { cssOf } from "__tests__/utilities/styledCss";
 
 global.ResizeObserver = require("resize-observer-polyfill"); // Mock GeoTIFF source so auto-fit tests don't trigger real network fetches.
 
@@ -2125,16 +2126,21 @@ describe("WebGLTile ramp-style render path (Unit 7)", () => {
       </VariableInputsContext.Provider>,
     );
 
-    // Both live inside the one anchor. Two anchors resolve to the same
-    // rectangle and would overlay each other -- which jsdom cannot see, so the
-    // stacking is pinned structurally rather than visually.
+    // The failure stays in the alerts above the corners; the loading report is
+    // the map's status, laid over the corners so no control moves while layers
+    // load.
     const stack = await screen.findByRole("group", { name: "Map Alerts" });
     expect(within(stack).getByRole("alert")).toHaveTextContent(
       "Basin Boundaries: boom",
     );
-    expect(within(stack).getByRole("status")).toHaveTextContent(
-      "Loading Teacup Diagram",
-    );
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Loading Teacup Diagram");
+    expect(stack).not.toContainElement(status);
+    expect(screen.getByTestId("map-status-row")).toContainElement(status);
+    // One line, to fit the band above the top corners; a long list is cut
+    // short on screen, not in the text a screen reader reads.
+    expect(cssOf(status)).toMatch(/white-space:nowrap/);
+    expect(cssOf(status)).toMatch(/text-overflow:ellipsis/);
   });
 
   test("the alert stack is lifted above the OpenLayers viewport", async () => {

@@ -5,6 +5,7 @@ import {
   MAP_CONTROLS,
   MAP_CONTROL_PLACEMENTS,
   MAP_CONTROL_PLACEMENT_LABELS,
+  asObject,
   resolveMapControls,
 } from "components/map/mapControls";
 import { findSelectOptionByValue } from "components/visualizations/utilities";
@@ -29,12 +30,6 @@ const PLACEMENT_OPTIONS = MAP_CONTROL_PLACEMENTS.map((value) => ({
   value,
   label: MAP_CONTROL_PLACEMENT_LABELS[value],
 }));
-
-function asObject(value) {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value
-    : {};
-}
 
 /**
  * Where each map control sits, chosen per grid item and saved in its metadata

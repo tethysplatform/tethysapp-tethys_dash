@@ -1,0 +1,21 @@
+/**
+ * The CSS styled-components generated for an element's own classes, as one
+ * string of `.class{...}` rules.
+ *
+ * jsdom does no layout and cannot compute var(), calc(), min() or container
+ * units, so for a rule built from those, what the rule says is what a test can
+ * check.
+ *
+ * @param {Element} element a rendered styled component.
+ * @returns {string} its rules, or "" when it has none.
+ */
+export const cssOf = (element) => {
+  const sheets = [...document.querySelectorAll("style")]
+    .map((style) => style.textContent)
+    .join("\n");
+  return [...element.classList]
+    .flatMap(
+      (name) => sheets.match(new RegExp(`\\.${name}\\{[^}]*\\}`, "g")) ?? [],
+    )
+    .join("\n");
+};

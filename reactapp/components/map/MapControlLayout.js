@@ -16,6 +16,11 @@ import {
  * than overlap or run off the map. Each column is capped at half the map's
  * width for the same reason across the map.
  *
+ * A passing status -- the loading notice -- is the exception: it lies in the
+ * band above the top corners rather than in the flow, so a control never moves
+ * as layers start and finish loading, which they do on every variable change,
+ * refresh and slider frame.
+ *
  * The overlay ignores the pointer, so the map under its empty areas still pans
  * and clicks; only the controls themselves take it.
  */
@@ -23,6 +28,11 @@ import {
 const Overlay = styled.div`
   position: absolute;
   inset: 1rem;
+  /* A width the controls can size against: the wrappers around them are only
+     as wide as they are, so a percentage of those would be circular. The
+     overlay's width comes from the map, never from its content, so containing
+     it costs nothing. */
+  container-type: inline-size;
   /* Above the OpenLayers viewport, which is appended to the map div after
      React's children and so paints over anything left at z-index auto. Without
      this an alert showed for a frame and was then covered by the canvas --
@@ -34,12 +44,34 @@ const Overlay = styled.div`
   pointer-events: none;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+`;
+
+// The alerts and the status, above the corners. Only the alerts take height:
+// the status is laid over whatever comes below them.
+const TopRow = styled.div`
+  flex: none;
+  position: relative;
 `;
 
 const AlertsRow = styled.div`
-  flex: none;
   pointer-events: auto;
+  margin-bottom: 0.5rem;
+`;
+
+// Marks the status for a dashboard export, which leaves it out as it does the
+// alerts (captureDashboard.js).
+export const STATUS_CLASS = "map-status-row";
+
+// Where the corners start, below any alerts: in the band CornersRow keeps
+// clear above the top corners, which a one-line status fits. Under the
+// controls' slots, so a status that runs taller -- a larger font -- never
+// hides one; and it passes the pointer to the map.
+const StatusRow = styled.div`
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  pointer-events: none;
 `;
 
 const CornersRow = styled.div`
@@ -89,7 +121,10 @@ const Group = styled.div`
   ${(props) => props.$bottom && "margin-top: auto;"}
 `;
 
+// Above the status, whatever the control inside sets for itself.
 const Slot = styled.div`
+  position: relative;
+  z-index: 1;
   pointer-events: auto;
   min-height: 0;
   max-width: 100%;
@@ -105,7 +140,7 @@ const SIDES = [
   ["right", ["top-right", "bottom-right"]],
 ];
 
-const MapControlLayout = ({ placements, controls, alerts, info }) => {
+const MapControlLayout = ({ placements, controls, alerts, status, info }) => {
   const groups = groupMapControlsByCorner(placements);
   const itemsFor = (corner) => {
     const items = groups[corner]
@@ -117,10 +152,21 @@ const MapControlLayout = ({ placements, controls, alerts, info }) => {
 
   return (
     <Overlay data-testid="map-control-layout">
-      {alerts && <AlertsRow data-testid="map-alerts-row">{alerts}</AlertsRow>}
+      {(alerts || status) && (
+        <TopRow data-testid="map-top-row">
+          {alerts && (
+            <AlertsRow data-testid="map-alerts-row">{alerts}</AlertsRow>
+          )}
+          {status && (
+            <StatusRow data-testid="map-status-row" className={STATUS_CLASS}>
+              {status}
+            </StatusRow>
+          )}
+        </TopRow>
+      )}
       <CornersRow>
         {SIDES.map(([side, corners]) => (
-          <Column key={side} $side={side}>
+          <Column key={side} data-testid={`map-controls-${side}`} $side={side}>
             {corners.map((corner) => (
               <Group
                 key={corner}
@@ -148,6 +194,9 @@ MapControlLayout.propTypes = {
   controls: PropTypes.objectOf(PropTypes.node),
   /** Alerts, laid across the top above every corner. */
   alerts: PropTypes.node,
+  /** A passing status, one line laid in the band above the top corners,
+   *  below the alerts: no control moves when it comes and goes. */
+  status: PropTypes.node,
   /** The DataViewer's map readout, first in the top-right corner. */
   info: PropTypes.node,
 };

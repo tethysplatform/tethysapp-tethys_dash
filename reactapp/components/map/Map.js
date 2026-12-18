@@ -71,7 +71,19 @@ const StyledAlert = styled(Alert)`
   margin: 0;
 `;
 
-// The map's alerts stack in one group across the top of MapControlLayout.
+// The loading notice, kept to one line so it fits the band MapControlLayout
+// keeps clear above the top corners (2.25rem) and never covers a control. A
+// list of layers too long for the line is cut short on screen; a screen reader
+// still reads all of it.
+const StatusAlert = styled(StyledAlert)`
+  padding: 0.25rem 0.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+`;
+
+// The map's failure alerts stack in one group across the top of
+// MapControlLayout; the loading notice is its status, laid below them.
 const AlertStack = styled.div`
   display: flex;
   flex-direction: column;
@@ -1958,7 +1970,7 @@ const MapComponent = ({
         <MapControlLayout
           placements={controlPlacements}
           alerts={
-            (errorMessage || showLayerFailure || showLayerLoading) && (
+            (errorMessage || showLayerFailure) && (
               <AlertStack role="group" aria-label="Map Alerts">
                 {errorMessage && (
                   <StyledAlert
@@ -1981,12 +1993,18 @@ const MapComponent = ({
                     {layerFailureMessage}
                   </StyledAlert>
                 )}
-                {showLayerLoading && (
-                  <StyledAlert variant="info" role="status" aria-live="polite">
-                    {layerLoadingMessage}
-                  </StyledAlert>
-                )}
               </AlertStack>
+            )
+          }
+          // Laid in the band above the top corners, not in the flow: layers
+          // load on every variable change, refresh and slider frame, and a
+          // control in a top corner would drop by its height and come back
+          // each time.
+          status={
+            showLayerLoading && (
+              <StatusAlert variant="info" role="status" aria-live="polite">
+                {layerLoadingMessage}
+              </StatusAlert>
             )
           }
           info={

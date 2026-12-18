@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import MapControlLayout from "components/map/MapControlLayout";
+import { cssOf } from "__tests__/utilities/styledCss";
 
 const CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right"];
 
@@ -60,20 +61,6 @@ test("bottom groups stack upward, top groups downward", () => {
   expect(group("bottom-left")).toHaveStyle("margin-top: auto");
 });
 
-// The CSS generated for an element's own classes. jsdom does no layout and
-// cannot compute var(), calc() or max(), so what the rule says is what can be
-// checked.
-const cssOf = (element) => {
-  const sheets = [...document.querySelectorAll("style")]
-    .map((style) => style.textContent)
-    .join("\n");
-  return [...element.classList]
-    .flatMap(
-      (name) => sheets.match(new RegExp(`\\.${name}\\{[^}]*\\}`, "g")) ?? [],
-    )
-    .join("\n");
-};
-
 // A fill-viewport tile under the floating toolbar sets these on itself
 // (App.scss), and the bottom groups have to clear it.
 test("each side's bottom clears its own toolbar inset", () => {
@@ -83,10 +70,23 @@ test("each side's bottom clears its own toolbar inset", () => {
       controls={CONTROLS}
     />,
   );
-  const left = cssOf(group("bottom-left").parentElement);
-  const right = cssOf(group("bottom-right").parentElement);
-  expect(left).toMatch(/padding-bottom:[^;]*--ts-tile-bottom-left-inset/);
-  expect(right).toMatch(/padding-bottom:[^;]*--ts-tile-bottom-right-inset/);
+  // With the overlay's own 1rem inset, max(1rem, inset) from the map's edge.
+  const clears = (side) =>
+    new RegExp(
+      `padding-bottom:max\\(\\s*0px,\\s*calc\\(var\\(--ts-tile-bottom-${side}-inset,\\s*0px\\)\\s*-\\s*1rem\\)\\s*\\)`,
+    );
+  const column = (side) => screen.getByTestId(`map-controls-${side}`);
+  expect(cssOf(column("left"))).toMatch(clears("left"));
+  expect(cssOf(column("right"))).toMatch(clears("right"));
+});
+
+// The controls size against it: the wrappers around them are only as wide as
+// they are, so a percentage of those is circular.
+test("the overlay is a width the controls can size against", () => {
+  render(<MapControlLayout placements={{ layers: "top-left" }} />);
+  expect(cssOf(screen.getByTestId("map-control-layout"))).toMatch(
+    /container-type:\s*inline-size/,
+  );
 });
 
 test("a hidden control renders nowhere", () => {
@@ -132,6 +132,61 @@ test("alerts sit in their own row, outside every corner", () => {
   CORNERS.forEach((corner) =>
     expect(group(corner)).not.toContainElement(alert),
   );
+});
+
+// Layers load on every variable change, refresh and slider frame, so a status
+// in the flow would move a top-corner control down and back each time.
+test("a status lies over the corners, out of the flow", () => {
+  render(
+    <MapControlLayout
+      placements={{ layers: "top-left", legend: "top-right" }}
+      controls={CONTROLS}
+      status={<div role="status">Loading Roads</div>}
+    />,
+  );
+  const row = screen.getByTestId("map-status-row");
+  expect(row).toContainElement(screen.getByRole("status"));
+  // Nothing in the flow: no alerts row, the status row positioned against
+  // its own row, and no gap in the overlay to space that row from the corners.
+  expect(screen.queryByTestId("map-alerts-row")).not.toBeInTheDocument();
+  expect(row).toHaveStyle("position: absolute");
+  const top = screen.getByTestId("map-top-row");
+  expect(top).toContainElement(row);
+  expect(top).toHaveStyle("position: relative");
+  expect(cssOf(screen.getByTestId("map-control-layout"))).not.toMatch(
+    /[{;]gap:/,
+  );
+  CORNERS.forEach((corner) => expect(group(corner)).not.toContainElement(row));
+  // Under the controls, whose slots stack above it whatever the control sets
+  // for itself, and passing the pointer to the map: it can never hide a
+  // control or take its clicks.
+  expect(cssOf(row)).not.toMatch(/z-index/);
+  const slot = screen.getByTestId("map-control-slot-layers");
+  expect(slot).toHaveStyle("position: relative");
+  expect(slot).toHaveStyle("z-index: 1");
+  expect(row).toHaveStyle("pointer-events: none");
+});
+
+test("a status sits below the alerts, outside their row", () => {
+  render(
+    <MapControlLayout
+      placements={{ layers: "top-left", legend: "top-right" }}
+      controls={CONTROLS}
+      alerts={<div role="alert">Something failed</div>}
+      status={<div role="status">Loading Roads</div>}
+    />,
+  );
+  const alerts = screen.getByTestId("map-alerts-row");
+  const row = screen.getByTestId("map-status-row");
+  expect(alerts).not.toContainElement(row);
+  // Positioned against the row the alerts set the height of.
+  const top = screen.getByTestId("map-top-row");
+  expect(top).toContainElement(row);
+  expect(top).toContainElement(alerts);
+  expect(
+    alerts.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(row).toHaveStyle("top: 100%");
 });
 
 test("no alerts row is rendered without alerts", () => {
