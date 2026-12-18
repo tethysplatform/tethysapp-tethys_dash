@@ -2534,7 +2534,9 @@ describe("the Map Controls section", () => {
               selectedVizTypeOption={{ value: "Some Map" }}
               vizArguments={vizArguments}
               vizInputsValues={{}}
-              handleInputChange={jest.fn()}
+              // A handler per arg, as the pane's own factory gives: Map
+              // Extent reports its default extent as it mounts.
+              handleInputChange={() => jest.fn()}
               setShowingSubModal={jest.fn()}
               gridItemIndex={0}
               visualizationRef={jest.fn()}
