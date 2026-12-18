@@ -6,6 +6,10 @@ import MapContextProvider, {
   useMapContext,
 } from "components/contexts/MapContext";
 import { VariableInputsContext } from "components/contexts/Contexts";
+import {
+  ANNOTATION_GROUP_KEY,
+  buildAnnotationGroupLayers,
+} from "components/map/annotationGroups";
 
 global.ResizeObserver = require("resize-observer-polyfill");
 
@@ -234,4 +238,123 @@ test("clearing the layer list removes the Annotations layer", async () => {
   act(() => setLayers(undefined));
 
   await waitFor(() => expect(layerNamed("Callouts")).toBeUndefined());
+});
+
+test("an annotation group's layer carries its group name and title", async () => {
+  // The entry visualizations/Map.js appends for a group in the map's settings.
+  const [entry] = buildAnnotationGroupLayers([
+    { name: "Flood notes", items: annotationsLayer().annotations.items },
+  ]);
+  const groupLayer = {
+    ...entry.configuration,
+    props: { ...entry.configuration.props, zIndex: 1 },
+  };
+  render(
+    <VariableInputsContext.Provider
+      value={{ setVariableInputValues: jest.fn() }}
+    >
+      <MapContextProvider>
+        <Harness initialLayers={[groupLayer]} />
+      </MapContextProvider>
+    </VariableInputsContext.Provider>,
+  );
+  expect(await screen.findByText("Map Ready")).toBeInTheDocument();
+  await waitFor(() => expect(layerNamed(groupLayer.props.name)).toBeTruthy());
+
+  // The layers control lists a layer under its title, and reads the group tag
+  // to tell a group from a map layer.
+  const layer = layerNamed(groupLayer.props.name);
+  expect(layer.get("title")).toBe("Flood notes");
+  expect(layer.get(ANNOTATION_GROUP_KEY)).toBe("Flood notes");
+  expect(layer.getSource().getFeatures()).toHaveLength(2);
+});
+
+describe("annotation editing on the data viewer's preview map", () => {
+  const groups = [
+    { name: "Flood notes", items: annotationsLayer().annotations.items },
+  ];
+  const groupLayerConfig = () => {
+    const [entry] = buildAnnotationGroupLayers(groups);
+    return {
+      ...entry.configuration,
+      props: { ...entry.configuration.props, zIndex: 1 },
+    };
+  };
+
+  let startSession;
+  const EditingHarness = () => {
+    const visualizationRef = useRef();
+    const { mapReady } = useMapContext();
+    const [session, setSession] = useState(null);
+    startSession = setSession;
+    mapRef = visualizationRef;
+    return (
+      <div>
+        <MapComponent
+          visualizationRef={visualizationRef}
+          layers={[groupLayerConfig()]}
+          baseMap={null}
+          annotationEditing={{
+            groups: [{ ...groups[0], defaults: {} }],
+            onGroupsChange: jest.fn(),
+            session,
+            onSessionChange: jest.fn(),
+            canDraw: true,
+          }}
+        />
+        <p>{mapReady ? "Map Ready" : "Map Not Ready"}</p>
+      </div>
+    );
+  };
+  const mountMap = async () => {
+    render(
+      <VariableInputsContext.Provider
+        value={{ setVariableInputValues: jest.fn() }}
+      >
+        <MapContextProvider>
+          <EditingHarness />
+        </MapContextProvider>
+      </VariableInputsContext.Provider>,
+    );
+    expect(await screen.findByText("Map Ready")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(layerNamed(groupLayerConfig().props.name)).toBeTruthy(),
+    );
+  };
+
+  // The groups are listed in the data viewer's Annotations section, not on
+  // the map.
+  it("shows nothing on the map until a group is drawn", async () => {
+    await mountMap();
+    expect(
+      screen.queryByRole("toolbar", { name: "Annotation editor" }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /annotation/i })).toBeNull();
+  });
+
+  it("draws the editor and hides the group's saved layer during a session", async () => {
+    await mountMap();
+    // As a click on Draw would, once the map is there.
+    act(() =>
+      startSession({
+        groupName: "Flood notes",
+        layerName: groupLayerConfig().props.name,
+        title: "Flood notes",
+        defaults: {},
+        items: groups[0].items,
+        startItems: groups[0].items,
+      }),
+    );
+
+    expect(
+      screen.getByRole("toolbar", { name: "Annotation editor" }),
+    ).toHaveTextContent("Editing annotations: Flood notes");
+    expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
+    // The working copy draws in its place, so it is not drawn twice.
+    await waitFor(() =>
+      expect(layerNamed(groupLayerConfig().props.name).getVisible()).toBe(
+        false,
+      ),
+    );
+  });
 });

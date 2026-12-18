@@ -490,6 +490,30 @@ describe("useStaticLayerZoom", () => {
     expect(zoomSpy).toHaveBeenCalledTimes(2);
   });
 
+  // The layer pass hands the map, for a layer that arrives unchanged, the
+  // config it prepared before rather than the new copy, and preparing a
+  // stored file writes the file into its source.
+  test("a zoom owed to a layer that arrives again unchanged is delivered by the config prepared before", () => {
+    const rawSource = { type: "GeoJSON", props: {}, geojson: "basins.json" };
+    const first = [staticLayer({ rawSource })];
+    const hook = setup({ layers: first });
+    first[0].configuration.props.source.geojson = {
+      type: "FeatureCollection",
+      features: [],
+    };
+
+    // A variable the layer does not use brings it again before it is built.
+    hook.show([staticLayer({ rawSource })], { Network: "b" });
+    hook.build(first[0].configuration);
+    expect(zoomSpy).toHaveBeenCalledTimes(1);
+
+    // Delivered, so a refresh that rebuilds the layer owes nothing.
+    const refreshed = [staticLayer({ rawSource })];
+    hook.show(refreshed, { Network: "b" });
+    hook.build(refreshed[0].configuration);
+    expect(zoomSpy).toHaveBeenCalledTimes(1);
+  });
+
   test("an edit to the layer's source drops a zoom it owed", () => {
     const hook = setup();
     hook.build(staticLayer().configuration);

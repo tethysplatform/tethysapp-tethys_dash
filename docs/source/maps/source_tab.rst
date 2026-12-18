@@ -141,11 +141,13 @@ The GeoJSON source is different from the other options. It provides a text area 
 
 ------------------------------------------------------------------------------------------------------------------------
 
-+++++++++++++++++++++++++++
-Annotations, Linked Extents
-+++++++++++++++++++++++++++
+++++++++++++++
+Linked Extents
+++++++++++++++
 
-These two layer types have no source to configure. An Annotations layer's lines, arrows and text are drawn on the map from its **Annotations** tab, and a Linked Extents layer's outlines come from the other maps in its linked extent group. See :ref:`annotations_tab`.
+A Linked Extents layer has no source to configure: its outlines come from the other maps in its linked extent group. See :ref:`linked_extents_layer`.
+
+Annotations are not a layer type. You manage them in the visualization editor's **Map Annotations** section and draw them on the map preview: see :ref:`annotations_layer`.
 
 ------------------------------------------------------------------------------------------------------------------------
 

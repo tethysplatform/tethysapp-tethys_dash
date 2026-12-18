@@ -30,6 +30,8 @@ Layer Controls
 
 Determines whether a layer control panel is shown. Each layer in the panel has a checkbox to toggle its visibility and a magnifier button to zoom to it.
 
+The map's annotation groups are listed in their own **Annotations** section, below the layers. See :ref:`annotations_layer`.
+
 **Zoom to layer.** Clicking a layer's magnifier fits the map to that layer's extent, with a small margin on every side. It works whether or not the layer is currently visible. A map in a view group moves the rest of its group with it, as any pan or zoom would.
 
 - **Vector layers** (GeoJSON, KML, Shapefile, annotations) zoom to their features. A layer that has not been shown yet may take a moment to load before the map moves. An **ESRI Feature Service** zooms to the part of the service in the current view. A layer with no features does not move the map.

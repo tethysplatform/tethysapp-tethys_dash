@@ -7,6 +7,7 @@ import proj4 from "proj4";
 import {
   annotationLabel,
   defaultAnnotationStyle,
+  defaultFieldsForGroup,
   featuresToItems,
   isArrowItem,
   isDrawableItem,
@@ -111,6 +112,87 @@ describe("resolveAnnotationStyle", () => {
     expect(resolveAnnotationStyle({}, { arrowheads: "none" }).arrowheads).toBe(
       "none",
     );
+  });
+});
+
+describe("defaultFieldsForGroup", () => {
+  const ALL = {
+    line: ["lineColor", "lineWidth", "arrowheads"],
+    text: ["textColor", "textSize", "haloColor", "textAnchor", "textRotation"],
+  };
+  const text = { id: "a1", kind: "text", coordinates: [0, 0], text: "Gauge" };
+  const arrow = {
+    id: "a2",
+    kind: "line",
+    coordinates: [
+      [0, 0],
+      [1, 1],
+    ],
+  };
+  const plainLine = { ...arrow, id: "a3", style: { arrowheads: "none" } };
+
+  it("offers every field for a group with nothing drawn yet", () => {
+    expect(defaultFieldsForGroup({ defaults: {}, items: [] })).toEqual(ALL);
+    expect(defaultFieldsForGroup({})).toEqual(ALL);
+  });
+
+  // Saving one default is how a new map's group is set up before its preview
+  // loads: that must not hide the other kind's section.
+  it("offers every field for an empty group, whatever is saved", () => {
+    expect(
+      defaultFieldsForGroup({ defaults: { textSize: 20 }, items: [] }),
+    ).toEqual(ALL);
+    expect(
+      defaultFieldsForGroup({ defaults: { lineWidth: 4 }, items: [] }),
+    ).toEqual(ALL);
+  });
+
+  it("offers only the kinds the group holds", () => {
+    expect(defaultFieldsForGroup({ defaults: {}, items: [text] })).toEqual({
+      line: [],
+      text: ALL.text,
+    });
+    expect(
+      defaultFieldsForGroup({ defaults: {}, items: [arrow, text] }),
+    ).toEqual(ALL);
+  });
+
+  // A plain line never draws arrowheads, whatever the default says.
+  it("offers Arrowheads only while the group holds an arrow", () => {
+    expect(
+      defaultFieldsForGroup({ defaults: {}, items: [plainLine] }).line,
+    ).toEqual(["lineColor", "lineWidth"]);
+    expect(
+      defaultFieldsForGroup({ defaults: {}, items: [plainLine, arrow] }).line,
+    ).toEqual(ALL.line);
+  });
+
+  // A saved default applies to the next annotation of its kind, so it stays
+  // where it can be seen and changed.
+  it("keeps a kind, or Arrowheads, that has a saved default", () => {
+    expect(
+      defaultFieldsForGroup({
+        defaults: { lineColor: "#ff0000" },
+        items: [text],
+      }).line,
+    ).toEqual(["lineColor", "lineWidth"]);
+    expect(
+      defaultFieldsForGroup({ defaults: { arrowheads: "both" }, items: [text] })
+        .line,
+    ).toEqual(ALL.line);
+    expect(
+      defaultFieldsForGroup({ defaults: { textSize: 20 }, items: [plainLine] })
+        .text,
+    ).toEqual(ALL.text);
+  });
+
+  it("offers every field when nothing the group holds is a known kind", () => {
+    expect(
+      defaultFieldsForGroup({
+        defaults: {},
+        items: [{ id: "a9", kind: "circle" }],
+      }),
+    ).toEqual(ALL);
   });
 });
 

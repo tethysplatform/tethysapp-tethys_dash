@@ -8,7 +8,8 @@ import moduleLoader, {
 import { isDecorationLayerConfig } from "components/map/decorationLayers";
 import useLinkedExtentPublisher from "components/map/useLinkedExtentPublisher";
 import useLinkedExtentOutlines from "components/map/useLinkedExtentOutlines";
-import AnnotationEditor from "components/map/AnnotationEditor";
+import AnnotationDrawingSession from "components/map/AnnotationDrawingSession";
+import { annotationEditingPropType } from "components/map/useAnnotationEditing";
 import { registerCaptureMap } from "components/map/captureLockedLayers";
 // Importing this registers the coordinate reference systems that layers name by
 // code. Module evaluation completes before any render, so registration is in
@@ -552,6 +553,7 @@ const MapComponent = ({
   runtimeLayerState,
   layerPrepStatus,
   runtimeLayerFetchStatus,
+  annotationEditing,
 }) => {
   // Without `mapControls`, the legacy `layerControl` alone decides, which puts
   // every control where it sat before placement could be chosen.
@@ -1075,12 +1077,14 @@ const MapComponent = ({
           //
           // A config handed back as the very object a layer on the map was
           // built from is kept whatever its type, vector layers included:
-          // nothing about it can have changed. Only a base map swap does that
-          // -- an edit, a variable input change and a refresh all arrive as
-          // newly prepared objects -- so vector layers survive a base map
-          // change without refetching their features, while every other
-          // change still rebuilds them. A layer that failed to build is not
-          // on the map, and is tried again rather than kept.
+          // nothing about it can have changed. The visualization hands one
+          // back for a layer that arrives unchanged -- across a base map
+          // swap, and beside a change to another layer or an annotation --
+          // so such a vector layer keeps its features. A layer whose own
+          // config changed arrives as a newly prepared object, as do the
+          // refetched layers of a refresh, and a vector one is rebuilt. A
+          // layer that failed to build is not on the map, and is tried again
+          // rather than kept.
           const isUnchanged =
             (layers ?? []).includes(currentLayer) &&
             currentMapLayers.some(
@@ -2013,7 +2017,7 @@ const MapComponent = ({
         />
         {/* The viewer drawing tool would claim clicks meant for an annotation
             editing session, so it steps aside while one is open. */}
-        {mapDrawing && !mapContext?.annotationEditSession && (
+        {mapDrawing && !annotationEditing?.session && (
           <DrawInteractions
             mapDrawing={mapDrawing}
             visualizationRef={visualizationRef}
@@ -2023,8 +2027,15 @@ const MapComponent = ({
         {mapContext?.extentDrawMode && (
           <ExtentInteraction visualizationRef={visualizationRef} />
         )}
-        {mapContext?.annotationEditSession && (
-          <AnnotationEditor visualizationRef={visualizationRef} />
+        {/* An annotation group being drawn, from the data viewer's
+            Map Annotations section (see map/useAnnotationEditing.js). */}
+        {annotationEditing?.session && (
+          <AnnotationDrawingSession
+            visualizationRef={visualizationRef}
+            session={annotationEditing.session}
+            onGroupsChange={annotationEditing.onGroupsChange}
+            onSessionChange={annotationEditing.onSessionChange}
+          />
         )}
       </div>
     </>
@@ -2075,6 +2086,10 @@ MapComponent.propTypes = {
       percent: PropTypes.number,
     }),
   ),
+  // The data viewer's annotation groups, writer and session, given only to
+  // its preview map, which draws the session's editor. See
+  // map/useAnnotationEditing.js.
+  annotationEditing: annotationEditingPropType,
   layerPrepStatus: PropTypes.objectOf(
     PropTypes.shape({
       state: PropTypes.string,

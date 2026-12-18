@@ -55,6 +55,14 @@ const CornersRow = styled.div`
   padding-top: 2.25rem;
 `;
 
+// What a fill-viewport tile asks each bottom corner to clear: the floating
+// toolbar, which always sits over its bottom right and, on a phone, its bottom
+// left too (App.scss). The overlay's inset already gives 1rem of it.
+const BOTTOM_INSET = {
+  left: "--ts-tile-bottom-left-inset",
+  right: "--ts-tile-bottom-right-inset",
+};
+
 const Column = styled.div`
   flex: 0 1 auto;
   max-width: 50%;
@@ -63,6 +71,10 @@ const Column = styled.div`
   flex-direction: column;
   align-items: ${(props) =>
     props.$side === "left" ? "flex-start" : "flex-end"};
+  padding-bottom: max(
+    0px,
+    calc(var(${(props) => BOTTOM_INSET[props.$side]}, 0px) - 1rem)
+  );
 `;
 
 // Nearest the corner first: a top group stacks downward, a bottom group upward.

@@ -60,6 +60,35 @@ test("bottom groups stack upward, top groups downward", () => {
   expect(group("bottom-left")).toHaveStyle("margin-top: auto");
 });
 
+// The CSS generated for an element's own classes. jsdom does no layout and
+// cannot compute var(), calc() or max(), so what the rule says is what can be
+// checked.
+const cssOf = (element) => {
+  const sheets = [...document.querySelectorAll("style")]
+    .map((style) => style.textContent)
+    .join("\n");
+  return [...element.classList]
+    .flatMap(
+      (name) => sheets.match(new RegExp(`\\.${name}\\{[^}]*\\}`, "g")) ?? [],
+    )
+    .join("\n");
+};
+
+// A fill-viewport tile under the floating toolbar sets these on itself
+// (App.scss), and the bottom groups have to clear it.
+test("each side's bottom clears its own toolbar inset", () => {
+  render(
+    <MapControlLayout
+      placements={{ layers: "bottom-left", legend: "bottom-right" }}
+      controls={CONTROLS}
+    />,
+  );
+  const left = cssOf(group("bottom-left").parentElement);
+  const right = cssOf(group("bottom-right").parentElement);
+  expect(left).toMatch(/padding-bottom:[^;]*--ts-tile-bottom-left-inset/);
+  expect(right).toMatch(/padding-bottom:[^;]*--ts-tile-bottom-right-inset/);
+});
+
 test("a hidden control renders nowhere", () => {
   render(
     <MapControlLayout

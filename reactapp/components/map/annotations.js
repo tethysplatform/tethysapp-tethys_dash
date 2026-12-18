@@ -49,6 +49,13 @@ export const defaultAnnotationStyle = Object.freeze({
 
 const ANNOTATION_STYLE_KEYS = Object.keys(defaultAnnotationStyle);
 
+// Which style properties each kind of annotation draws with, so a line never
+// shows a text-size control.
+export const FIELDS_BY_KIND = {
+  line: ["lineColor", "lineWidth", "arrowheads"],
+  text: ["textColor", "textSize", "haloColor", "textAnchor", "textRotation"],
+};
+
 // Feature properties the layer and the editor read back.
 export const ANNOTATION_ID_KEY = "annotationId";
 export const ANNOTATION_KIND_KEY = "annotationKind";
@@ -192,6 +199,45 @@ export function newAnnotationItem(tool, coordinates, items, text = "") {
 export function isArrowItem(item, defaults) {
   if (item?.kind !== "line") return false;
   return resolveAnnotationStyle(defaults, item.style).arrowheads !== "none";
+}
+
+/**
+ * The default style fields that matter to a group, by kind, for its Default
+ * styles panel. A group holding no annotation gets every field, whatever is
+ * saved: its defaults are what its first annotations start from. Otherwise a
+ * kind's fields show while the group holds that kind, and Arrowheads only
+ * while it holds an arrow, since a plain line never draws arrowheads. A kind,
+ * or an Arrowheads field, that has a saved default always shows, so a setting
+ * that will apply to the next annotation drawn is never hidden.
+ *
+ * @param {{defaults?: object, items?: Array<object>}} group the group as saved
+ * @returns {{line: Array<string>, text: Array<string>}} the fields to show, in
+ *   FIELDS_BY_KIND's order; a kind with nothing to show gets an empty list
+ */
+export function defaultFieldsForGroup(group) {
+  const { defaults, items } = normalizeAnnotations(group);
+  const kinds = Object.keys(FIELDS_BY_KIND);
+  const holds = (kind) => items.some((item) => item?.kind === kind);
+  // Nothing drawn yet, or nothing of a kind this build knows: every field.
+  if (!kinds.some(holds)) {
+    return Object.fromEntries(
+      kinds.map((kind) => [kind, [...FIELDS_BY_KIND[kind]]]),
+    );
+  }
+  const saved = (field) => defaults[field] !== undefined;
+  const holdsArrow = items.some((item) => isArrowItem(item, defaults));
+  return Object.fromEntries(
+    kinds.map((kind) => {
+      const fields = FIELDS_BY_KIND[kind];
+      if (!holds(kind) && !fields.some(saved)) return [kind, []];
+      return [
+        kind,
+        fields.filter(
+          (field) => field !== "arrowheads" || holdsArrow || saved(field),
+        ),
+      ];
+    }),
+  );
 }
 
 /**

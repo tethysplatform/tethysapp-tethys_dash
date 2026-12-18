@@ -132,6 +132,81 @@ To enable this, configure a Redis server and update the Tethys Portal configurat
 
 For setup details, see the `Tethys Platform Django Channels documentation <https://docs.tethysplatform.org/en/stable/installation/production/manual/configuration/advanced/django_channels_layer.html>`_.
 
+Portal Header and Footer
+------------------------
+
+By default TethysDash owns the whole window: its controls sit in a bar pinned to the top of the page. A portal with its own branded header and footer can wrap the app in them instead, with no change to the app and no rebuild of the frontend.
+
+Put a ``tethysdash/index.html`` in a template directory that Tethys searches before the app's own, for example one listed in ``ADDITIONAL_TEMPLATE_DIRS`` in ``portal_config.yml``, and extend ``tethysdash/base.html``:
+
+.. code-block:: django
+
+   {% extends "tethysdash/base.html" %}
+   {% load static %}
+
+   {% block head_extra %}
+     <link rel="stylesheet" href="{% static 'my_theme/css/branding.css' %}" />
+   {% endblock %}
+
+   {% block header_mode %}floating{% endblock %}
+   {% block page_header %}{% include "my_theme/header.html" %}{% endblock %}
+   {% block page_footer %}{% include "my_theme/footer.html" %}{% endblock %}
+
+The blocks are:
+
+- ``header_mode``: ``fixed`` (the default) or ``floating``. Floating drops the bar: the app's buttons float as a toolbar at the bottom right of the dashboard, and all of the app's space between ``page_header`` and ``page_footer`` is dashboard.
+- ``page_header`` and ``page_footer``: markup placed before and after the app.
+- ``head_extra`` and ``scripts_extra``: extra tags at the end of ``<head>`` and ``<body>``.
+- ``title``, ``html_attrs`` and ``body_attrs``: the page title and the attributes of ``<html>`` and ``<body>``.
+
+In floating mode the app measures where its space starts and ends as the page scrolls, so full-viewport items, alerts and the toolbar stay below the portal's header and above its footer, and popups open between them. The dashboard leaves room at its bottom so its last row can scroll clear of the toolbar. A portal's stylesheet can restyle the toolbar through its ``tethysdash-toolbar`` class (the fixed bar's is ``tethysdash-appbar``).
+
+Theming
+-------
+
+TethysDash's brand colors, link colors, font and toolbar come from CSS variables. A page hosting the app restyles it by setting them on ``:root``, for example in a stylesheet a portal or its web server adds to every page, with no rebuild of the frontend. Bootstrap's components (``bg-primary``, ``btn-primary``, links) follow them too.
+
+These variables style TethysDash's own page only. The portal's other pages, such as sign-in and the apps library, take their look from Tethys Portal's own settings (its primary and secondary colors, brand image and custom styles), so set both for a site that looks the same throughout.
+
+.. code-block:: css
+
+   :root {
+     --ts-color-primary: #112646;
+     --ts-color-primary-rgb: 17, 38, 70;
+     --ts-color-action: #b65300;
+     --ts-color-action-hover: #8f4100;
+     --ts-color-action-active: #7a3700;
+     --ts-color-link: #316f89;
+     --ts-color-link-rgb: 49, 111, 137;
+     --ts-color-link-hover: #27596e;
+     --ts-color-link-hover-rgb: 39, 89, 110;
+     --ts-font-family: "Source Sans Pro", sans-serif;
+   }
+
+Each token defaults to today's look; set only the ones to change. A host's ``:root`` rule takes precedence over the defaults whichever stylesheet loads first.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Token
+     - Styles
+   * - ``--ts-color-primary``, ``--ts-color-primary-rgb``, ``--ts-color-on-primary``
+     - The brand color (Bootstrap's primary), and text on it
+   * - ``--ts-color-action``, ``-hover``, ``-active``, ``--ts-color-on-action``
+     - Primary buttons. Hover and press default to darker shades of ``--ts-color-action``.
+   * - ``--ts-color-link``, ``--ts-color-link-rgb``, ``--ts-color-link-hover``, ``--ts-color-link-hover-rgb``
+     - Links. The hover color does not follow the link color: set it too whenever you change ``--ts-color-link`` or ``--ts-color-primary``.
+   * - ``--ts-font-family``
+     - The app's text
+   * - ``--ts-radius``
+     - Corner radius of buttons, inputs and cards
+   * - ``--ts-toolbar-bg``, ``--ts-toolbar-fg``
+     - The fixed bar and the floating toolbar, and the text and icons on them. The background defaults to the primary color.
+   * - ``--ts-toolbar-button-bg``, ``--ts-toolbar-button-hover-bg``
+     - The fixed bar's buttons, at rest and on hover. The floating toolbar's buttons are clear, and tinted with ``--ts-toolbar-fg`` on hover.
+
+Colors Bootstrap uses with opacity come in two forms, a color and an ``r, g, b`` triplet; set both.
+
 Upgrading
 ---------
 
