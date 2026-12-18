@@ -48,6 +48,7 @@ Settings Tab
 - **Fill Viewport**: The item fills the screen below the navigation bar when the dashboard is viewed, on any screen size. See `Fill Viewport`_ below.
 - **Enforce Aspect Ratio**: For image visualizations only — keep the image's natural aspect ratio instead of stretching it to the item. Disabled while **Fill Viewport** is set.
 - **Hide Scrollbar**: For text visualizations only — draw no scrollbar on text that does not fit. The text still scrolls with the mouse wheel, touch, or keyboard.
+- **Click to Enlarge**: For image visualizations only (single images, image sequences and image collections) — clicking the image opens it larger in front of the dashboard, fitted to the window. Close it with **Esc**, the close button, or a click on the image or outside it. An image sequence opens on its current frame and follows the slider, and an image collection opens the image that was clicked. The enlarged image stays open while the item refreshes and then shows the refreshed image; it closes if the refreshed item no longer has an image there, or if the image fails to load. The click works while viewing the dashboard, not while editing it.
 - **Custom Messaging**: Set custom error or empty-value messages.
 
 .. tip::

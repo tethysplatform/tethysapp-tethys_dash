@@ -11,6 +11,7 @@ import {
 import Image from "components/visualizations/Image";
 import ImageSequence from "components/visualizations/ImageSequence";
 import ImageCollection from "components/visualizations/ImageCollection";
+import { useEnlargedView } from "components/visualizations/EnlargedImage";
 import Text from "components/visualizations/Text";
 import VariableInput from "components/visualizations/VariableInput";
 import MapVisualization from "components/visualizations/Map";
@@ -120,223 +121,244 @@ const copyPlain = (value) => {
   return value;
 };
 
-export const Visualization = memo(
-  ({
-    vizRef,
+// An image item's enlarged view is kept here, above the switch below: a
+// refresh puts the loader in place of the image component while it fetches,
+// and the view stays open through that (see useEnlargedView).
+export const Visualization = memo((props) => {
+  const { vizType, vizData, vizMetadata, dataviewerViz } = props;
+  // Clicking an image enlarges it only while viewing: in edit mode a click on
+  // a tile selects, drags or resizes it, and the editor's preview is already
+  // in a modal.
+  const { isEditing } = useContext(EditingContext) ?? {};
+  const { onEnlarge, view } = useEnlargedView({
+    enabled: !!vizMetadata?.enlargeOnClick && !isEditing && !dataviewerViz,
     vizType,
     vizData,
-    vizMetadata,
-    progressMessage,
-    dataviewerViz,
-    refreshCount,
-    annotationEditing,
-  }) => {
-    if (progressMessage && vizType === "loader") {
-      const msgObj = JSON.parse(progressMessage);
-      const { message, percentageComplete } = msgObj;
-      const percent =
-        percentageComplete !== undefined
-          ? Math.round(percentageComplete)
-          : null;
+  });
 
+  return (
+    <>
+      <VisualizationContent {...props} onEnlarge={onEnlarge} />
+      {view}
+    </>
+  );
+});
+
+const VisualizationContent = ({
+  vizRef,
+  vizType,
+  vizData,
+  vizMetadata,
+  progressMessage,
+  dataviewerViz,
+  refreshCount,
+  annotationEditing,
+  onEnlarge,
+}) => {
+  if (progressMessage && vizType === "loader") {
+    const msgObj = JSON.parse(progressMessage);
+    const { message, percentageComplete } = msgObj;
+    const percent =
+      percentageComplete !== undefined ? Math.round(percentageComplete) : null;
+
+    return (
+      <CenteredContainer>
+        <StyledH2>{message}</StyledH2>
+        {percent !== null && (
+          <ProgressBar
+            now={percent}
+            label={`${percentageComplete}%`}
+            style={{ margin: "0 auto", width: "60%" }}
+          />
+        )}
+        <SpinnerContainer>
+          <StyledSpinner
+            data-testid="Progress Message Loading..."
+            animation="border"
+            variant="info"
+          />
+        </SpinnerContainer>
+      </CenteredContainer>
+    );
+  }
+
+  switch (vizType) {
+    case "unknown":
+      return <div data-testid="Source_Unknown" />;
+    case "image":
       return (
-        <CenteredContainer>
-          <StyledH2>{message}</StyledH2>
-          {percent !== null && (
-            <ProgressBar
-              now={percent}
-              label={`${percentageComplete}%`}
-              style={{ margin: "0 auto", width: "60%" }}
-            />
-          )}
-          <SpinnerContainer>
-            <StyledSpinner
-              data-testid="Progress Message Loading..."
-              animation="border"
-              variant="info"
-            />
-          </SpinnerContainer>
-        </CenteredContainer>
+        <Image
+          source={vizData.source}
+          alt={vizData.alt}
+          imageError={vizData.imageError}
+          visualizationRef={vizRef}
+          keepAspectRatio={!!vizMetadata.enforceAspectRatio}
+          onEnlarge={onEnlarge}
+        />
       );
-    }
-
-    switch (vizType) {
-      case "unknown":
-        return <div data-testid="Source_Unknown" />;
-      case "image":
-        return (
-          <Image
-            source={vizData.source}
-            alt={vizData.alt}
-            imageError={vizData.imageError}
-            visualizationRef={vizRef}
-            keepAspectRatio={!!vizMetadata.enforceAspectRatio}
+    case "imageSequence":
+      return (
+        <ImageSequence
+          urls={vizData.urls}
+          activeUrl={vizData.activeUrl}
+          alt={vizData.alt}
+          imageError={vizData.imageError}
+          visualizationRef={vizRef}
+          onEnlarge={onEnlarge}
+        />
+      );
+    case "imageCollection":
+      return (
+        <ImageCollection
+          urls={vizData.urls}
+          title={vizData.title}
+          columns={vizData.columns}
+          imageError={vizData.imageError}
+          visualizationRef={vizRef}
+          onEnlarge={onEnlarge}
+        />
+      );
+    case "text":
+      return (
+        <Text
+          textValue={vizData.text}
+          visualizationRef={vizRef}
+          hideScrollbar={!!vizMetadata.hideScrollbar}
+          verticalAlign={vizMetadata.verticalAlign}
+        />
+      );
+    case "variableInput":
+      return (
+        <VariableInput
+          variable_name={vizData.variable_name}
+          initial_value={vizData.initial_value}
+          show_label={vizData.show_label}
+          variable_options_source={vizData.variable_options_source}
+          metadata={vizData.metadata}
+          onChange={vizData.onChange ?? (() => {})}
+        />
+      );
+    case "map":
+      return (
+        <MapVisualization
+          visualizationRef={vizRef}
+          baseMap={vizData.baseMap}
+          layers={vizData.layers}
+          layerControl={vizData.layerControl}
+          // Placement follows the plotly settings' rule: the dashboard's
+          // grid-item metadata wins over what the plugin returned.
+          mapControls={vizMetadata?.mapControls}
+          pluginMapControls={vizData.mapControls}
+          mapExtent={vizData.map_extent}
+          mapConfig={vizData.mapConfig}
+          mapDrawing={vizData.mapDrawing}
+          mapSelection={vizData.mapSelection}
+          // From the settings, not the fetched data: annotation groups are
+          // dashboard-authored, so a plugin map gets them too, and editing
+          // them changes no args and so fetches nothing.
+          annotationGroups={vizMetadata?.annotations}
+          annotationEditing={annotationEditing}
+          dataviewerViz={dataviewerViz}
+          refreshCount={refreshCount}
+        />
+      );
+    case "plotly":
+      return (
+        <BasePlot
+          data={vizData.data}
+          layout={vizData.layout}
+          config={vizData.config}
+          visualizationRef={vizRef}
+          metadata={{
+            ...vizMetadata,
+            // Plugin-driven subplot toggle opt-in: a plugin can enable the
+            // feature by returning these keys at the top level of its
+            // figure. Grid-item metadata (authored in the dashboard) takes
+            // precedence so it can override the plugin default later.
+            toggle_subplots:
+              vizMetadata.toggle_subplots ?? vizData.toggle_subplots,
+            subplot_toggle:
+              vizMetadata.subplot_toggle ?? vizData.subplot_toggle,
+            min_plot_height:
+              vizMetadata.min_plot_height ?? vizData.min_plot_height,
+            min_plot_width:
+              vizMetadata.min_plot_width ?? vizData.min_plot_width,
+          }}
+        />
+      );
+    case "card":
+      return (
+        <Card
+          title={vizData.title}
+          description={vizData.description}
+          data={vizData.data}
+          visualizationRef={vizRef}
+        />
+      );
+    case "table":
+      return (
+        <DataTable
+          data={vizData.data}
+          title={vizData.title}
+          subtitle={vizData.subtitle}
+          visualizationRef={vizRef}
+        />
+      );
+    case "liveChat":
+      return (
+        <LiveChat
+          requestId={vizData.requestId}
+          chatHistory={vizData.chatHistory}
+        />
+      );
+    case "custom":
+      return (
+        <ModuleLoader
+          url={vizData.url}
+          scope={vizData.scope}
+          module={vizData.module}
+          remoteType={vizData.remoteType}
+          props={vizData.props}
+        />
+      );
+    case "vizWarning":
+      return (
+        <StyledH2>
+          {vizData.warnings.map((warning, index) => (
+            <Fragment key={index}>
+              {warning}
+              <br />
+            </Fragment>
+          ))}
+        </StyledH2>
+      );
+    case "featurePending":
+      return (
+        <FeaturePendingShell data-testid="feature-pending-tile">
+          <FeaturePendingTitle>Awaiting feature selection</FeaturePendingTitle>
+          <FeaturePendingHint>
+            {vizData.source ? `${vizData.source} renders ` : "Renders "}
+            when a feature is clicked on the map
+            {vizData.pendingTokens && vizData.pendingTokens.length > 0
+              ? ` (resolves \${${vizData.pendingTokens.join("}, ${")}}).`
+              : "."}
+          </FeaturePendingHint>
+        </FeaturePendingShell>
+      );
+    case "vizError":
+      return <StyledH2>{vizData.error}</StyledH2>;
+    default:
+      return (
+        <SpinnerContainer>
+          <StyledSpinner
+            data-testid="Loading..."
+            animation="border"
+            variant="info"
           />
-        );
-      case "imageSequence":
-        return (
-          <ImageSequence
-            urls={vizData.urls}
-            activeUrl={vizData.activeUrl}
-            alt={vizData.alt}
-            imageError={vizData.imageError}
-            visualizationRef={vizRef}
-          />
-        );
-      case "imageCollection":
-        return (
-          <ImageCollection
-            urls={vizData.urls}
-            title={vizData.title}
-            columns={vizData.columns}
-            imageError={vizData.imageError}
-            visualizationRef={vizRef}
-          />
-        );
-      case "text":
-        return (
-          <Text
-            textValue={vizData.text}
-            visualizationRef={vizRef}
-            hideScrollbar={!!vizMetadata.hideScrollbar}
-            verticalAlign={vizMetadata.verticalAlign}
-          />
-        );
-      case "variableInput":
-        return (
-          <VariableInput
-            variable_name={vizData.variable_name}
-            initial_value={vizData.initial_value}
-            show_label={vizData.show_label}
-            variable_options_source={vizData.variable_options_source}
-            metadata={vizData.metadata}
-            onChange={vizData.onChange ?? (() => {})}
-          />
-        );
-      case "map":
-        return (
-          <MapVisualization
-            visualizationRef={vizRef}
-            baseMap={vizData.baseMap}
-            layers={vizData.layers}
-            layerControl={vizData.layerControl}
-            // Placement follows the plotly settings' rule: the dashboard's
-            // grid-item metadata wins over what the plugin returned.
-            mapControls={vizMetadata?.mapControls}
-            pluginMapControls={vizData.mapControls}
-            mapExtent={vizData.map_extent}
-            mapConfig={vizData.mapConfig}
-            mapDrawing={vizData.mapDrawing}
-            mapSelection={vizData.mapSelection}
-            // From the settings, not the fetched data: annotation groups are
-            // dashboard-authored, so a plugin map gets them too, and editing
-            // them changes no args and so fetches nothing.
-            annotationGroups={vizMetadata?.annotations}
-            annotationEditing={annotationEditing}
-            dataviewerViz={dataviewerViz}
-            refreshCount={refreshCount}
-          />
-        );
-      case "plotly":
-        return (
-          <BasePlot
-            data={vizData.data}
-            layout={vizData.layout}
-            config={vizData.config}
-            visualizationRef={vizRef}
-            metadata={{
-              ...vizMetadata,
-              // Plugin-driven subplot toggle opt-in: a plugin can enable the
-              // feature by returning these keys at the top level of its
-              // figure. Grid-item metadata (authored in the dashboard) takes
-              // precedence so it can override the plugin default later.
-              toggle_subplots:
-                vizMetadata.toggle_subplots ?? vizData.toggle_subplots,
-              subplot_toggle:
-                vizMetadata.subplot_toggle ?? vizData.subplot_toggle,
-              min_plot_height:
-                vizMetadata.min_plot_height ?? vizData.min_plot_height,
-              min_plot_width:
-                vizMetadata.min_plot_width ?? vizData.min_plot_width,
-            }}
-          />
-        );
-      case "card":
-        return (
-          <Card
-            title={vizData.title}
-            description={vizData.description}
-            data={vizData.data}
-            visualizationRef={vizRef}
-          />
-        );
-      case "table":
-        return (
-          <DataTable
-            data={vizData.data}
-            title={vizData.title}
-            subtitle={vizData.subtitle}
-            visualizationRef={vizRef}
-          />
-        );
-      case "liveChat":
-        return (
-          <LiveChat
-            requestId={vizData.requestId}
-            chatHistory={vizData.chatHistory}
-          />
-        );
-      case "custom":
-        return (
-          <ModuleLoader
-            url={vizData.url}
-            scope={vizData.scope}
-            module={vizData.module}
-            remoteType={vizData.remoteType}
-            props={vizData.props}
-          />
-        );
-      case "vizWarning":
-        return (
-          <StyledH2>
-            {vizData.warnings.map((warning, index) => (
-              <Fragment key={index}>
-                {warning}
-                <br />
-              </Fragment>
-            ))}
-          </StyledH2>
-        );
-      case "featurePending":
-        return (
-          <FeaturePendingShell data-testid="feature-pending-tile">
-            <FeaturePendingTitle>
-              Awaiting feature selection
-            </FeaturePendingTitle>
-            <FeaturePendingHint>
-              {vizData.source ? `${vizData.source} renders ` : "Renders "}
-              when a feature is clicked on the map
-              {vizData.pendingTokens && vizData.pendingTokens.length > 0
-                ? ` (resolves \${${vizData.pendingTokens.join("}, ${")}}).`
-                : "."}
-            </FeaturePendingHint>
-          </FeaturePendingShell>
-        );
-      case "vizError":
-        return <StyledH2>{vizData.error}</StyledH2>;
-      default:
-        return (
-          <SpinnerContainer>
-            <StyledSpinner
-              data-testid="Loading..."
-              animation="border"
-              variant="info"
-            />
-          </SpinnerContainer>
-        );
-    }
-  },
-);
+        </SpinnerContainer>
+      );
+  }
+};
 
 const BaseVisualization = () => {
   const {
@@ -639,6 +661,13 @@ Visualization.propTypes = {
   // The data viewer's annotation editing for a map preview; never given on the
   // dashboard. See map/useAnnotationEditing.js.
   annotationEditing: annotationEditingPropType,
+};
+
+VisualizationContent.propTypes = {
+  ...Visualization.propTypes,
+  // Opens the item's enlarged view; given only while Click to Enlarge is on.
+  // A collection passes the clicked image's position.
+  onEnlarge: PropTypes.func,
 };
 
 // Custom comparison function for BaseVisualization

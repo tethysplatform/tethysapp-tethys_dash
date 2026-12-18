@@ -60,3 +60,29 @@ it("Fits the image inside the tile only when its aspect ratio is locked", () => 
   rerender(<Image source="https://example.com/a.png" alt="Locked" />);
   expect(screen.getByAltText("Locked")).not.toHaveStyle("object-fit: contain");
 });
+
+it("Marks the image enlargeable and calls onEnlarge when clicked", async () => {
+  const user = userEvent.setup();
+  const onEnlarge = jest.fn();
+  render(
+    <Image
+      source="https://example.com/plume.png"
+      alt="Plume"
+      onEnlarge={onEnlarge}
+    />,
+  );
+
+  const image = screen.getByAltText("Plume");
+  expect(image).toHaveAttribute("data-enlargeable", "true");
+  await user.click(image);
+
+  expect(onEnlarge).toHaveBeenCalledTimes(1);
+  // No event leaks through as a collection position.
+  expect(onEnlarge).toHaveBeenCalledWith();
+});
+
+it("Is not clickable without onEnlarge", () => {
+  render(<Image source="https://example.com/plume.png" alt="Plume" />);
+
+  expect(screen.getByAltText("Plume")).not.toHaveAttribute("data-enlargeable");
+});
