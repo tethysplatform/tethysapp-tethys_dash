@@ -1,7 +1,8 @@
 import PropTypes from "prop-types";
 import styled from "styled-components";
-import { memo, useState, useCallback, useEffect } from "react";
-import EnlargedImage, {
+import { memo, useState, useCallback } from "react";
+import {
+  collectionImageAlt,
   enlargeProps,
 } from "components/visualizations/EnlargedImage";
 
@@ -57,28 +58,9 @@ const ImageCollection = ({
   columns,
   imageError,
   visualizationRef,
-  enlargeOnClick,
+  onEnlarge,
 }) => {
   const [errorUrls, setErrorUrls] = useState(() => new Set());
-  // The clicked image, by its position, so a repeated url opens the right alt.
-  const [enlargedIndex, setEnlargedIndex] = useState(null);
-
-  const enlargedUrl = enlargedIndex === null ? null : urls[enlargedIndex];
-  const enlargedHasError = !!enlargedUrl && errorUrls.has(enlargedUrl);
-
-  // Closed if the setting is turned off, as entering edit mode does, or the
-  // image fails.
-  useEffect(() => {
-    if (!enlargeOnClick || enlargedHasError) setEnlargedIndex(null);
-  }, [enlargeOnClick, enlargedHasError]);
-
-  // Closed when the collection changes, since the position clicked may now
-  // hold another image. Compared by content: a rerender can hand over an
-  // equal list.
-  const urlsKey = urls.join("\n");
-  useEffect(() => {
-    setEnlargedIndex(null);
-  }, [urlsKey]);
 
   const onError = useCallback((url) => {
     setErrorUrls((prev) => {
@@ -102,24 +84,14 @@ const ImageCollection = ({
             ) : (
               <StyledImg
                 src={url}
-                alt={`image-${index}`}
+                alt={collectionImageAlt(index)}
                 onError={() => onError(url)}
-                {...(enlargeOnClick
-                  ? enlargeProps(() => setEnlargedIndex(index))
-                  : {})}
+                {...(onEnlarge ? enlargeProps(() => onEnlarge(index)) : {})}
               />
             )}
           </ImageWrapper>
         ))}
       </Grid>
-      {enlargeOnClick && (
-        <EnlargedImage
-          show={enlargedIndex !== null}
-          source={enlargedUrl}
-          alt={enlargedIndex === null ? undefined : `image-${enlargedIndex}`}
-          onHide={() => setEnlargedIndex(null)}
-        />
-      )}
     </Container>
   );
 };
@@ -129,7 +101,9 @@ ImageCollection.propTypes = {
   title: PropTypes.string,
   columns: PropTypes.number,
   imageError: PropTypes.string,
-  enlargeOnClick: PropTypes.bool, // a click opens that image larger, in front
+  // A click on an image opens it larger, in front; given its position, so a
+  // repeated url opens the right one.
+  onEnlarge: PropTypes.func,
   visualizationRef: PropTypes.oneOfType([
     PropTypes.func,
     PropTypes.shape({ current: PropTypes.any }),

@@ -1,11 +1,4 @@
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import ImageCollection from "components/visualizations/ImageCollection";
@@ -142,61 +135,18 @@ describe("ImageCollection", () => {
 });
 
 describe("ImageCollection with Click to Enlarge", () => {
-  it("enlarges the image that was clicked", async () => {
+  it("passes the clicked image's position to onEnlarge", async () => {
     const user = userEvent.setup();
-    renderCollection({ enlargeOnClick: true });
+    const onEnlarge = jest.fn();
+    renderCollection({ onEnlarge });
 
     await user.click(screen.getByAltText("image-1"));
 
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByAltText("image-1").src).toBe(
-      "https://example.com/image2.png",
-    );
+    expect(onEnlarge).toHaveBeenCalledTimes(1);
+    expect(onEnlarge).toHaveBeenCalledWith(1);
   });
 
-  it("closes with the close button", async () => {
-    const user = userEvent.setup();
-    renderCollection({ enlargeOnClick: true });
-
-    await user.click(screen.getByAltText("image-0"));
-    const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "Close" }));
-
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
-  });
-
-  it("closes when the collection changes", async () => {
-    const user = userEvent.setup();
-    const { rerender } = renderCollection({ enlargeOnClick: true });
-    await user.click(screen.getByAltText("image-1"));
-    await screen.findByRole("dialog");
-
-    rerender(
-      <ImageCollection
-        urls={["https://example.com/new1.png", "https://example.com/new2.png"]}
-        enlargeOnClick
-      />,
-    );
-
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
-  });
-
-  it("stays open when handed an equal collection", async () => {
-    const user = userEvent.setup();
-    const { rerender } = renderCollection({ enlargeOnClick: true });
-    await user.click(screen.getByAltText("image-1"));
-    await screen.findByRole("dialog");
-
-    rerender(<ImageCollection urls={[...defaultProps.urls]} enlargeOnClick />);
-
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-  });
-
-  it("leaves the images unclickable without the setting", () => {
+  it("leaves the images unclickable without onEnlarge", () => {
     renderCollection();
 
     screen

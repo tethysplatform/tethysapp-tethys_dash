@@ -1,9 +1,7 @@
 import PropTypes from "prop-types";
 import styled from "styled-components";
 import { memo, useState, useEffect } from "react";
-import EnlargedImage, {
-  enlargeProps,
-} from "components/visualizations/EnlargedImage";
+import { enlargeProps } from "components/visualizations/EnlargedImage";
 
 // With a locked aspect ratio the image is fitted inside the tile rather than
 // stretched to it, since the tile's shape drifts with the screen's. The img has
@@ -27,23 +25,16 @@ const Image = ({
   visualizationRef,
   imageError,
   keepAspectRatio,
-  enlargeOnClick,
+  onEnlarge,
 }) => {
   const [imageWarning, setImageWarning] = useState(false);
-  const [enlarged, setEnlarged] = useState(false);
 
   useEffect(() => {
     setImageWarning(false);
   }, [source]);
 
-  // Closed if the setting is turned off, as entering edit mode does.
-  useEffect(() => {
-    if (!enlargeOnClick) setEnlarged(false);
-  }, [enlargeOnClick]);
-
   function onImageError() {
     setImageWarning(true);
-    setEnlarged(false);
   }
 
   return (
@@ -59,15 +50,7 @@ const Image = ({
           onError={onImageError}
           ref={visualizationRef}
           $keepAspectRatio={keepAspectRatio}
-          {...(enlargeOnClick ? enlargeProps(() => setEnlarged(true)) : {})}
-        />
-      )}
-      {enlargeOnClick && (
-        <EnlargedImage
-          show={enlarged}
-          source={source}
-          alt={alt}
-          onHide={() => setEnlarged(false)}
+          {...(onEnlarge ? enlargeProps(() => onEnlarge()) : {})}
         />
       )}
     </>
@@ -80,7 +63,7 @@ Image.propTypes = {
   onError: PropTypes.func,
   imageError: PropTypes.string,
   keepAspectRatio: PropTypes.bool,
-  enlargeOnClick: PropTypes.bool, // a click opens the image larger, in front
+  onEnlarge: PropTypes.func, // a click opens the image larger, in front
   visualizationRef: PropTypes.oneOfType([
     PropTypes.func,
     PropTypes.shape({ current: PropTypes.any }),
