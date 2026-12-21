@@ -73,7 +73,9 @@ test("LandingPageHeader, staff user", async () => {
   );
 
   expect(await screen.findByLabelText("appExitButton")).toBeInTheDocument();
-  expect(screen.getByText("Available Dashboards")).toBeInTheDocument();
+  expect(
+    screen.getByRole("toolbar", { name: "Available Dashboards" }),
+  ).toBeInTheDocument();
   expect(screen.getByLabelText("appSettingButton")).toBeInTheDocument();
   expect(screen.getByLabelText("appInfoButton")).toBeInTheDocument();
 });
@@ -156,7 +158,9 @@ test("LandingPageHeader, non staff user", async () => {
   );
 
   expect(await screen.findByLabelText("appExitButton")).toBeInTheDocument();
-  expect(screen.getByText("Available Dashboards")).toBeInTheDocument();
+  expect(
+    screen.getByRole("toolbar", { name: "Available Dashboards" }),
+  ).toBeInTheDocument();
   expect(screen.queryByLabelText("appSettingButton")).not.toBeInTheDocument();
   expect(screen.getByLabelText("appInfoButton")).toBeInTheDocument();
   expect(screen.getByLabelText("importDashboardButton")).toBeInTheDocument();
@@ -182,7 +186,9 @@ test("LandingPageHeader, no user", async () => {
   await userEvent.click(proceedWithoutSigningInButton);
 
   expect(await screen.findByLabelText("appExitButton")).toBeInTheDocument();
-  expect(screen.getByText("Available Dashboards")).toBeInTheDocument();
+  expect(
+    screen.getByRole("toolbar", { name: "Available Dashboards" }),
+  ).toBeInTheDocument();
   expect(screen.queryByLabelText("appSettingButton")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("appInfoButton")).not.toBeInTheDocument();
   expect(
@@ -396,7 +402,9 @@ test("LandingPageHeader, public user and not show info", async () => {
   await userEvent.click(proceedWithoutSigningInButton);
 
   expect(await screen.findByLabelText("appExitButton")).toBeInTheDocument();
-  expect(screen.getByText("Available Dashboards")).toBeInTheDocument();
+  expect(
+    screen.getByRole("toolbar", { name: "Available Dashboards" }),
+  ).toBeInTheDocument();
   expect(screen.queryByLabelText("appSettingButton")).not.toBeInTheDocument();
   expect(
     screen.queryByLabelText("importDashboardButton"),
@@ -1005,7 +1013,9 @@ test("DashboardHeader, editable, lock movement", async () => {
   ).toBeInTheDocument();
 
   const editButton = await screen.findByLabelText("editButton");
-  expect(await screen.findByText(userDashboard.name)).toBeInTheDocument();
+  expect(
+    await screen.findByRole("toolbar", { name: userDashboard.name }),
+  ).toBeInTheDocument();
   expect(editButton).toBeInTheDocument();
   expect(screen.getByLabelText("appInfoButton")).toBeInTheDocument();
   expect(screen.getByLabelText("dashboardSettingButton")).toBeInTheDocument();
@@ -1049,7 +1059,9 @@ test("DashboardHeader, not editable and return to landing page", async () => {
     "dashboardExitButton",
   );
   expect(dashboardExitButton).toBeInTheDocument();
-  expect(await screen.findByText(publicDashboard.name)).toBeInTheDocument();
+  expect(
+    await screen.findByRole("toolbar", { name: publicDashboard.name }),
+  ).toBeInTheDocument();
   expect(screen.queryByLabelText("editButton")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("appInfoButton")).not.toBeInTheDocument();
   expect(screen.getByLabelText("dashboardSettingButton")).toBeInTheDocument();
@@ -1107,7 +1119,9 @@ test("DashboardHeader, editable, edit and cancel", async () => {
   ).toBeInTheDocument();
 
   const editButton = await screen.findByLabelText("editButton");
-  expect(await screen.findByText(userDashboard.name)).toBeInTheDocument();
+  expect(
+    await screen.findByRole("toolbar", { name: userDashboard.name }),
+  ).toBeInTheDocument();
   expect(editButton).toBeInTheDocument();
   expect(screen.getByLabelText("appInfoButton")).toBeInTheDocument();
   expect(screen.getByLabelText("dashboardSettingButton")).toBeInTheDocument();
@@ -1249,7 +1263,9 @@ test("DashboardHeader, editable, edit, save and error with unrestricted movement
   ).toBeInTheDocument();
 
   const editButton = await screen.findByLabelText("editButton");
-  expect(await screen.findByText(userDashboard.name)).toBeInTheDocument();
+  expect(
+    await screen.findByRole("toolbar", { name: userDashboard.name }),
+  ).toBeInTheDocument();
   expect(editButton).toBeInTheDocument();
   expect(screen.getByLabelText("appInfoButton")).toBeInTheDocument();
   expect(screen.getByLabelText("dashboardSettingButton")).toBeInTheDocument();
@@ -1424,7 +1440,9 @@ test("DashboardHeader, editable, edit, save and error", async () => {
   ).toBeInTheDocument();
 
   const editButton = await screen.findByLabelText("editButton");
-  expect(await screen.findByText(userDashboard.name)).toBeInTheDocument();
+  expect(
+    await screen.findByRole("toolbar", { name: userDashboard.name }),
+  ).toBeInTheDocument();
   expect(editButton).toBeInTheDocument();
   expect(screen.getByLabelText("appInfoButton")).toBeInTheDocument();
   expect(screen.getByLabelText("dashboardSettingButton")).toBeInTheDocument();
@@ -1707,7 +1725,9 @@ test("DashboardHeader, editable, edit and save", async () => {
   ).toBeInTheDocument();
 
   const editButton = await screen.findByLabelText("editButton");
-  expect(await screen.findByText(userDashboard.name)).toBeInTheDocument();
+  expect(
+    await screen.findByRole("toolbar", { name: userDashboard.name }),
+  ).toBeInTheDocument();
   expect(editButton).toBeInTheDocument();
   expect(screen.getByLabelText("appInfoButton")).toBeInTheDocument();
   expect(screen.getByLabelText("dashboardSettingButton")).toBeInTheDocument();
@@ -2482,20 +2502,13 @@ describe("DashboardHeader thumbnail capture outcomes", () => {
   });
 });
 
-describe("header mode", () => {
+describe("toolbar", () => {
   let hostRoot = null;
 
   afterEach(() => {
     hostRoot?.remove();
     hostRoot = null;
   });
-
-  const floatControls = () => {
-    hostRoot = document.createElement("div");
-    hostRoot.id = "root";
-    hostRoot.dataset.header = "floating";
-    document.body.appendChild(hostRoot);
-  };
 
   const renderLandingHeader = () =>
     render(
@@ -2521,21 +2534,11 @@ describe("header mode", () => {
       }),
     );
 
-  test("pins the bar to the top by default", async () => {
-    renderLandingHeader();
-    await screen.findByText("Available Dashboards");
-
-    const bar = screen.getByRole("navigation");
-    expect(bar).toHaveClass("tethysdash-appbar");
-    expect(bar).toHaveClass("fixed-top");
-    expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
-    expect(
-      document.documentElement.style.getPropertyValue("--ts-content-top"),
-    ).toBe("");
-  });
-
   test("floats the landing page's controls with no bar or title", async () => {
-    floatControls();
+    // The page the app is served in has a #root to measure.
+    hostRoot = document.createElement("div");
+    hostRoot.id = "root";
+    document.body.appendChild(hostRoot);
 
     const { unmount } = renderLandingHeader();
     const toolbar = await screen.findByRole("toolbar", {
@@ -2557,16 +2560,7 @@ describe("header mode", () => {
     unmount();
   });
 
-  test("labels the bar's buttons below and the toolbar's above", async () => {
-    const { unmount } = renderLandingHeader();
-    await userEvent.hover(await screen.findByLabelText("appInfoButton"));
-    expect(await screen.findByRole("tooltip")).toHaveAttribute(
-      "id",
-      "tooltip-bottom",
-    );
-    unmount();
-
-    floatControls();
+  test("labels its buttons above it", async () => {
     renderLandingHeader();
     await userEvent.hover(await screen.findByLabelText("appInfoButton"));
     expect(await screen.findByRole("tooltip")).toHaveAttribute(
@@ -2576,8 +2570,6 @@ describe("header mode", () => {
   });
 
   test("floats a dashboard's controls, edit mode included", async () => {
-    floatControls();
-
     renderDashboardHeader();
     const toolbar = await screen.findByRole("toolbar");
 

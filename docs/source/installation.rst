@@ -135,9 +135,9 @@ For setup details, see the `Tethys Platform Django Channels documentation <https
 Portal Header and Footer
 ------------------------
 
-By default TethysDash owns the whole window: its controls sit in a bar pinned to the top of the page. A portal with its own branded header and footer can wrap the app in them instead, with no change to the app and no rebuild of the frontend.
+TethysDash's controls float over the dashboard as a toolbar at its bottom right, so a portal's own header and footer can sit around the app, for example ones its web server adds, with no change to the app and no rebuild of the frontend.
 
-Put a ``tethysdash/index.html`` in a template directory that Tethys searches before the app's own, for example one listed in ``ADDITIONAL_TEMPLATE_DIRS`` in ``portal_config.yml``, and extend ``tethysdash/base.html``:
+To wrap the app in the portal's own header and footer, put a ``tethysdash/index.html`` in a template directory that Tethys searches before the app's own, for example one listed in ``ADDITIONAL_TEMPLATE_DIRS`` in ``portal_config.yml``, and extend ``tethysdash/base.html``:
 
 .. code-block:: django
 
@@ -148,18 +148,16 @@ Put a ``tethysdash/index.html`` in a template directory that Tethys searches bef
      <link rel="stylesheet" href="{% static 'my_theme/css/branding.css' %}" />
    {% endblock %}
 
-   {% block header_mode %}floating{% endblock %}
    {% block page_header %}{% include "my_theme/header.html" %}{% endblock %}
    {% block page_footer %}{% include "my_theme/footer.html" %}{% endblock %}
 
 The blocks are:
 
-- ``header_mode``: ``fixed`` (the default) or ``floating``. Floating drops the bar: the app's buttons float as a toolbar at the bottom right of the dashboard, and all of the app's space between ``page_header`` and ``page_footer`` is dashboard.
 - ``page_header`` and ``page_footer``: markup placed before and after the app.
 - ``head_extra`` and ``scripts_extra``: extra tags at the end of ``<head>`` and ``<body>``.
 - ``title``, ``html_attrs`` and ``body_attrs``: the page title and the attributes of ``<html>`` and ``<body>``.
 
-In floating mode the app measures where its space starts and ends as the page scrolls, so full-viewport items, alerts and the toolbar stay below the portal's header and above its footer, and popups open between them. The dashboard leaves room at its bottom so its last row can scroll clear of the toolbar. A portal's stylesheet can restyle the toolbar through its ``tethysdash-toolbar`` class (the fixed bar's is ``tethysdash-appbar``).
+The app measures where its space starts and ends as the page scrolls, so full-viewport items, alerts and the toolbar stay below the portal's header and above its footer, and popups open between them. The dashboard leaves room at its bottom so its last row can scroll clear of the toolbar. A portal's stylesheet can restyle the toolbar through its ``tethysdash-toolbar`` class.
 
 Theming
 -------
@@ -201,9 +199,7 @@ Each token defaults to today's look; set only the ones to change. A host's ``:ro
    * - ``--ts-radius``
      - Corner radius of buttons, inputs and cards
    * - ``--ts-toolbar-bg``, ``--ts-toolbar-fg``
-     - The fixed bar and the floating toolbar, and the text and icons on them. The background defaults to the primary color.
-   * - ``--ts-toolbar-button-bg``, ``--ts-toolbar-button-hover-bg``
-     - The fixed bar's buttons, at rest and on hover. The floating toolbar's buttons are clear, and tinted with ``--ts-toolbar-fg`` on hover.
+     - The toolbar, and the text and icons on it. The background defaults to the primary color. Its buttons are clear, and tinted with ``--ts-toolbar-fg`` on hover.
 
 Colors Bootstrap uses with opacity come in two forms, a color and an ``r, g, b`` triplet; set both.
 

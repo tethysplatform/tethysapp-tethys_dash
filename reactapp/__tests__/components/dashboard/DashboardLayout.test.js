@@ -335,14 +335,14 @@ test("Dashboard Layout resize and enforce aspect ratio", async () => {
         gridItems: [
           {
             args_string: "{}",
-            h: 22,
+            h: 21,
             i: "1",
             source: "",
             metadata_string: JSON.stringify({
               enforceAspectRatio: true,
               aspectRatio: 2,
             }),
-            w: 44,
+            w: 42,
             x: 0,
             y: 0,
           },

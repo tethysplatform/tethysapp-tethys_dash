@@ -264,13 +264,32 @@ def test_home_gives_a_signed_out_visitor_a_csrf_token(client, mock_app):
 
 
 @pytest.mark.django_db
-def test_home_shell_pins_the_app_bar_by_default(client, mock_app):
+def test_home_shell_mounts_the_app_with_no_header_by_default(client, mock_app):
     _render_app_shell(mock_app)
 
     page = client.get(reverse("tethysdash:home")).content.decode()
 
-    assert '<div id="root" data-header="fixed"></div>' in page
+    assert '<div id="root"></div>' in page
     assert '<body style="margin: 0;">' in page
+
+
+@pytest.mark.django_db
+def test_an_old_header_mode_block_in_a_portal_override_is_ignored(
+    client, mock_app, tmp_path, settings
+):
+    """Portals that set the removed header_mode block keep rendering."""
+    _portal_override(
+        tmp_path,
+        settings,
+        '{% extends "tethysdash/base.html" %}'
+        "{% block header_mode %}fixed{% endblock %}",
+    )
+    _render_app_shell(mock_app)
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert '<div id="root"></div>' in page
+    assert ">fixed<" not in page
 
 
 def _portal_override(tmp_path, settings, body):
@@ -292,7 +311,6 @@ def test_portal_wraps_the_app_in_its_own_header_and_footer(
         tmp_path,
         settings,
         '{% extends "tethysdash/base.html" %}'
-        "{% block header_mode %}floating{% endblock %}"
         '{% block page_header %}<header id="portal-header"></header>{% endblock %}'
         '{% block page_footer %}<footer id="portal-footer"></footer>{% endblock %}',
     )
@@ -302,7 +320,7 @@ def test_portal_wraps_the_app_in_its_own_header_and_footer(
     page = response.content.decode()
 
     header = page.index('<header id="portal-header">')
-    root = page.index('<div id="root" data-header="floating"></div>')
+    root = page.index('<div id="root"></div>')
     footer = page.index('<footer id="portal-footer">')
     assert header < root < footer
     # The override keeps what the shell is for: the token and the bundle.

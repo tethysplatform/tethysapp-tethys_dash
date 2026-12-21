@@ -33,12 +33,11 @@ const colCount = 100;
 // a fraction of that area across screens. 100:56 is ~square on 16:9. Tunable.
 const rowCount = 56;
 
-// Content area height = viewport minus the fixed header and, when shown, the
-// tab bar. Matches DashboardItem's fill-viewport offset.
+// Content area height = viewport minus, when shown, the tab bar. Matches
+// DashboardItem's fill-viewport offset.
 function contentAreaHeight(hasTabBar) {
-  const header = readPx("--ts-header-height", 56);
   const tabBar = hasTabBar ? readPx("--ts-tab-bar-height", 44) : 0;
-  return Math.max(1, window.innerHeight - header - tabBar);
+  return Math.max(1, window.innerHeight - tabBar);
 }
 
 const responsiveBreakpoints = { lg: 1200, md: 996, sm: 768, xs: 480, xxs: 0 };

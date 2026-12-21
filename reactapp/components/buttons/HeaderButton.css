@@ -5,21 +5,6 @@
   display: none !important;
 }
 
-/* The fixed bar's buttons, not every navbar's: a portal's header may be one. */
-.tethysdash-appbar .btn {
-  background-color: var(--ts-toolbar-button-bg);
-  border: none;
-  color: var(--ts-toolbar-fg);
-}
-
-.tethysdash-appbar .btn:hover,
-.tethysdash-appbar .btn:focus {
-  background-color: var(--ts-toolbar-button-hover-bg) !important;
-  color: var(--ts-toolbar-fg);
-  border: none;
-  box-shadow: none;
-}
-
 /* The floating toolbar's buttons: equal round targets, clear at rest, tinted
    with the toolbar's own foreground on hover and press, so they read on any
    --ts-toolbar-bg. Through Bootstrap's button variables, which outrank the
@@ -95,9 +80,4 @@
   .tethysdash-toolbar .btn {
     transition: none;
   }
-}
-
-/* The fixed bar's bg="primary" is Bootstrap's !important utility. */
-.tethysdash-appbar.bg-primary {
-  background-color: var(--ts-toolbar-bg) !important;
 }

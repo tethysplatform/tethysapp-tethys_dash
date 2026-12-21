@@ -15,18 +15,23 @@ import PopupModal, {
 const ORIGINAL_INNER_WIDTH = window.innerWidth;
 const ORIGINAL_INNER_HEIGHT = window.innerHeight;
 
-// A 56px header over a 1000px window leaves a 944px content area, which the
-// vertical percentages measure.
+// A portal's 56px header over a 1000px window leaves a 944px content area,
+// #root on screen, which the vertical percentages measure.
 const HEADER = 56;
 const CONTENT = 1000 - HEADER;
 const topFor = (pct) => `${Math.round(HEADER + (CONTENT * pct) / 100)}px`;
 const heightFor = (pct) => `${Math.round((CONTENT * pct) / 100)}px`;
 
+let pageRoot = null;
+
 beforeEach(() => {
-  document.documentElement.style.setProperty(
-    "--ts-header-height",
-    `${HEADER}px`,
-  );
+  pageRoot = document.createElement("div");
+  pageRoot.id = "root";
+  pageRoot.getBoundingClientRect = () => ({
+    top: HEADER,
+    bottom: window.innerHeight,
+  });
+  document.body.appendChild(pageRoot);
   Object.defineProperty(window, "innerHeight", {
     configurable: true,
     writable: true,
@@ -47,7 +52,8 @@ afterEach(() => {
     writable: true,
     value: ORIGINAL_INNER_HEIGHT,
   });
-  document.documentElement.style.removeProperty("--ts-header-height");
+  pageRoot?.remove();
+  pageRoot = null;
 });
 
 function setViewportWidth(width) {
@@ -84,7 +90,7 @@ describe("PopupModal — render", () => {
     expect(dialog).toHaveStyle("width: 60vw");
     expect(dialog).toHaveStyle(`height: ${heightFor(50)}`);
     expect(dialog).toHaveStyle("position: fixed");
-    // Under the fixed header's layer, so its menus open over the popup.
+    // Under the toolbar's layer, so its menus open over the popup.
     expect(dialog).toHaveStyle("z-index: 1025");
   });
 
@@ -966,18 +972,18 @@ describe("PopupModal — dragging", () => {
   });
 });
 
-/* While the controls float, the content area is #root on screen, between a
-   portal's header and footer, and it moves as the page scrolls. */
-describe("PopupModal — floating controls", () => {
+/* The content area is #root on screen, between a portal's header and footer,
+   and it moves as the page scrolls. */
+describe("PopupModal — content area", () => {
   let hostRoot = null;
   let toolbar = null;
   let rootBox = null;
 
   const floatControls = (box) => {
     rootBox = box;
+    pageRoot?.remove();
     hostRoot = document.createElement("div");
     hostRoot.id = "root";
-    hostRoot.dataset.header = "floating";
     hostRoot.getBoundingClientRect = () => ({
       top: rootBox.top,
       bottom: rootBox.top + rootBox.height,

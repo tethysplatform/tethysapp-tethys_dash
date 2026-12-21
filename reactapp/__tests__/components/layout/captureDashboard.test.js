@@ -97,7 +97,11 @@ const originalFetch = global.fetch;
 
 beforeEach(() => {
   document.body.innerHTML = "";
-  document.documentElement.style.setProperty("--ts-header-height", "56px");
+  // The app's #root starts 56px down, below a portal's header.
+  const pageRoot = document.createElement("div");
+  pageRoot.id = "root";
+  pageRoot.getBoundingClientRect = () => rect({ top: 56, height: 744 });
+  document.body.appendChild(pageRoot);
   window.innerWidth = 1200;
   window.innerHeight = 800;
   window.scrollX = 0;
@@ -108,7 +112,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  document.documentElement.style.removeProperty("--ts-header-height");
   global.fetch = originalFetch;
 });
 
@@ -179,17 +182,21 @@ describe("captureDashboardCanvas", () => {
     expect(scrollTo).not.toHaveBeenCalled();
   });
 
-  it("clips visible mode to the grid on screen below the header, in page coordinates", async () => {
+  it("clips visible mode to the grid on screen below a portal header, in page coordinates", async () => {
     addGrid({ top: -300, height: 3000 });
     window.scrollY = 356;
+    // #root scrolls with the page, as the portal's header does.
+    document.getElementById("root").getBoundingClientRect = () =>
+      rect({ top: 56 - window.scrollY, height: 3000 });
 
     await captureDashboardCanvas({ mode: "visible" });
 
+    // The header has scrolled off, so the whole window is content.
     expect(snapdom.mock.calls[0][1].clip).toEqual({
       x: 0,
-      y: 56 + 356,
+      y: 356,
       width: 1200,
-      height: 800 - 56,
+      height: 800,
     });
   });
 
@@ -1034,8 +1041,8 @@ describe("edges of the page", () => {
     expect(snapdom.mock.calls[0][0]).toBe(grid);
   });
 
-  it("measures from the top of the window when no header height is declared", async () => {
-    document.documentElement.style.removeProperty("--ts-header-height");
+  it("measures from the top of the window when there is no #root", async () => {
+    document.getElementById("root").remove();
     addGrid({ top: 0, height: 600 });
 
     await captureDashboardCanvas({ mode: "visible" });

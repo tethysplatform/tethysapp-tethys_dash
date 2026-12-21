@@ -98,8 +98,8 @@ test("Layout loading invalid dashboard", async () => {
 });
 
 test("Layout starts each page at the top of the window", async () => {
-  // While the controls float the window itself scrolls (headerMode.js), and
-  // moving to another page in the app would keep its offset.
+  // The window itself scrolls (headerMode.js), and moving to another page in
+  // the app would keep its offset.
   const scrollTo = jest.spyOn(window, "scrollTo").mockImplementation(() => {});
   const scrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
   function GoElsewhere() {

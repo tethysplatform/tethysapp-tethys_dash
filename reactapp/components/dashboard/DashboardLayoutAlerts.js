@@ -27,7 +27,7 @@ const StyledAbsDiv = styled.div`
      instead of depending on where this element lands in the flow. */
   position: fixed;
   /* Above an open map popup (1025), so an export's warning is never hidden
-     behind the popup it was taken with; below the fixed header (1030). */
+     behind the popup it was taken with; below the toolbar (1029). */
   z-index: 1028;
   top: ${(props) => props.$topOffset};
   right: 1rem;

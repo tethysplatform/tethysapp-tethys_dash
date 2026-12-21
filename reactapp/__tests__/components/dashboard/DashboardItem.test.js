@@ -1718,11 +1718,10 @@ test("Dashboard Item fill viewport fills the content area in view mode", async (
   expect(dashboardGridItem).toHaveAttribute("data-fill-viewport", "true");
 });
 
-test("Dashboard Item fill viewport sits below a portal's header when the controls float", async () => {
+test("Dashboard Item fill viewport sits below a portal's header", async () => {
   // The portal's header ends 130px down the window and its footer is off screen.
   const hostRoot = document.createElement("div");
   hostRoot.id = "root";
-  hostRoot.dataset.header = "floating";
   hostRoot.getBoundingClientRect = () => ({
     top: 130,
     bottom: 130 + 2 * window.innerHeight,
