@@ -1,0 +1,15 @@
+{% comment %}
+  The footer shown below the app when the header setting is "site", built
+  from the portal's Site Settings. Overridable like tethysdash/header.html.
+{% endcomment %}
+<footer class="tdp-footer" style="{% if site_globals.primary_color %}--tdp-bg: {{ site_globals.primary_color }};{% endif %}{% if site_globals.primary_text_color %} --tdp-fg: {{ site_globals.primary_text_color }};{% endif %}">
+	<span class="tdp-copyright">{{ site_globals.footer_copyright|default:site_defaults.copyright }}</span>
+	{% if site_globals.documents %}
+		<nav class="tdp-documents" aria-label="Terms">
+			{% for document in site_globals.documents %}
+				<a href="{% url 'tc_view_specific_version_page' document.slug document.version_number %}">{{ document.name }}</a>
+			{% endfor %}
+		</nav>
+	{% endif %}
+	<span class="tdp-powered">Powered by <a href="https://www.tethysplatform.org">Tethys Platform</a></span>
+</footer>

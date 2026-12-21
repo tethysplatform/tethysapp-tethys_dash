@@ -67,7 +67,10 @@ class App(TethysAppBase):
             tuple: Optional settings configurable by administrators:
             ``support_email`` is displayed to users on support pages;
             ``support_github`` is the URL of the project's GitHub repository;
-            ``layer_storage_quota_mb`` caps the map layer files each user may store.
+            ``layer_storage_quota_mb`` caps the map layer files each user may store;
+            ``header`` puts a header above the app: ``none``, ``site`` (a header
+            and footer from the portal's Site Settings) or ``app`` (a bar like
+            other Tethys apps').
         """
         custom_settings = (
             CustomSetting(
@@ -92,6 +95,19 @@ class App(TethysAppBase):
                 ),
                 required=False,
                 default=500,
+            ),
+            CustomSetting(
+                name="header",
+                type=CustomSetting.TYPE_STRING,
+                description=(
+                    "What sits above the app. none: nothing (the app's buttons float "
+                    "over the dashboard; use when the web server adds its own header). "
+                    "site: a header and footer built from the portal's Site Settings "
+                    "(logo, brand text, colors, copyright). app: a bar like other "
+                    "Tethys apps show (the app's color, icon and name, Settings, Exit)."
+                ),
+                required=False,
+                default="none",
             ),
         )
 

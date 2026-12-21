@@ -137,7 +137,17 @@ Portal Header and Footer
 
 TethysDash's controls float over the dashboard as a toolbar at its bottom right, so a portal's own header and footer can sit around the app, for example ones its web server adds, with no change to the app and no rebuild of the frontend.
 
-To wrap the app in the portal's own header and footer, put a ``tethysdash/index.html`` in a template directory that Tethys searches before the app's own, for example one listed in ``ADDITIONAL_TEMPLATE_DIRS`` in ``portal_config.yml``, and extend ``tethysdash/base.html``:
+To put a header above the app with no template at all, set the ``header`` app setting: in the app's settings page in the portal admin, or with ``tethys app_settings set tethysdash header <value>``. Its values, in any case:
+
+- ``none`` (the default): nothing above the app. Use it where the web server already adds a header.
+- ``site``: a header and footer built from the portal's **Site Settings** (Admin > Site Settings): the brand image and text, the primary and text colors, the Apps link, the sign-in link or user menu, the footer copyright and any terms documents. Change those settings and the app's header and footer follow. Suits a portal where TethysDash is the only app, or the main one.
+- ``app``: a bar like the one Tethys shows for other apps, in the app's color (the portal's primary color when the app has none) with its icon and name, the sign-in link or user menu, Settings for staff, and Exit to the app's back URL or the apps library (no Exit in single-app mode). Suits a portal with several apps, so TethysDash looks like its siblings.
+
+Any other value shows no header and logs a warning.
+
+The header, footer and app bar are the templates ``tethysdash/header.html``, ``tethysdash/footer.html`` and ``tethysdash/app_bar.html``, with styles of their own that do not reach the dashboards. A portal can replace any of them by putting a template of that name in a directory Tethys searches first, as below. To show a portal theme's own header in the app, the replacement can be one line, ``{% include "header.html" %}``. That header then needs what the portal's own pages load for it: the theme's styles, and Bootstrap's script, which opens its menus. An override of ``tethysdash/index.html``, below, can load them in ``head_extra`` and ``scripts_extra``. A second Bootstrap stylesheet can restyle parts of the app, so check the dashboards after adding one.
+
+Put a ``tethysdash/index.html`` in a template directory that Tethys searches before the app's own, for example one listed in ``ADDITIONAL_TEMPLATE_DIRS`` in ``portal_config.yml``, and extend ``tethysdash/base.html``:
 
 .. code-block:: django
 

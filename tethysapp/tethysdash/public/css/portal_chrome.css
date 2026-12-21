@@ -1,0 +1,176 @@
+/* The header and footer of templates/tethysdash/header.html and footer.html,
+   and the app bar of app_bar.html. Every rule is scoped to .tdp-header or
+   .tdp-footer, so nothing here reaches the dashboards, and they use none of
+   Bootstrap's class names, so the app's Bootstrap leaves them alone. Colors come
+   from Site Settings, or the app's color for the app bar, as --tdp-*. */
+
+.tdp-header,
+.tdp-footer {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  padding: 0.75rem 1.5rem;
+  background: var(--tdp-bg, #0a62a9);
+  color: var(--tdp-fg, #fff);
+  font-family: var(--ts-font-family, system-ui, sans-serif);
+  line-height: 1.4;
+}
+
+.tdp-header *,
+.tdp-footer * {
+  box-sizing: border-box;
+}
+
+.tdp-header a,
+.tdp-footer a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.tdp-header a:hover,
+.tdp-header summary:hover {
+  color: var(--tdp-fg-hover, inherit);
+}
+
+.tdp-header a:focus-visible,
+.tdp-header summary:focus-visible,
+.tdp-footer a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.tdp-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.25rem;
+  font-weight: 500;
+}
+
+.tdp-brand img {
+  height: 26px;
+}
+
+.tdp-nav {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-left: auto;
+}
+
+.tdp-link {
+  font-size: 1.1rem;
+}
+
+.tdp-login,
+.tdp-user summary {
+  display: inline-block;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid currentColor;
+  border-radius: 0.375rem;
+  cursor: pointer;
+}
+
+.tdp-user {
+  position: relative;
+}
+
+.tdp-user summary {
+  list-style: none;
+  border-color: transparent;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.tdp-user summary::-webkit-details-marker {
+  display: none;
+}
+
+.tdp-user summary::after {
+  content: "";
+  display: inline-block;
+  margin-left: 0.5rem;
+  border: 0.3em solid transparent;
+  border-top-color: currentColor;
+  border-bottom: 0;
+  vertical-align: 0.2em;
+}
+
+.tdp-user summary:hover,
+.tdp-user[open] summary {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.tdp-user ul {
+  position: absolute;
+  right: 0;
+  z-index: 1100;
+  min-width: 11rem;
+  margin: 0.25rem 0 0;
+  padding: 0.25rem 0;
+  list-style: none;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 0.375rem;
+  box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
+}
+
+.tdp-user ul a {
+  display: block;
+  padding: 0.375rem 1rem;
+  color: #3f3f3f;
+}
+
+.tdp-user ul a:hover {
+  color: #3f3f3f;
+  background: #f1f1f1;
+}
+
+.tdp-footer {
+  font-size: 0.95rem;
+}
+
+.tdp-documents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+
+.tdp-powered {
+  margin-left: auto;
+}
+
+.tdp-footer a:hover {
+  text-decoration: underline;
+}
+
+/* The app bar: the app's icon and name, then round icon buttons, as on the bar
+   of every other Tethys app. */
+.tdp-appbar {
+  padding: 0.5rem 1rem;
+}
+
+.tdp-app-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.tdp-brand img.tdp-app-icon {
+  height: 36px;
+}
+
+.tdp-icon-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+}
+
+.tdp-icon-link:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
