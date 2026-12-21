@@ -4,12 +4,12 @@
   from the portal's Site Settings. Its own markup and styles (css/portal_chrome.css),
   so the portal's stylesheet and scripts never load on the app's page. A portal
   can override this template, for example with {% include "header.html" %} to
-  show its own themed header, and then loads that header's styles itself.
+  show its own themed header, and then loads that header's styles and scripts itself.
 {% endcomment %}
 <header class="tdp-header" style="--tdp-bg: {{ site_globals.primary_color }}; --tdp-fg: {{ site_globals.primary_text_color }}; --tdp-fg-hover: {{ site_globals.primary_text_hover_color }};">
 	<a class="tdp-brand" href="{% if single_app_mode %}{% if configured_single_app %}{% url configured_single_app.index_url %}{% else %}{% url 'user:profile' %}{% endif %}{% else %}{% url 'home' %}{% endif %}">
 		{% if site_globals.brand_image %}
-			<img src="{% if 'http' in site_globals.brand_image %}{{ site_globals.brand_image }}{% else %}{% static site_globals.brand_image %}{% endif %}" alt="" style="{% if site_globals.brand_image_height %}height: {{ site_globals.brand_image_height }};{% endif %}{% if site_globals.brand_image_width %}width: {{ site_globals.brand_image_width }};{% endif %}{% if site_globals.brand_image_padding %}margin-top: {{ site_globals.brand_image_padding }};{% endif %}" />
+			<img src="{% if site_globals.brand_image|slice:":4" == "http" %}{{ site_globals.brand_image }}{% else %}{% static site_globals.brand_image %}{% endif %}" alt="{% if not site_globals.brand_text %}Home{% endif %}" style="{% if site_globals.brand_image_height %}height: {{ site_globals.brand_image_height }};{% endif %}{% if site_globals.brand_image_width %}width: {{ site_globals.brand_image_width }};{% endif %}{% if site_globals.brand_image_padding %}margin-top: {{ site_globals.brand_image_padding }};{% endif %}" />
 		{% endif %}
 		{% if site_globals.brand_text %}
 			<span>{{ site_globals.brand_text }}</span>
@@ -33,12 +33,20 @@
 				</ul>
 			</details>
 			<script>
-				// Close the user menu on a click anywhere else, as a dropdown does.
-				document.addEventListener("click", function (e) {
+				// Close the user menu on Escape or a click anywhere else, as a dropdown
+				// does. Under a CSP without 'unsafe-inline' it still opens and closes
+				// from its own button.
+				(function () {
+				function closeUserMenus(keep) {
 					document.querySelectorAll("details.tdp-user[open]").forEach(function (d) {
-						if (!d.contains(e.target)) d.removeAttribute("open");
+						if (!d.contains(keep)) d.removeAttribute("open");
 					});
+				}
+				document.addEventListener("click", function (e) { closeUserMenus(e.target); });
+				document.addEventListener("keydown", function (e) {
+					if (e.key === "Escape") closeUserMenus(null);
 				});
+				})();
 			</script>
 		{% else %}
 			<a class="tdp-login" href="{% url 'accounts:login' %}?next={{ request.get_full_path|urlencode }}">Log In</a>

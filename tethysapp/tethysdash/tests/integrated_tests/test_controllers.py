@@ -363,8 +363,60 @@ def test_portal_header_shows_the_user_menu_when_signed_in(
     assert '<details class="tdp-user">' in page
     assert f"<summary>{admin_user.first_name or admin_user.username}</summary>" in page
     assert "Log Out</a>" in page
-    assert ("Site Admin</a>" in page) == admin_user.is_staff
+    assert "Site Admin</a>" in page
     assert "Log In</a>" not in page
+
+
+@pytest.mark.django_db
+def test_portal_header_hides_site_admin_from_other_users(
+    client, django_user_model, mock_app
+):
+    _portal_header_on(mock_app)
+    client.force_login(django_user_model.objects.create_user("viewer", password="x"))
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert "<summary>viewer</summary>" in page
+    assert "Site Admin" not in page
+
+
+@pytest.mark.django_db
+def test_portal_header_sign_in_keeps_the_query_string(client, mock_app):
+    _portal_header_on(mock_app)
+    home = reverse("tethysdash:home")
+
+    page = client.get(f"{home}?a=1&b=2").content.decode()
+
+    assert f'?next={home}%3Fa%3D1%26b%3D2"' in page
+
+
+@pytest.mark.django_db
+@override_settings(MULTIPLE_APP_MODE=False)
+def test_portal_header_renders_in_single_app_mode(client, mock_app):
+    _portal_header_on(mock_app)
+
+    response = client.get(reverse("tethysdash:home"))
+
+    assert response.status_code == 200
+    assert '<header class="tdp-header"' in response.content.decode()
+
+
+@pytest.mark.django_db
+def test_index_override_header_wins_over_the_portal_header(
+    client, mock_app, tmp_path, settings
+):
+    _portal_override(
+        tmp_path,
+        settings,
+        '{% extends "tethysdash/base.html" %}'
+        '{% block page_header %}<header id="portal-header"></header>{% endblock %}',
+    )
+    _portal_header_on(mock_app)
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert '<header id="portal-header"></header>' in page
+    assert 'class="tdp-header"' not in page
 
 
 @pytest.mark.django_db
