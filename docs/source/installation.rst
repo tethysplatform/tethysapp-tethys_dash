@@ -139,6 +139,10 @@ By default TethysDash owns the whole window: its controls sit in a bar pinned to
 
 To float the app's controls over the dashboard without overriding any template, turn on the ``floating_header`` app setting: in the app's settings page in the portal admin, or with ``tethys app_settings set tethysdash floating_header true``. This suits a portal whose own header already sits above the app, for example one added by its web server. A ``header_mode`` block in an override, below, wins over the setting.
 
+To give the app a header and footer with no template at all, turn on the ``portal_header`` app setting the same way. The app then shows its own header and footer, built from the portal's **Site Settings** (Admin > Site Settings): the brand image and text, the primary and text colors, the Apps link, the sign-in link or user menu, the footer copyright and any terms documents. Change those settings and the app's header and footer follow. Turning ``portal_header`` on also floats the app's buttons. Leave it off where the web server already adds a header, or there will be two.
+
+The header and footer are the templates ``tethysdash/header.html`` and ``tethysdash/footer.html``, with styles of their own that do not reach the dashboards. A portal can replace either one by putting a template of that name in a directory Tethys searches first, as below. To show a portal theme's own header in the app, the replacement can be one line, ``{% include "header.html" %}``; that header then needs the theme's styles, which the override of ``tethysdash/index.html`` below can load in ``head_extra``.
+
 Put a ``tethysdash/index.html`` in a template directory that Tethys searches before the app's own, for example one listed in ``ADDITIONAL_TEMPLATE_DIRS`` in ``portal_config.yml``, and extend ``tethysdash/base.html``:
 
 .. code-block:: django
