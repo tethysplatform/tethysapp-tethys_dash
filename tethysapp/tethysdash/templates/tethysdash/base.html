@@ -11,7 +11,8 @@
 
   header_mode is "fixed" (the default: the app's controls sit in a bar pinned
   to the top of the window) or "floating" (no bar: the controls float over the
-  dashboard, and all of the app's space is dashboard).
+  dashboard, and all of the app's space is dashboard). Left unset, it follows
+  the app's floating_header setting.
 {% endcomment %}
 <!DOCTYPE html>
 <html{% block html_attrs %}{% endblock %}>
@@ -28,7 +29,7 @@
 	<body{% block body_attrs %} style="margin: 0;"{% endblock %}>
 		<noscript>You need to enable JavaScript to run this app.</noscript>
 		{% block page_header %}{% endblock %}
-		<div id="root" data-header="{% block header_mode %}fixed{% endblock %}"></div>
+		<div id="root" data-header="{% block header_mode %}{{ header_mode|default:"fixed" }}{% endblock %}"></div>
 		{% block page_footer %}{% endblock %}
 		<script src="{% static tethys_app|public:main_bundle_path %}"></script>
 		{% block scripts_extra %}{% endblock %}

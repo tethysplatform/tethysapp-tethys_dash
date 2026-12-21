@@ -137,6 +137,8 @@ Portal Header and Footer
 
 By default TethysDash owns the whole window: its controls sit in a bar pinned to the top of the page. A portal with its own branded header and footer can wrap the app in them instead, with no change to the app and no rebuild of the frontend.
 
+To float the app's controls over the dashboard without overriding any template, turn on the ``floating_header`` app setting: in the app's settings page in the portal admin, or with ``tethys app_settings set tethysdash floating_header true``. This suits a portal whose own header already sits above the app, for example one added by its web server. A ``header_mode`` block in an override, below, wins over the setting.
+
 Put a ``tethysdash/index.html`` in a template directory that Tethys searches before the app's own, for example one listed in ``ADDITIONAL_TEMPLATE_DIRS`` in ``portal_config.yml``, and extend ``tethysdash/base.html``:
 
 .. code-block:: django
@@ -154,7 +156,7 @@ Put a ``tethysdash/index.html`` in a template directory that Tethys searches bef
 
 The blocks are:
 
-- ``header_mode``: ``fixed`` (the default) or ``floating``. Floating drops the bar: the app's buttons float as a toolbar at the bottom right of the dashboard, and all of the app's space between ``page_header`` and ``page_footer`` is dashboard.
+- ``header_mode``: ``fixed`` or ``floating``; left out, it follows the ``floating_header`` setting (``fixed`` when off). Floating drops the bar: the app's buttons float as a toolbar at the bottom right of the dashboard, and all of the app's space between ``page_header`` and ``page_footer`` is dashboard.
 - ``page_header`` and ``page_footer``: markup placed before and after the app.
 - ``head_extra`` and ``scripts_extra``: extra tags at the end of ``<head>`` and ``<body>``.
 - ``title``, ``html_attrs`` and ``body_attrs``: the page title and the attributes of ``<html>`` and ``<body>``.

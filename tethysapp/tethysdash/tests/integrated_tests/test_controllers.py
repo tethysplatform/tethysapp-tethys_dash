@@ -273,6 +273,34 @@ def test_home_shell_pins_the_app_bar_by_default(client, mock_app):
     assert '<body style="margin: 0;">' in page
 
 
+@pytest.mark.django_db
+def test_home_shell_floats_the_controls_when_the_setting_is_on(client, mock_app):
+    app = _render_app_shell(mock_app)
+    app.get_custom_setting.side_effect = lambda name: name == "floating_header"
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert '<div id="root" data-header="floating"></div>' in page
+
+
+@pytest.mark.django_db
+def test_portal_override_wins_over_the_floating_header_setting(
+    client, mock_app, tmp_path, settings
+):
+    _portal_override(
+        tmp_path,
+        settings,
+        '{% extends "tethysdash/base.html" %}'
+        "{% block header_mode %}fixed{% endblock %}",
+    )
+    app = _render_app_shell(mock_app)
+    app.get_custom_setting.side_effect = lambda name: name == "floating_header"
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert '<div id="root" data-header="fixed"></div>' in page
+
+
 def _portal_override(tmp_path, settings, body):
     """Put a portal's own tethysdash/index.html ahead of the app's, as Tethys's
     ADDITIONAL_TEMPLATE_DIRS does."""

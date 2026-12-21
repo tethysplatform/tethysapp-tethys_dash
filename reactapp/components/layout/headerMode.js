@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /* Where the app's controls live, chosen by the page that hosts the app, not by
-   the build: `<div id="root" data-header="...">` in `tethysdash/index.html`.
+   the build: `<div id="root" data-header="...">` in `tethysdash/base.html`,
+   from the `floating_header` app setting unless a portal's template sets it.
 
    fixed     The default. The controls sit in a bar pinned to the top of the
              window, and the app owns the whole window.

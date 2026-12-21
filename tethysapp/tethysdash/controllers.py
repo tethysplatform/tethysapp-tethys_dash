@@ -203,6 +203,9 @@ def home(request):
         context={
             "main_bundle_path": _get_main_bundle_path(request),
             "csrf_cookie_name": settings.CSRF_COOKIE_NAME,
+            "header_mode": (
+                "floating" if App.get_custom_setting("floating_header") else "fixed"
+            ),
         },
     )
 
