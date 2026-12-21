@@ -196,6 +196,8 @@ def home(request):
     Returns:
         Rendered HTML response containing the React application
     """
+    portal_header = bool(App.get_custom_setting("portal_header"))
+    floating = portal_header or App.get_custom_setting("floating_header")
     # The index.html template loads the React frontend
     return App.render(
         request,
@@ -203,9 +205,8 @@ def home(request):
         context={
             "main_bundle_path": _get_main_bundle_path(request),
             "csrf_cookie_name": settings.CSRF_COOKIE_NAME,
-            "header_mode": (
-                "floating" if App.get_custom_setting("floating_header") else "fixed"
-            ),
+            "header_mode": "floating" if floating else "fixed",
+            "portal_header": portal_header,
         },
     )
 

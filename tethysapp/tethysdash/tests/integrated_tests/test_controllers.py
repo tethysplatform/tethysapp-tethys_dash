@@ -301,6 +301,90 @@ def test_portal_override_wins_over_the_floating_header_setting(
     assert '<div id="root" data-header="fixed"></div>' in page
 
 
+def _portal_header_on(mock_app):
+    app = _render_app_shell(mock_app)
+    app.get_custom_setting.side_effect = lambda name: name == "portal_header"
+    return app
+
+
+@pytest.mark.django_db
+def test_home_shell_has_no_portal_header_by_default(client, mock_app):
+    _render_app_shell(mock_app)
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert "tdp-header" not in page
+    assert "tdp-footer" not in page
+    assert "portal_chrome.css" not in page
+
+
+@pytest.mark.django_db
+def test_portal_header_wraps_the_app_and_floats_its_controls(client, mock_app):
+    _portal_header_on(mock_app)
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    header = page.index('<header class="tdp-header"')
+    root = page.index('<div id="root" data-header="floating"></div>')
+    footer = page.index('<footer class="tdp-footer"')
+    assert header < root < footer
+    assert "css/portal_chrome.css" in page
+    # Signed out: a sign-in link that comes back to this page.
+    assert "Log In</a>" in page
+    assert f'?next={reverse("tethysdash:home")}"' in page
+    assert "Log Out" not in page
+
+
+@pytest.mark.django_db
+def test_portal_header_uses_the_site_settings(client, mock_app):
+    from tethys_config.models import Setting
+
+    Setting.objects.filter(name="Brand Text").update(content="River Ops")
+    Setting.objects.filter(name="Primary Color").update(content="#123456")
+    Setting.objects.filter(name="Footer Copyright").update(content="© Example Org")
+    _portal_header_on(mock_app)
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert "<span>River Ops</span>" in page
+    assert "--tdp-bg: #123456;" in page
+    assert '<span class="tdp-copyright">© Example Org</span>' in page
+
+
+@pytest.mark.django_db
+def test_portal_header_shows_the_user_menu_when_signed_in(
+    client, admin_user, mock_app
+):
+    _portal_header_on(mock_app)
+    client.force_login(admin_user)
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert '<details class="tdp-user">' in page
+    assert f"<summary>{admin_user.first_name or admin_user.username}</summary>" in page
+    assert "Log Out</a>" in page
+    assert ("Site Admin</a>" in page) == admin_user.is_staff
+    assert "Log In</a>" not in page
+
+
+@pytest.mark.django_db
+def test_portal_can_replace_the_portal_header(client, mock_app, tmp_path, settings):
+    override = tmp_path / "tethysdash"
+    override.mkdir()
+    (override / "header.html").write_text('<header id="themed-header"></header>')
+    templates = [dict(engine) for engine in settings.TEMPLATES]
+    templates[0]["DIRS"] = [str(tmp_path), *templates[0].get("DIRS", [])]
+    settings.TEMPLATES = templates
+    _portal_header_on(mock_app)
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert '<header id="themed-header"></header>' in page
+    assert 'class="tdp-header"' not in page
+    # The footer is still the app's own.
+    assert '<footer class="tdp-footer"' in page
+
+
 def _portal_override(tmp_path, settings, body):
     """Put a portal's own tethysdash/index.html ahead of the app's, as Tethys's
     ADDITIONAL_TEMPLATE_DIRS does."""

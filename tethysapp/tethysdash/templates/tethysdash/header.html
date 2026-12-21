@@ -1,0 +1,47 @@
+{% load static %}
+{% comment %}
+  The header shown above the app when the portal_header setting is on, built
+  from the portal's Site Settings. Its own markup and styles (css/portal_chrome.css),
+  so the portal's stylesheet and scripts never load on the app's page. A portal
+  can override this template, for example with {% include "header.html" %} to
+  show its own themed header, and then loads that header's styles itself.
+{% endcomment %}
+<header class="tdp-header" style="--tdp-bg: {{ site_globals.primary_color }}; --tdp-fg: {{ site_globals.primary_text_color }}; --tdp-fg-hover: {{ site_globals.primary_text_hover_color }};">
+	<a class="tdp-brand" href="{% if single_app_mode %}{% if configured_single_app %}{% url configured_single_app.index_url %}{% else %}{% url 'user:profile' %}{% endif %}{% else %}{% url 'home' %}{% endif %}">
+		{% if site_globals.brand_image %}
+			<img src="{% if 'http' in site_globals.brand_image %}{{ site_globals.brand_image }}{% else %}{% static site_globals.brand_image %}{% endif %}" alt="" style="{% if site_globals.brand_image_height %}height: {{ site_globals.brand_image_height }};{% endif %}{% if site_globals.brand_image_width %}width: {{ site_globals.brand_image_width }};{% endif %}{% if site_globals.brand_image_padding %}margin-top: {{ site_globals.brand_image_padding }};{% endif %}" />
+		{% endif %}
+		{% if site_globals.brand_text %}
+			<span>{{ site_globals.brand_text }}</span>
+		{% elif not site_globals.brand_image %}
+			<span>Tethys Portal</span>
+		{% endif %}
+	</a>
+	<nav class="tdp-nav" aria-label="Site">
+		{% if show_app_library_button %}
+			<a class="tdp-link" href="{% url 'app_library' %}">{{ site_globals.apps_library_title|default:"Apps" }}</a>
+		{% endif %}
+		{% if user.is_authenticated and user.is_active %}
+			<details class="tdp-user">
+				<summary>{{ user.first_name|default:user.username }}</summary>
+				<ul>
+					<li><a href="{% url 'user:profile' %}">User Profile</a></li>
+					{% if user.is_staff %}
+						<li><a href="{% url 'admin:index' %}">Site Admin</a></li>
+					{% endif %}
+					<li><a href="{% url 'accounts:logout' %}">Log Out</a></li>
+				</ul>
+			</details>
+			<script>
+				// Close the user menu on a click anywhere else, as a dropdown does.
+				document.addEventListener("click", function (e) {
+					document.querySelectorAll("details.tdp-user[open]").forEach(function (d) {
+						if (!d.contains(e.target)) d.removeAttribute("open");
+					});
+				});
+			</script>
+		{% else %}
+			<a class="tdp-login" href="{% url 'accounts:login' %}?next={{ request.get_full_path|urlencode }}">Log In</a>
+		{% endif %}
+	</nav>
+</header>

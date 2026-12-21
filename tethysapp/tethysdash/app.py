@@ -68,7 +68,8 @@ class App(TethysAppBase):
             ``support_email`` is displayed to users on support pages;
             ``support_github`` is the URL of the project's GitHub repository;
             ``layer_storage_quota_mb`` caps the map layer files each user may store;
-            ``floating_header`` floats the app's buttons instead of pinning a bar.
+            ``floating_header`` floats the app's buttons instead of pinning a bar;
+            ``portal_header`` adds a header and footer from the portal's Site Settings.
         """
         custom_settings = (
             CustomSetting(
@@ -100,6 +101,17 @@ class App(TethysAppBase):
                 description=(
                     "Float the app's buttons over the dashboard instead of in a bar "
                     "at the top of the page, for a portal that shows its own header."
+                ),
+                required=False,
+                default=False,
+            ),
+            CustomSetting(
+                name="portal_header",
+                type=CustomSetting.TYPE_BOOLEAN,
+                description=(
+                    "Show a header and footer built from the portal's Site Settings "
+                    "(logo, brand text, colors, copyright) around the app, and float "
+                    "the app's buttons. Leave off if the web server adds its own."
                 ),
                 required=False,
                 default=False,
