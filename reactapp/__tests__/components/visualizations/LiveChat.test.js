@@ -1,24 +1,16 @@
-import { useState, useImperativeHandle, createRef, act } from "react";
+import { act } from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
-import LiveChat, { ChatMessage } from "components/visualizations/LiveChat";
-import { AppContext } from "components/contexts/Contexts";
+import LiveChat, {
+  ChatMessage,
+  CHAT_MESSAGE_MAX_LENGTH,
+} from "components/visualizations/LiveChat";
+import { LayoutContext } from "components/contexts/Contexts";
 import { WebsocketContext } from "components/contexts/WebSocketContext";
-
-const mockSendMessage = jest.fn();
-const mockWebsocketContext = {
-  websocketReady: true,
-  sendMessage: mockSendMessage,
-  messagesByRequestId: {},
-  errorMessagesByRequestId: {},
-};
-const mockAppContext = {
-  user: { username: "TestUser" },
-};
 
 const chatHistory = [
   {
     message: "Hello world!",
-    sessionId: "session-1",
+    author: "alice",
     sender: "Alice",
     timestamp: Date.now(),
     messageId: "msg-1",
@@ -26,7 +18,7 @@ const chatHistory = [
   },
   {
     message: "Hi Alice!",
-    sessionId: "session-2",
+    author: "bob",
     sender: "Bob",
     timestamp: Date.now(),
     messageId: "msg-2",
@@ -34,128 +26,115 @@ const chatHistory = [
   },
 ];
 
-function renderWithContexts(props = {}) {
-  return render(
-    <AppContext.Provider value={mockAppContext}>
-      <WebsocketContext.Provider value={mockWebsocketContext}>
+// A socket context that records each chat listener, so a test can deliver the
+// server's frames to it, and each frame the chat sends.
+function chatContext({ websocketReady = true, sendWorks = true } = {}) {
+  const listeners = new Set();
+  const value = {
+    websocketReady,
+    joinChat: jest.fn((dashboard, tile, listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    }),
+    sendChat: jest.fn(() => sendWorks),
+  };
+  return {
+    value,
+    listeners,
+    deliver: (frame) =>
+      act(() => listeners.forEach((listener) => listener(frame))),
+    sent: () => value.sendChat.mock.calls.map(([frame]) => frame),
+  };
+}
+
+function openChat({
+  context = chatContext(),
+  layout = { uuid: "dash-1" },
+  ...props
+} = {}) {
+  const view = render(
+    <LayoutContext.Provider value={layout}>
+      <WebsocketContext.Provider value={context.value}>
         <LiveChat requestId="req-1" chatHistory={chatHistory} {...props} />
       </WebsocketContext.Provider>
-    </AppContext.Provider>,
+    </LayoutContext.Provider>,
   );
+  return { ...context, ...view };
+}
+
+const joined = (extra = {}) => ({
+  type: "chat.joined",
+  requestId: "req-1",
+  messages: chatHistory,
+  canSend: true,
+  author: "me",
+  ...extra,
+});
+
+const answer = (frame, extra = {}) => ({
+  type: "chat.message",
+  requestId: "req-1",
+  message: {
+    messageId: frame.messageId,
+    message: frame.message,
+    author: "me",
+    sender: "me_user",
+    timestamp: Date.now(),
+    edited: false,
+    ...extra,
+  },
+});
+
+function type(text) {
+  fireEvent.change(screen.getByPlaceholderText(/type a message/i), {
+    target: { value: text },
+  });
 }
 
 describe("LiveChat", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    window.localStorage.clear();
-  });
+  it("joins its chat and waits for it to open", () => {
+    const chat = openChat();
 
-  it("renders chat history and username", () => {
-    renderWithContexts();
+    expect(chat.value.joinChat).toHaveBeenCalledWith(
+      "dash-1",
+      "req-1",
+      expect.any(Function),
+    );
     expect(screen.getByText("Hello world!")).toBeInTheDocument();
     expect(screen.getByText("Hi Alice!")).toBeInTheDocument();
-    expect(screen.getByLabelText("Change Username")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Connecting...")).toBeDisabled();
+
+    // A join that brings no messages keeps the history shown
+    chat.deliver(joined({ messages: undefined }));
+    expect(screen.getByPlaceholderText(/type a message/i)).toBeEnabled();
+    expect(screen.getByText("Hello world!")).toBeInTheDocument();
+  });
+
+  it("leaves its chat when it unmounts", () => {
+    const chat = openChat();
+    expect(chat.listeners.size).toBe(1);
+    chat.unmount();
+    expect(chat.listeners.size).toBe(0);
   });
 
   it("renders chat history with a new line in a message", () => {
-    render(
-      <AppContext.Provider value={mockAppContext}>
-        <WebsocketContext.Provider value={mockWebsocketContext}>
-          <LiveChat
-            requestId="req-1"
-            chatHistory={[
-              {
-                message: "Hello \nworld!",
-                sessionId: "session-1",
-                sender: "Alice",
-                timestamp: Date.now(),
-                messageId: "msg-1",
-                edited: false,
-              },
-            ]}
-          />
-        </WebsocketContext.Provider>
-      </AppContext.Provider>,
-    );
-
-    const div = screen.getByText(
-      (content, element) =>
-        element.tagName.toLowerCase() === "div" &&
-        element.textContent === "Hello world!",
-    );
-    // eslint-disable-next-line
-    expect(div.querySelector("br")).toBeInTheDocument();
-    expect(screen.getByLabelText("Change Username")).toBeInTheDocument();
-  });
-
-  it("set username if no cache", async () => {
-    render(
-      <AppContext.Provider value={{ user: { username: "" } }}>
-        <WebsocketContext.Provider value={mockWebsocketContext}>
-          <LiveChat requestId="req-1" chatHistory={chatHistory} />
-        </WebsocketContext.Provider>
-      </AppContext.Provider>,
-    );
-
-    expect(await screen.findByLabelText("Set Username")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Change Username")).not.toBeInTheDocument();
-    const input = screen.getByPlaceholderText(/enter your username/i);
-
-    fireEvent.change(input, { target: { value: "NewUser" } });
-    fireEvent.click(screen.getByLabelText("Set Username"));
-    expect(window.localStorage.getItem("livechat_username_req-1")).toBe(
-      "NewUser",
-    );
-  });
-
-  it("allows custom username change", () => {
-    renderWithContexts();
-    fireEvent.click(screen.getByLabelText("Change Username"));
-    const input = screen.getByPlaceholderText(/enter your username/i);
-
-    fireEvent.change(input, { target: { value: " " } });
-    fireEvent.click(screen.getByLabelText("Set Username"));
-    expect(window.localStorage.getItem("livechat_username_req-1")).toBe(null);
-
-    fireEvent.change(input, { target: { value: "NewUser" } });
-    fireEvent.click(screen.getByLabelText("Set Username"));
-    expect(window.localStorage.getItem("livechat_username_req-1")).toBe(
-      "NewUser",
-    );
-  });
-
-  it("updates the log when a re-fetch delivers new history", () => {
-    const { rerender } = renderWithContexts();
-    expect(screen.getByText("Hello world!")).toBeInTheDocument();
-
-    const refetched = [
-      ...chatHistory,
-      {
-        message: "Fetched later",
-        sessionId: "session-3",
-        sender: "Carol",
-        timestamp: Date.now(),
-        messageId: "msg-3",
-        edited: false,
-      },
-    ];
-    rerender(
-      <AppContext.Provider value={mockAppContext}>
-        <WebsocketContext.Provider value={mockWebsocketContext}>
-          <LiveChat requestId="req-1" chatHistory={refetched} />
-        </WebsocketContext.Provider>
-      </AppContext.Provider>,
-    );
-
-    expect(screen.getByText("Fetched later")).toBeInTheDocument();
-    expect(screen.getByText("Hello world!")).toBeInTheDocument();
+    openChat({
+      chatHistory: [{ ...chatHistory[0], message: "first line\nsecond line" }],
+    });
+    const bubble = screen.getByText(/first line/);
+    expect(bubble).toHaveTextContent("first line");
+    expect(bubble).toHaveTextContent("second line");
+    expect(bubble.querySelector("br")).not.toBeNull(); // eslint-disable-line testing-library/no-node-access
   });
 
   it("renders with no chat history", () => {
-    renderWithContexts({ chatHistory: undefined });
-    expect(
-      screen.getByPlaceholderText("Type a message..."),
-    ).toBeInTheDocument();
+    openChat({ chatHistory: undefined });
+    expect(screen.getByPlaceholderText("Connecting...")).toBeInTheDocument();
+  });
+
+  it("joins nothing without a tile", () => {
+    const chat = openChat({ requestId: undefined });
+    expect(chat.value.joinChat).not.toHaveBeenCalled();
   });
 
   it("does not take focus on mount", () => {
@@ -163,89 +142,97 @@ describe("LiveChat", () => {
     // on the dashboard scrolls the page down to this widget and hides the
     // chat history above it.
     const focusSpy = jest.spyOn(HTMLElement.prototype, "focus");
-    renderWithContexts();
+    openChat();
     expect(focusSpy).not.toHaveBeenCalled();
     focusSpy.mockRestore();
   });
 
-  it("focuses without scrolling when the username input opens", () => {
-    renderWithContexts();
-    const focusSpy = jest.spyOn(HTMLElement.prototype, "focus");
-    fireEvent.click(screen.getByLabelText("Change Username"));
-    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
-    focusSpy.mockRestore();
-  });
+  it("updates the log when a re-fetch delivers new history", () => {
+    const chat = openChat();
+    chat.deliver(answer({ messageId: "live", message: "live only" }));
+    const later = {
+      ...chatHistory[0],
+      messageId: "msg-3",
+      message: "From the refetch",
+    };
 
-  it("focuses the message input without scrolling after the username is set", () => {
-    renderWithContexts();
-    fireEvent.click(screen.getByLabelText("Change Username"));
-    const usernameInput = screen.getByPlaceholderText(/enter your username/i);
-
-    const focusSpy = jest.spyOn(HTMLElement.prototype, "focus");
-    fireEvent.change(usernameInput, { target: { value: "NewUser" } });
-    fireEvent.click(screen.getByLabelText("Set Username"));
-
-    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
-    expect(screen.getByPlaceholderText("Type a message...")).toHaveFocus();
-    focusSpy.mockRestore();
-  });
-
-  it("allows username change", () => {
-    renderWithContexts();
-    fireEvent.click(screen.getByLabelText("Change Username"));
-    const input = screen.getByPlaceholderText(/enter your username/i);
-
-    fireEvent.change(input, { target: { value: " " } });
-    fireEvent.click(screen.getByLabelText("Set Username"));
-    expect(window.localStorage.getItem("livechat_username_req-1")).toBe(null);
-
-    fireEvent.change(input, { target: { value: "NewUser" } });
-    fireEvent.click(screen.getByLabelText("Set Username"));
-    expect(window.localStorage.getItem("livechat_username_req-1")).toBe(
-      "NewUser",
+    chat.rerender(
+      <LayoutContext.Provider value={{ uuid: "dash-1" }}>
+        <WebsocketContext.Provider value={chat.value}>
+          <LiveChat requestId="req-1" chatHistory={[...chatHistory, later]} />
+        </WebsocketContext.Provider>
+      </LayoutContext.Provider>,
     );
+
+    expect(screen.getByText("From the refetch")).toBeInTheDocument();
+    // A message that came over the socket after the refetch read history stays
+    expect(screen.getByText("live only")).toBeInTheDocument();
   });
 
-  it("sends a message", async () => {
-    // eslint-disable-next-line
-    function TestWrapper({ rerenderRef, ...props }) {
-      const [messagesByRequestId, setMessagesByRequestId] = useState({});
-      useImperativeHandle(rerenderRef, () => ({ setMessagesByRequestId }), [
-        setMessagesByRequestId,
-      ]);
-      const customWebsocketContext = {
-        ...mockWebsocketContext,
-        messagesByRequestId,
-      };
-      return (
-        <AppContext.Provider value={mockAppContext}>
-          <WebsocketContext.Provider value={customWebsocketContext}>
-            <LiveChat requestId="req-1" chatHistory={chatHistory} {...props} />
-          </WebsocketContext.Provider>
-        </AppContext.Provider>
-      );
-    }
-    const rerenderRef = createRef();
-    render(<TestWrapper rerenderRef={rerenderRef} />);
+  it("takes the chat's messages each time it joins, keeping newer ones", () => {
+    const chat = openChat();
+    chat.deliver(answer({ messageId: "live", message: "live only" }));
+    chat.deliver(
+      joined({
+        messages: [
+          ...chatHistory,
+          { ...chatHistory[0], messageId: "missed", message: "while away" },
+        ],
+      }),
+    );
+    expect(screen.getByText("while away")).toBeInTheDocument();
+    expect(screen.getByText("live only")).toBeInTheDocument();
+  });
 
-    const textarea = screen.getByPlaceholderText(/type a message/i);
-    fireEvent.change(textarea, { target: { value: "Test message" } });
-    fireEvent.click(screen.getByRole("button", { name: /send/i }));
-    expect(mockSendMessage).toHaveBeenCalled();
-    const sent = JSON.parse(mockSendMessage.mock.calls[0][0]);
-    expect(sent.message).toBe("Test message");
-    expect(sent.sender).toBe("TestUser");
+  it("shows every message, back to back, and an edit in its place", () => {
+    const chat = openChat();
+    chat.deliver(joined());
+    chat.deliver(answer({ messageId: "a", message: "one" }));
+    chat.deliver(answer({ messageId: "b", message: "two" }));
+    chat.deliver(
+      answer(
+        { messageId: "msg-1", message: "Hello again!" },
+        { author: "alice", sender: "Alice", edited: true },
+      ),
+    );
 
-    rerenderRef.current.setMessagesByRequestId({
-      "req-1": JSON.stringify({ ...sent, timestamp: Date.now() }),
+    const texts = ["Hello again!", "Hi Alice!", "one", "two"].map((text) =>
+      screen.getByText(text),
+    );
+    texts.reduce((previous, next) => {
+      expect(
+        previous.compareDocumentPosition(next) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      return next;
     });
-    expect(await screen.findByLabelText("Edit message")).toBeInTheDocument();
+    expect(screen.getAllByText(/- Edited/)).toHaveLength(1);
+  });
 
-    // send a duplicate message to get an error message
-    fireEvent.change(textarea, { target: { value: "Test message" } });
-    fireEvent.click(screen.getByRole("button", { name: /send/i }));
-    expect(mockSendMessage).toHaveBeenCalledTimes(1);
-    expect(textarea.value).toBe("Test message");
+  it("sends a message and marks its own", () => {
+    const chat = openChat();
+    chat.deliver(joined());
+    expect(screen.queryByLabelText("Edit message")).not.toBeInTheDocument();
+
+    type("Test message");
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    const [frame] = chat.sent();
+    expect(frame).toEqual({
+      type: "chat.send",
+      tile: "req-1",
+      message: "Test message",
+      messageId: expect.anything(),
+    });
+    expect(screen.getByRole("button", { name: "Sending" })).toBeDisabled();
+
+    chat.deliver(answer(frame));
+    expect(screen.getByPlaceholderText(/type a message/i)).toHaveValue("");
+    expect(screen.getByLabelText("Edit message")).toBeInTheDocument();
+
+    // The same text again is refused before it is sent
+    type("Test message");
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(chat.sent()).toHaveLength(1);
     expect(
       screen.getByText(
         "Duplicate message detected. Please send a different message.",
@@ -253,372 +240,230 @@ describe("LiveChat", () => {
     ).toBeInTheDocument();
   });
 
-  it("empty message disables button", async () => {
-    renderWithContexts();
-    const textarea = screen.getByPlaceholderText(/type a message/i);
-    fireEvent.change(textarea, { target: { value: "" } });
-    const sendButton = screen.getByRole("button", { name: /send/i });
-    expect(sendButton).toBeDisabled();
-  });
-
-  it("adds a new line with Shift+Enter in message textarea", async () => {
-    renderWithContexts();
-    const textarea = screen.getByPlaceholderText(/type a message/i);
-    fireEvent.change(textarea, { target: { value: "First line" } });
-    fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true });
-    // Simulate user input after Shift+Enter (since fireEvent.keyDown does not update value)
-    fireEvent.change(textarea, { target: { value: "First line\n" } });
-    expect(textarea.value).toBe("First line\n");
-    expect(mockSendMessage).not.toHaveBeenCalled();
-    // Add more text after new line
-    fireEvent.change(textarea, {
-      target: { value: "First line\nSecond line" },
-    });
-    expect(textarea.value).toBe("First line\nSecond line");
-  });
-
-  it("sends a message with Enter in message textarea", async () => {
-    renderWithContexts();
-    const textarea = screen.getByPlaceholderText(/type a message/i);
-    fireEvent.change(textarea, { target: { value: "First line" } });
-    fireEvent.keyDown(textarea, { key: "Enter" });
-    expect(textarea.value).toBe("First line");
-    expect(mockSendMessage).toHaveBeenCalledWith(
-      JSON.stringify({
-        requestId: "req-1",
-        message: "First line",
-        sender: "TestUser",
-        sessionId: "12345678",
-        messageId: 12345678,
+  it("sends an edit of its own message and shows a refusal of it", () => {
+    const chat = openChat();
+    chat.deliver(
+      joined({
+        messages: [{ ...chatHistory[0], author: "me", sender: "me_user" }],
       }),
     );
-  });
 
-  it("Updates previous messages", async () => {
-    // eslint-disable-next-line
-    function TestWrapper({ rerenderRef, ...props }) {
-      const [messagesByRequestId, setMessagesByRequestId] = useState({});
-      useImperativeHandle(rerenderRef, () => ({ setMessagesByRequestId }), [
-        setMessagesByRequestId,
-      ]);
-      const customWebsocketContext = {
-        ...mockWebsocketContext,
-        messagesByRequestId,
-      };
-      return (
-        <AppContext.Provider value={mockAppContext}>
-          <WebsocketContext.Provider value={customWebsocketContext}>
-            <LiveChat requestId="req-1" chatHistory={chatHistory} {...props} />
-          </WebsocketContext.Provider>
-        </AppContext.Provider>
-      );
-    }
-    const rerenderRef = createRef();
-    render(<TestWrapper rerenderRef={rerenderRef} />);
-
-    expect(screen.getByText("Hello world!")).toBeInTheDocument();
-    expect(screen.getByText("Alice")).toBeInTheDocument();
-    expect(screen.getByText("Hi Alice!")).toBeInTheDocument();
-    expect(screen.getByText("Bob")).toBeInTheDocument();
-
-    rerenderRef.current.setMessagesByRequestId({
-      "req-1": JSON.stringify({
-        message: "How are you?",
-        sessionId: "session-1",
-        sender: "Alice New Name",
-        timestamp: Date.now(),
-        messageId: "msg-3",
-        edited: false,
-      }),
+    fireEvent.click(screen.getByLabelText("Edit message"));
+    fireEvent.change(screen.getByDisplayValue("Hello world!"), {
+      target: { value: "Hello, edited" },
     });
+    fireEvent.click(screen.getByLabelText("Save Button"));
+    expect(chat.sent()).toEqual([
+      {
+        type: "chat.send",
+        tile: "req-1",
+        message: "Hello, edited",
+        messageId: "msg-1",
+      },
+    ]);
 
-    expect(await screen.findByText("How are you?")).toBeInTheDocument();
-    expect(screen.getAllByText("Alice New Name").length).toBe(2);
-    expect(screen.queryByText("Alice")).not.toBeInTheDocument();
-  });
-
-  it("Show websocket error messages", async () => {
-    // eslint-disable-next-line
-    function TestWrapper({ rerenderRef, ...props }) {
-      const [errorMessagesByRequestId, setErrorMessagesByRequestId] = useState(
-        {},
-      );
-
-      useImperativeHandle(
-        rerenderRef,
-        () => ({ setErrorMessagesByRequestId }),
-        [setErrorMessagesByRequestId],
-      );
-      const customWebsocketContext = {
-        ...mockWebsocketContext,
-        errorMessagesByRequestId,
-      };
-      return (
-        <AppContext.Provider value={mockAppContext}>
-          <WebsocketContext.Provider value={customWebsocketContext}>
-            <LiveChat requestId="req-1" chatHistory={chatHistory} {...props} />
-          </WebsocketContext.Provider>
-        </AppContext.Provider>
-      );
-    }
-    const rerenderRef = createRef();
-    render(<TestWrapper rerenderRef={rerenderRef} />);
-
-    const textarea = screen.getByPlaceholderText(/type a message/i);
-
-    const sendBtn = await screen.findByLabelText("Send");
-    fireEvent.change(textarea, { target: { value: `msg1` } });
-    fireEvent.click(sendBtn);
-
-    // Simulate message acknowledgment by updating messagesByRequestId
-    const sent = JSON.parse(mockSendMessage.mock.calls[0][0]);
-    // eslint-disable-next-line
-    expect(sent.message).toBe(`msg1`);
-    rerenderRef.current.setErrorMessagesByRequestId({
-      "req-1": JSON.stringify({
-        error: "Test error message",
-        messageId: sent.messageId,
-      }),
+    chat.deliver({
+      type: "chat.error",
+      requestId: "req-1",
+      messageId: "msg-1",
+      error: "Only the person who sent a message can edit it.",
     });
-
-    expect(await screen.findByText(/test error message/i)).toBeInTheDocument();
-  });
-
-  it("disables send button when websocket not ready", () => {
-    render(
-      <AppContext.Provider value={mockAppContext}>
-        <WebsocketContext.Provider
-          value={{ ...mockWebsocketContext, websocketReady: false }}
-        >
-          <LiveChat requestId="req-1" chatHistory={chatHistory} />
-        </WebsocketContext.Provider>
-      </AppContext.Provider>,
-    );
-    const textarea = screen.getByPlaceholderText(/connecting/i);
-    expect(textarea).toBeDisabled();
-    expect(screen.getByRole("button", { name: /send/i })).toBeDisabled();
-  });
-
-  it("shows rate limit message and disables send", async () => {
-    jest.useFakeTimers();
-    // eslint-disable-next-line
-    function TestWrapper({ rerenderRef, ...props }) {
-      const [messagesByRequestId, setMessagesByRequestId] = useState({});
-      useImperativeHandle(rerenderRef, () => ({ setMessagesByRequestId }), [
-        setMessagesByRequestId,
-      ]);
-      const customWebsocketContext = {
-        ...mockWebsocketContext,
-        messagesByRequestId,
-      };
-      return (
-        <AppContext.Provider value={mockAppContext}>
-          <WebsocketContext.Provider value={customWebsocketContext}>
-            <LiveChat requestId="req-1" chatHistory={chatHistory} {...props} />
-          </WebsocketContext.Provider>
-        </AppContext.Provider>
-      );
-    }
-    const rerenderRef = createRef();
-    render(<TestWrapper rerenderRef={rerenderRef} />);
-
-    const textarea = screen.getByPlaceholderText(/type a message/i);
-    for (let i = 0; i < 6; i++) {
-      const sendBtn = await screen.findByLabelText("Send");
-      fireEvent.change(textarea, { target: { value: `msg${i}` } });
-      fireEvent.click(sendBtn);
-      if (i < 5) {
-        // Simulate message acknowledgment by updating messagesByRequestId
-        const sent = JSON.parse(mockSendMessage.mock.calls[i][0]);
-        // eslint-disable-next-line
-        expect(sent.message).toBe(`msg${i}`);
-        rerenderRef.current.setMessagesByRequestId({
-          "req-1": JSON.stringify({ ...sent, timestamp: Date.now() }),
-        });
-      }
-    }
-
-    // After the 6th send, do NOT rerender, so rateLimited state persists
     expect(
-      screen.getByText(/sending messages too quickly/i),
+      screen.getByText("Only the person who sent a message can edit it."),
     ).toBeInTheDocument();
-    let sendBtn = screen.getByLabelText("Send");
-    expect(sendBtn).toBeDisabled();
+  });
 
+  it("sends with Enter and adds a line with Shift+Enter", () => {
+    const chat = openChat();
+    chat.deliver(joined());
+    const textarea = screen.getByPlaceholderText(/type a message/i);
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(chat.sent()).toHaveLength(0);
+    type("hi");
+
+    fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true });
+    expect(chat.sent()).toHaveLength(0);
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(chat.sent()).toHaveLength(1);
+  });
+
+  it("shows the server's refusal of a message it sent, not another's", () => {
+    const chat = openChat();
+    chat.deliver(joined());
+    type("too much");
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    const [frame] = chat.sent();
+
+    chat.deliver({
+      type: "chat.error",
+      requestId: "req-1",
+      messageId: "someone else's",
+      error: "Not this one",
+    });
+    expect(screen.queryByText("Not this one")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sending" })).toBeInTheDocument();
+
+    chat.deliver({
+      type: "chat.error",
+      requestId: "req-1",
+      messageId: frame.messageId,
+      error: "Rate limit exceeded.",
+    });
+    expect(screen.getByText("Rate limit exceeded.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+
+  it("stops waiting on a message when the chat is joined again", () => {
+    const chat = openChat();
+    chat.deliver(joined());
+    type("as the socket closed");
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(screen.getByRole("button", { name: "Sending" })).toBeInTheDocument();
+
+    chat.deliver(joined());
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+
+  it("says when the socket cannot take a message", () => {
+    const chat = openChat({ context: chatContext({ sendWorks: false }) });
+    chat.deliver(joined());
+    type("hi");
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(
+      screen.getByText("Not connected. Try again in a moment."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+
+  it("shows why a chat could not be opened instead of the input", () => {
+    const chat = openChat();
+    chat.deliver({
+      type: "chat.refused",
+      requestId: "req-1",
+      error: "Live Chat works only as a tile on the dashboard, not in a popup.",
+    });
+    expect(
+      screen.getByText(
+        "Live Chat works only as a tile on the dashboard, not in a popup.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("asks to save a chat that has no dashboard yet", () => {
+    const chat = openChat({ layout: null });
+    expect(chat.value.joinChat).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("Save the dashboard to chat here."),
+    ).toBeInTheDocument();
+  });
+
+  it("asks a signed-out viewer to sign in to send", () => {
+    const chat = openChat();
+    chat.deliver(joined({ canSend: false, author: null }));
+    const link = screen.getByRole("link", { name: "Sign in" });
+    expect(link.getAttribute("href")).toMatch(/\/accounts\/login\?next=/);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.getByText("Hi Alice!")).toBeInTheDocument();
+  });
+
+  it("disables sending while the socket is not ready", () => {
+    const chat = openChat({
+      context: chatContext({ websocketReady: false }),
+    });
+    chat.deliver(joined());
+    expect(screen.getByPlaceholderText("Connecting...")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
+  it("limits the length of a message to what the server takes", () => {
+    const chat = openChat();
+    chat.deliver(joined());
+    expect(screen.getByPlaceholderText(/type a message/i)).toHaveAttribute(
+      "maxLength",
+      String(CHAT_MESSAGE_MAX_LENGTH),
+    );
+  });
+
+  it("shows rate limit message and disables send", () => {
+    jest.useFakeTimers();
+    const chat = openChat();
+    chat.deliver(joined());
+    const sendAll = () => {
+      for (let i = 0; i < 6; i++) {
+        type(`msg${i}`);
+        fireEvent.click(screen.getByLabelText("Send"));
+        if (i < 5) chat.deliver(answer(chat.sent().at(-1)));
+      }
+    };
+
+    sendAll();
     expect(
       screen.getByText(/please wait 10 seconds before/i),
     ).toBeInTheDocument();
+    expect(screen.getByLabelText("Send")).toBeDisabled();
 
-    // Fast-forward timer
     act(() => {
-      jest.advanceTimersByTime(9000); // triggers the countdown decrement and reset
+      jest.advanceTimersByTime(9000);
     });
-
     expect(
       screen.getByText(/please wait 1 second before/i),
     ).toBeInTheDocument();
-
-    // Fast-forward timer to trigger countdown reset
     act(() => {
-      jest.advanceTimersByTime(1000); // triggers the countdown decrement and reset
+      jest.advanceTimersByTime(1000);
     });
+    expect(
+      screen.queryByText(/sending messages too quickly/i),
+    ).not.toBeInTheDocument();
 
-    // Wait for the send button to be enabled again
-    expect(await screen.findByLabelText("Send")).toBeEnabled();
-
-    for (let i = 0; i < 6; i++) {
-      const sendBtn = await screen.findByLabelText("Send");
-      fireEvent.change(textarea, { target: { value: `msg${i}` } });
-      fireEvent.click(sendBtn);
-      if (i < 5) {
-        // Simulate message acknowledgment by updating messagesByRequestId
-        const sent = JSON.parse(mockSendMessage.mock.calls[i][0]);
-        // eslint-disable-next-line
-        expect(sent.message).toBe(`msg${i}`);
-        rerenderRef.current.setMessagesByRequestId({
-          "req-1": JSON.stringify({ ...sent, timestamp: Date.now() }),
-        });
-      }
-    }
-
-    // After the 6th send, do NOT rerender, so rateLimited state persists
+    sendAll();
     expect(
       screen.getByText(/sending messages too quickly/i),
     ).toBeInTheDocument();
-    sendBtn = screen.getByLabelText("Send");
-    expect(sendBtn).toBeDisabled();
-
     jest.useRealTimers();
-  });
-
-  it("shows error when send fails", async () => {
-    mockWebsocketContext.sendMessage = () => {
-      throw new Error("fail");
-    };
-    renderWithContexts();
-    const textarea = screen.getByPlaceholderText(/type a message/i);
-    fireEvent.change(textarea, { target: { value: "fail msg" } });
-    fireEvent.click(screen.getByRole("button", { name: /send/i }));
-
-    expect(
-      await screen.findByText(/failed to send message/i),
-    ).toBeInTheDocument();
   });
 });
 
 describe("ChatMessage", () => {
-  it("allows editing own message", async () => {
-    const ownMsg = { ...chatHistory[0], sessionId: "session-xyz" };
-    const setPendingMessageId = jest.fn();
-    const mockSend = jest.fn();
-    const { rerender } = render(
-      <WebsocketContext.Provider value={{ sendMessage: mockSend }}>
-        <ChatMessage
-          msg={ownMsg}
-          sessionId="session-xyz"
-          requestId="req-1"
-          messageId={ownMsg.messageId}
-          setPendingMessageId={setPendingMessageId}
-          pendingMessageId={null}
-        />
-      </WebsocketContext.Provider>,
-    );
-    const editBtn = await screen.findByLabelText("Edit message");
-    fireEvent.click(editBtn);
-    const saveBtn = await screen.findByLabelText("Save Button");
-    const editInput = screen.getByDisplayValue(ownMsg.message);
-    fireEvent.change(editInput, { target: { value: "Edited message" } });
-    fireEvent.click(saveBtn);
-    expect(mockSend).toHaveBeenCalled();
-    const sent = JSON.parse(mockSend.mock.calls[0][0]);
-    expect(sent.message).toBe("Edited message");
+  const msg = chatHistory[0];
 
-    ownMsg.edited = true;
-    rerender(
-      <WebsocketContext.Provider value={{ sendMessage: mockSend }}>
-        <ChatMessage
-          msg={ownMsg}
-          sessionId="session-xyz"
-          requestId="req-1"
-          messageId={ownMsg.messageId}
-          setPendingMessageId={setPendingMessageId}
-          pendingMessageId={ownMsg.messageId}
-        />
-      </WebsocketContext.Provider>,
-    );
+  it("edits its own message", () => {
+    const onEdit = jest.fn(() => true);
+    render(<ChatMessage msg={msg} isUser onEdit={onEdit} />);
 
-    expect(await screen.findByText(/- Edited/i)).toBeInTheDocument();
-    expect(saveBtn).not.toBeInTheDocument();
-  });
-
-  it("fails editing own message", async () => {
-    const ownMsg = { ...chatHistory[0], sessionId: "session-xyz" };
-    const setPendingMessageId = jest.fn();
-    // mockSend will throw to simulate failure
-    const mockSend = jest.fn(() => {
-      throw new Error("Failed to update message. Please try again.");
+    fireEvent.click(screen.getByLabelText("Edit message"));
+    fireEvent.change(screen.getByDisplayValue("Hello world!"), {
+      target: { value: "Changed" },
     });
-    render(
-      <WebsocketContext.Provider value={{ sendMessage: mockSend }}>
-        <ChatMessage
-          msg={ownMsg}
-          sessionId="session-xyz"
-          requestId="req-1"
-          messageId={ownMsg.messageId}
-          setPendingMessageId={setPendingMessageId}
-          pendingMessageId={null}
-        />
-      </WebsocketContext.Provider>,
-    );
-    const editBtn = await screen.findByLabelText("Edit message");
-    fireEvent.click(editBtn);
-    const saveBtn = await screen.findByLabelText("Save Button");
-    const editInput = screen.getByDisplayValue(ownMsg.message);
-    fireEvent.change(editInput, { target: { value: "Edited message" } });
-    fireEvent.click(saveBtn);
-    expect(mockSend).toHaveBeenCalled();
-    // Error message should be shown
+    fireEvent.click(screen.getByLabelText("Save Button"));
+
+    expect(onEdit).toHaveBeenCalledWith("msg-1", "Changed");
+    expect(screen.queryByLabelText("Save Button")).not.toBeInTheDocument();
+  });
+
+  it("stays open when the edit cannot be sent", () => {
+    render(<ChatMessage msg={msg} isUser onEdit={() => false} />);
+    fireEvent.click(screen.getByLabelText("Edit message"));
+    fireEvent.click(screen.getByLabelText("Save Button"));
     expect(
-      await screen.findByText(/Failed to update message/i),
+      screen.getByText("Failed to update message. Please try again."),
     ).toBeInTheDocument();
+    expect(screen.getByLabelText("Save Button")).toBeInTheDocument();
   });
 
-  it("cancels editing own message", async () => {
-    const ownMsg = { ...chatHistory[0], sessionId: "session-xyz" };
-    const setPendingMessageId = jest.fn();
-    render(
-      <WebsocketContext.Provider value={mockWebsocketContext}>
-        <ChatMessage
-          msg={ownMsg}
-          sessionId="session-xyz"
-          requestId="req-1"
-          messageId={ownMsg.messageId}
-          setPendingMessageId={setPendingMessageId}
-          pendingMessageId={null}
-        />
-      </WebsocketContext.Provider>,
-    );
-    const editBtn = await screen.findByLabelText("Edit message");
-    fireEvent.click(editBtn);
-    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
-    expect(screen.queryByDisplayValue(ownMsg.message)).not.toBeInTheDocument();
+  it("cancels an edit", () => {
+    const onEdit = jest.fn();
+    render(<ChatMessage msg={msg} isUser onEdit={onEdit} />);
+    fireEvent.click(screen.getByLabelText("Edit message"));
+    fireEvent.click(screen.getByText("Cancel"));
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(screen.getByText("Hello world!")).toBeInTheDocument();
   });
 
-  it("renders edited message meta", async () => {
-    const editedMsg = { ...chatHistory[0], edited: true };
-    const setPendingMessageId = jest.fn();
-    render(
-      <WebsocketContext.Provider value={mockWebsocketContext}>
-        <ChatMessage
-          msg={editedMsg}
-          sessionId={editedMsg.sessionId}
-          requestId="req-1"
-          messageId={editedMsg.messageId}
-          setPendingMessageId={setPendingMessageId}
-          pendingMessageId={null}
-        />
-      </WebsocketContext.Provider>,
-    );
-    expect(await screen.findByText(/edited/i)).toBeInTheDocument();
+  it("names another's message and offers no edit", () => {
+    render(<ChatMessage msg={{ ...msg, edited: true }} onEdit={jest.fn()} />);
+    expect(screen.getByText("Alice")).toBeInTheDocument();
+    expect(screen.getByText(/- Edited/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Edit message")).not.toBeInTheDocument();
   });
 });

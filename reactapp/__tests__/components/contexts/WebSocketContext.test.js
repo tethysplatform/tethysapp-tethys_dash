@@ -1,6 +1,8 @@
 import { act, useContext } from "react";
 import { render, waitFor, screen } from "@testing-library/react";
 import WebsocketProvider, {
+  RECONNECT_FIRST_DELAY_MS,
+  RECONNECT_MAX_DELAY_MS,
   WebsocketContext,
 } from "components/contexts/WebSocketContext";
 
@@ -283,26 +285,145 @@ describe("WebsocketProvider", () => {
     ).toBeUndefined();
   });
 
-  it("sendMessage calls ws.send", async () => {
-    let contextValue;
+  function openProvider() {
+    const provided = {};
     const TestConsumer = () => {
-      contextValue = useContext(WebsocketContext);
+      provided.value = useContext(WebsocketContext);
       return <div>test</div>;
     };
-
     render(
       <WebsocketProvider>
         <TestConsumer />
       </WebsocketProvider>,
     );
+    return provided;
+  }
+
+  const sentFrames = (socket) =>
+    socket.send.mock.calls.map(([data]) => JSON.parse(data));
+
+  it("joins a chat now and again each time the socket reopens", () => {
+    jest.useFakeTimers();
+    const provided = openProvider();
+    const listener = jest.fn();
+    const first = MockWebSocket.instances[0];
+    act(() => first.triggerOpen());
 
     act(() => {
-      MockWebSocket.instances[0].triggerOpen();
+      provided.value.joinChat("dash-1", "Tile-1", listener);
     });
+    const join = { type: "chat.join", dashboard: "dash-1", tile: "Tile-1" };
+    expect(sentFrames(first)).toEqual([join]);
+
+    // Closed: reopened after a second, then after delays that double, and the
+    // page stays up meanwhile
+    act(() => first.triggerClose());
+    expect(provided.value.websocketReady).toBe(false);
+    expect(screen.getByText("test")).toBeInTheDocument();
+    act(() => jest.advanceTimersByTime(RECONNECT_FIRST_DELAY_MS - 1));
+    expect(MockWebSocket.instances).toHaveLength(1);
+    act(() => jest.advanceTimersByTime(1));
+    expect(MockWebSocket.instances).toHaveLength(2);
+    act(() => MockWebSocket.instances[1].triggerClose());
+    act(() => jest.advanceTimersByTime(2 * RECONNECT_FIRST_DELAY_MS));
+    const third = MockWebSocket.instances[2];
+    act(() => third.triggerOpen());
+    expect(provided.value.websocketReady).toBe(true);
+    expect(sentFrames(third)).toEqual([join]);
+
+    // A delay never passes the last, and an open socket starts over
+    act(() => third.triggerClose());
+    for (let i = 3; i < 10; i++) {
+      act(() => jest.advanceTimersByTime(RECONNECT_MAX_DELAY_MS));
+      act(() => MockWebSocket.instances[i].triggerClose());
+    }
+    expect(MockWebSocket.instances).toHaveLength(10);
+    act(() => jest.advanceTimersByTime(RECONNECT_MAX_DELAY_MS));
+    expect(MockWebSocket.instances).toHaveLength(11);
+    act(() => MockWebSocket.instances[10].triggerOpen());
+    act(() => MockWebSocket.instances[10].triggerClose());
+    act(() => jest.advanceTimersByTime(RECONNECT_FIRST_DELAY_MS));
+    expect(MockWebSocket.instances).toHaveLength(12);
+    jest.useRealTimers();
+  });
+
+  it("stops reconnecting when it unmounts", () => {
+    jest.useFakeTimers();
+    const { unmount } = render(
+      <WebsocketProvider>
+        <div>test</div>
+      </WebsocketProvider>,
+    );
+    act(() => MockWebSocket.instances[0].triggerOpen());
+    unmount();
+    expect(MockWebSocket.instances[0].close).toHaveBeenCalled();
+    act(() => MockWebSocket.instances[0].triggerClose());
+    act(() => jest.advanceTimersByTime(RECONNECT_MAX_DELAY_MS));
+    expect(MockWebSocket.instances).toHaveLength(1);
+    jest.useRealTimers();
+  });
+
+  it("hands each of a chat's frames to its listeners, one by one", () => {
+    const provided = openProvider();
+    const socket = MockWebSocket.instances[0];
+    act(() => socket.triggerOpen());
+    const listener = jest.fn();
+    const other = jest.fn();
+    const second = jest.fn();
+    let leave;
     act(() => {
-      contextValue.sendMessage && contextValue.sendMessage("foo");
+      leave = provided.value.joinChat("dash-1", "Tile-1", listener);
+      provided.value.joinChat("dash-1", "tile-2", other);
+      // A second listener on the same chat stays after the first leaves
+      provided.value.joinChat("dash-1", "tile-1", second)();
+      provided.value.joinChat("dash-1", "tile-1", second);
     });
-    expect(MockWebSocket.instances[0].send).toHaveBeenCalledWith("foo");
+    expect(sentFrames(socket)).toHaveLength(4);
+
+    const frames = [
+      {
+        type: "chat.message",
+        requestId: "tile-1",
+        message: { messageId: "a" },
+      },
+      {
+        type: "chat.message",
+        requestId: "TILE-1",
+        message: { messageId: "b" },
+      },
+    ];
+    act(() => {
+      frames.forEach((frame) => socket.triggerMessage(JSON.stringify(frame)));
+    });
+    expect(listener.mock.calls.map(([frame]) => frame)).toEqual(frames);
+    expect(other).not.toHaveBeenCalled();
+    // Chat frames are not progress messages
+    expect(provided.value.messagesByRequestId).toEqual({});
+
+    // A chat left, or one never joined, takes nothing
+    act(() => {
+      leave();
+      socket.triggerMessage(JSON.stringify(frames[0]));
+      socket.triggerMessage(
+        JSON.stringify({ type: "chat.message", requestId: "unknown" }),
+      );
+      socket.triggerMessage(JSON.stringify({ type: "chat.message" }));
+    });
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(second).toHaveBeenCalledTimes(3);
+  });
+
+  it("sends a chat frame only while the socket is open", () => {
+    const provided = openProvider();
+    const socket = MockWebSocket.instances[0];
+    const frame = { type: "chat.send", tile: "t", message: "hi" };
+
+    act(() => socket.triggerOpen());
+    expect(provided.value.sendChat(frame)).toBe(true);
+    expect(sentFrames(socket)).toEqual([frame]);
+    act(() => socket.triggerClose());
+    expect(provided.value.sendChat(frame)).toBe(false);
+    expect(socket.send).toHaveBeenCalledTimes(1);
   });
 
   it("getMessageForRequest returns undefined for missing or invalid messages", async () => {
@@ -401,7 +522,9 @@ describe("WebsocketProvider", () => {
 
     expect(MockWebSocket.instances.length).toBe(0);
 
-    expect(contextValue.sendMessage()).toEqual(undefined);
+    expect(contextValue.sendChat({ type: "chat.send" })).toBe(false);
+    const leave = contextValue.joinChat("dash-1", "tile-1", jest.fn());
+    leave();
     expect(contextValue.messagesByRequestId).toEqual({});
     expect(contextValue.errorMessagesByRequestId).toEqual({});
   });

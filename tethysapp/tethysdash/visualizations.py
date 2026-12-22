@@ -3,11 +3,10 @@ import json
 from dataclasses import dataclass
 from django.core.serializers.json import DjangoJSONEncoder
 from django.views.decorators.debug import sensitive_variables
+from tethysapp.tethysdash.live_chat import ChatRefused, join_chat
 from tethysapp.tethysdash.model import (
-    find_viewable_dashboard,
     find_viewable_dashboard_and_permission,
     get_visualization_user_permission,
-    Message,
     TileSecret,
     permission_may_edit,
 )
@@ -29,14 +28,12 @@ from tethysapp.tethysdash.plugin_helpers import (
 from tethysapp.tethysdash.layer_sources import validate_layer_source_description
 from tethysapp.tethysdash.saved_settings import (
     LAYER,
-    LIVE_CHAT,
     TILE,
     SavedLayer,
     SavedSettingsError,
     SavedSettingsMismatch,
     build_viewer_args,
     locate,
-    locate_tile,
 )
 from tethysapp.tethysdash.tile_secrets import (
     SecretIdentity,
@@ -586,41 +583,11 @@ def get_chat_history(user, data_request):
     Raises:
         DashboardNotFound: No dashboard has the uuid, or the user may not view it.
     """
-    from tethysapp.tethysdash.app import App
-
-    Session = App.get_persistent_store_database("primary_db", as_sessionmaker=True)
-    session = Session()
     try:
-        dashboard = find_viewable_dashboard(
-            session, data_request.dashboard, user, "read the chat of"
-        )
-        try:
-            tile = locate_tile(dashboard.grid_items, data_request.tile)
-        except SavedSettingsError:
-            return {"chatHistory": []}
-        if len(tile.path) != 1 or tile.source != LIVE_CHAT:
-            return {"chatHistory": []}
-        messages = (
-            session.query(Message)
-            .filter_by(request_id=tile.uuid)
-            .order_by(Message.timestamp.asc())
-            .all()
-        )
-        return {
-            "chatHistory": [
-                {
-                    "sender": m.sender,
-                    "sessionId": m.session_id,
-                    "messageId": m.message_id,
-                    "timestamp": m.timestamp.isoformat() + "Z",
-                    "message": m.message,
-                    "edited": m.edited,
-                }
-                for m in messages
-            ]
-        }
-    finally:
-        session.close()
+        _, messages = join_chat(user, data_request.dashboard, data_request.tile)
+    except ChatRefused:
+        return {"chatHistory": []}
+    return {"chatHistory": messages}
 
 
 def _refuse_a_returned_secret(data, secret_values):

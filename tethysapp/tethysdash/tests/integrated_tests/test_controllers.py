@@ -33,7 +33,20 @@ from django.shortcuts import render
 from django.test import Client, override_settings
 from datetime import datetime, timedelta
 import types
+from django.contrib.auth.models import AnonymousUser
+from tethysapp.tethysdash.live_chat import chat_author, chat_group
 from tethysapp.tethysdash.exceptions import (
+    CHAT_IN_POPUP,
+    CHAT_MALFORMED,
+    CHAT_MESSAGE_MAX_LENGTH,
+    CHAT_NOT_DELIVERED,
+    CHAT_NOT_OPEN,
+    CHAT_NOT_SAVED,
+    CHAT_NOT_YOURS,
+    CHAT_OPEN_FAILED,
+    CHAT_SAVE_FAILED,
+    CHAT_SIGN_IN,
+    CHAT_TOO_LONG,
     DASHBOARD_CHANGED,
     DASHBOARD_NOT_FOUND,
     DATA_REQUEST_FAILED,
@@ -4279,372 +4292,336 @@ async def test_visualization_consumer_send_message():
     assert json.loads(sent["text"]) == message
 
 
+def _chat_socket(user, schema=None):
+    """A connected consumer, recording the frames it sends and its group calls."""
+    application = VisualizationConsumer()
+    application.scope = {"type": "websocket", "user": user, "headers": []}
+    application.channel_name = "c1"
+    application.tenant_schema = schema
+    application.chats = {}
+    sent = []
+    layer = types.SimpleNamespace(added=[], discarded=[], sent=[])
+
+    async def send(text):
+        sent.append(json.loads(text))
+
+    async def group_add(group, channel):
+        layer.added.append(group)
+
+    async def group_discard(group, channel):
+        layer.discarded.append(group)
+
+    async def group_send(group, event):
+        layer.sent.append((group, event))
+
+    application.send = send
+    application.channel_layer = types.SimpleNamespace(
+        group_add=group_add, group_discard=group_discard, group_send=group_send
+    )
+    return application, sent, layer
+
+
+async def _say(application, **frame):
+    await application.receive(text_data=json.dumps(frame))
+
+
+def _join(dashboard, tile):
+    return {"type": "chat.join", "dashboard": str(dashboard.uuid), "tile": tile}
+
+
+def _chat_line(text, message_id="m1"):
+    return {"type": "chat.send", "message": text, "messageId": message_id}
+
+
+def _owned(user):
+    return f"user:{user.pk}"
+
+
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_visualization_consumer_receives_and_edit(
-    mocker, mock_app_get_ps_db, db_connection, live_chat_dashboard, db_session
+async def test_chat_join_send_and_edit(
+    mock_app_get_ps_db, db_session, live_chat_dashboard, test_owner_user
 ):
-    """Test that receive does nothing (pass)."""
-    mock_app_get_ps_db("tethysapp.tethysdash.controllers.App")
     mock_app_get_ps_db("tethysapp.tethysdash.app.App")
-    mock_broadcast = mocker.patch(
-        "tethysapp.tethysdash.controllers.send_websocket_message"
-    )
-    mock_datetime = mocker.patch("tethysapp.tethysdash.controllers.datetime")
-    date = datetime(2024, 1, 1, 0, 0, 0)
-    mock_datetime.utcnow.return_value = date
-    grid_item_uuid = live_chat_dashboard.tabs[0].grid_items[0].uuid
+    tile = live_chat_dashboard.tabs[0].grid_items[0].uuid
+    application, sent, layer = _chat_socket(test_owner_user)
+    author = chat_author(_owned(test_owner_user))
 
-    application = VisualizationConsumer()
-
-    # Should not raise
-    websocket_message = {
-        "requestId": grid_item_uuid,
-        "message": "test",
-        "sessionId": "abc",
-        "messageId": "1",
-        "sender": "user1",
-    }
-    await application.receive(text_data=json.dumps(websocket_message))
-    mock_broadcast.assert_called_with(
-        grid_item_uuid,
-        "test",
-        sender="user1",
-        sessionId="abc",
-        timestamp="2024-01-01T00:00:00Z",
-        messageId="1",
-    )
-
-    first_message = (
-        db_session.query(Message)
-        .filter_by(request_id=grid_item_uuid, message_id="1")
-        .first()
-    )
-    assert first_message is not None
-    assert first_message.message == "test"
-    assert first_message.edited is False
-    assert first_message.sender == "user1"
-
-    # Should not raise
-    websocket_message = {
-        "requestId": grid_item_uuid,
-        "message": "second test",
-        "sessionId": "abc",
-        "messageId": "2",
-        "sender": "user1",
-    }
-    await application.receive(text_data=json.dumps(websocket_message))
-    mock_broadcast.assert_called_with(
-        grid_item_uuid,
-        "second test",
-        sender="user1",
-        sessionId="abc",
-        timestamp="2024-01-01T00:00:00Z",
-        messageId="2",
-    )
-
-    second_message = (
-        db_session.query(Message)
-        .filter_by(request_id=grid_item_uuid, message_id="2")
-        .first()
-    )
-    assert second_message is not None
-    assert second_message.message == "second test"
-    assert second_message.edited is False
-    assert second_message.sender == "user1"
-
-    # Should not raise
-    websocket_message = {
-        "requestId": grid_item_uuid,
-        "message": "an edited message",
-        "sessionId": "abc",
-        "messageId": "1",
-        "sender": "new user1",
-    }
-    await application.receive(text_data=json.dumps(websocket_message))
-    mock_broadcast.assert_called_with(
-        grid_item_uuid,
-        "an edited message",
-        sender="new user1",
-        sessionId="abc",
-        timestamp="2024-01-01T00:00:00Z",
-        messageId="1",
-    )
-
-    db_session.refresh(first_message)
-    assert first_message is not None
-    assert first_message.message == "an edited message"
-    assert first_message.edited is True
-    assert first_message.sender == "new user1"
-
-    db_session.refresh(second_message)
-    assert second_message is not None
-    assert second_message.sender == "new user1"
-
-
-@pytest.mark.django_db
-@pytest.mark.asyncio
-async def test_visualization_consumer_receive_missing_requestid(mock_app_get_ps_db):
-    """Test that receive does nothing (pass)."""
-    mock_app_get_ps_db("tethysapp.tethysdash.controllers.App")
-    mock_app_get_ps_db("tethysapp.tethysdash.app.App")
-
-    application = VisualizationConsumer()
-    sent = []
-
-    async def fake_send(message):
-        sent.append(message)
-
-    application.send = fake_send
-
-    await application.receive(
-        text_data=json.dumps(
-            {
-                "message": "test",
-                "sessionId": "abc",
-                "messageId": "1",
-                "sender": "user1",
-            }
-        )
-    )
-
-    assert (
-        sent[0]
-        == '{"error": "Invalid message format. requestId, message, sessionId, and sender required."}'  # noqa: E501
-    )
-
-
-@pytest.mark.django_db
-@pytest.mark.asyncio
-async def test_visualization_consumer_receive_not_live_chat(mock_app_get_ps_db):
-    """Test that receive does nothing (pass)."""
-    mock_app_get_ps_db("tethysapp.tethysdash.controllers.App")
-    mock_app_get_ps_db("tethysapp.tethysdash.app.App")
-
-    application = VisualizationConsumer()
-    sent = []
-
-    async def fake_send(message):
-        sent.append(message)
-
-    application.send = fake_send
-
-    await application.receive(
-        text_data=json.dumps(
-            {
-                "requestId": "invalid_uuid",
-                "message": "test",
-                "sessionId": "abc",
-                "messageId": "1",
-                "sender": "user1",
-            }
-        )
-    )
-
-    assert sent[0] == '{"error": "Invalid liveChat request ID."}'
-
-
-@pytest.mark.django_db
-@pytest.mark.asyncio
-async def test_visualization_consumer_receive_rate_limit_error(
-    mock_app_get_ps_db, mocker, live_chat_dashboard, db_session
-):
-    """Test that receive sends rate limit error when rate limit is exceeded."""
-    mock_app_get_ps_db("tethysapp.tethysdash.controllers.App")
-    mock_app_get_ps_db("tethysapp.tethysdash.app.App")
-    grid_item_uuid = live_chat_dashboard.tabs[0].grid_items[0].uuid
-
-    application = VisualizationConsumer()
-    sent = []
-
-    async def fake_send(message):
-        sent.append(message)
-
-    application.send = fake_send
-
-    mock_cache = mocker.patch("tethysapp.tethysdash.controllers.cache")
-    mock_cache.get.return_value = 5  # At the limit
-    # 3 s into a 10 s window.
-    mocker.patch("tethysapp.tethysdash.controllers.time.time", return_value=1003.0)
-
-    await application.receive(
-        text_data=json.dumps(
-            {
-                "requestId": grid_item_uuid,
-                "message": "test",
-                "sessionId": "abc",
-                "messageId": "1",
-                "sender": "user1",
-            }
-        )
-    )
-
-    expected = json.dumps(
+    # Joined in any case, answered under the tile the browser named
+    await _say(application, **_join(live_chat_dashboard, tile.upper()))
+    assert sent == [
         {
-            "error": "Rate limit exceeded. Please wait 7 seconds before sending more messages.",  # noqa: E501
-            "requestId": grid_item_uuid,
-            "messageId": "1",
+            "type": "chat.joined",
+            "requestId": tile.upper(),
+            "messages": [],
+            "canSend": True,
+            "author": author,
         }
-    )
-    assert sent[0] == expected
+    ]
+    assert layer.added == [chat_group(None, tile)]
 
-    new_message = (
-        db_session.query(Message).filter(Message.request_id == grid_item_uuid).first()
-    )
-    assert new_message is None
+    # Saved before it is sent, and sent to that chat's sockets only
+    saved_when_sent = []
 
+    async def group_send(group, event):
+        db_session.expire_all()
+        saved = db_session.query(Message).filter_by(message_id="m1").count()
+        saved_when_sent.append(saved)
+        layer.sent.append((group, event))
 
-@pytest.mark.asyncio
-async def test_visualization_consumer_rate_limit_incr(
-    mock_app_get_ps_db, mocker, live_chat_dashboard, db_session
-):
-    """
-    Test that VisualizationConsumer.receive calls cache.incr(rate_key)
-    when count > 0 and < 5.
-    """
-    # Patch cache.get and cache.incr
-    mock_cache = mocker.patch("tethysapp.tethysdash.controllers.cache")
-    mock_cache.get.return_value = 2  # Simulate count > 0 and < 5
-    mock_cache.incr = MagicMock()
+    application.channel_layer.group_send = group_send
+    await _say(application, tile=tile, **_chat_line("hello"))
+    [(group, event)] = layer.sent
+    entry = event["frame"]["message"]
+    assert group == chat_group(None, tile)
+    assert saved_when_sent == [1]
+    assert event == {
+        "type": "chat_message",
+        "frame": {"type": "chat.message", "requestId": tile, "message": entry},
+    }
+    assert {k: entry[k] for k in ("message", "sender", "author", "edited")} == {
+        "message": "hello",
+        "sender": test_owner_user.username,
+        "author": author,
+        "edited": False,
+    }
+    db_session.expire_all()
+    row = db_session.query(Message).filter_by(message_id="m1").one()
+    assert (row.session_id, row.sender) == (_owned(test_owner_user), "owner_user")
 
-    mock_app_get_ps_db("tethysapp.tethysdash.controllers.App")
-    mock_app_get_ps_db("tethysapp.tethysdash.app.App")
-    grid_item_uuid = live_chat_dashboard.tabs[0].grid_items[0].uuid
+    # An edit keeps the message's time; one that changes nothing goes to its
+    # sender only
+    await _say(application, tile=tile, **_chat_line("hello again"))
+    edited = layer.sent[-1][1]["frame"]["message"]
+    assert (edited["message"], edited["edited"]) == ("hello again", True)
+    assert edited["timestamp"] == entry["timestamp"]
+    await _say(application, tile=tile, **_chat_line("hello again"))
+    assert len(layer.sent) == 2
+    assert sent[-1] == {"type": "chat.message", "requestId": tile, "message": edited}
 
-    application = VisualizationConsumer()
-    sent = []
-
-    async def fake_send(message):
-        sent.append(message)
-
-    application.send = fake_send
-
-    # Patch only cache.get and cache.ttl
-    mocker.patch("tethysapp.tethysdash.controllers.cache.get", return_value=2)
-
-    await application.receive(
-        text_data=json.dumps(
-            {
-                "requestId": grid_item_uuid,
-                "message": "test",
-                "sessionId": "abc",
-                "messageId": "1",
-                "sender": "user1",
-            }
-        )
-    )
-
-    # Assert cache.incr was called
-    mock_cache.incr.assert_called_once()
-    # Assert no rate limit error was sent
-    assert not any("Rate limit exceeded" in c["error"] for c in sent)
-
-    new_message = (
-        db_session.query(Message).filter(Message.request_id == grid_item_uuid).first()
-    )
-    assert new_message is not None
-    assert new_message.message == "test"
+    # A later join brings the chat's messages
+    await _say(application, **_join(live_chat_dashboard, tile))
+    assert sent[-1]["messages"] == [edited]
 
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_visualization_consumer_receive_failed_broadcast(
-    mocker, mock_app_get_ps_db, live_chat_dashboard, db_session
+async def test_chat_join_refusals(
+    mock_app_get_ps_db,
+    db_session,
+    live_chat_dashboard,
+    public_dashboard,
+    test_owner_user,
 ):
-    """Test that receive does nothing (pass)."""
-    mock_app_get_ps_db("tethysapp.tethysdash.controllers.App")
     mock_app_get_ps_db("tethysapp.tethysdash.app.App")
-    mock_broadcast = mocker.patch(
-        "tethysapp.tethysdash.controllers.send_websocket_message"
+    private_chat = live_chat_dashboard.tabs[0].grid_items[0].uuid
+    not_a_chat = _add_tile(db_session, live_chat_dashboard, "recording", SAVED)
+    popup = {"uuid": str(uuid.uuid4()), "source": "Live Chat", "args_string": "{}"}
+    _add_tile(
+        db_session,
+        public_dashboard,
+        "Map",
+        {"layers": [{"popupConfig": {"gridItems": [popup]}}]},
     )
-    grid_item_uuid = live_chat_dashboard.tabs[0].grid_items[0].uuid
+    cases = [
+        (AnonymousUser(), live_chat_dashboard, private_chat, DASHBOARD_NOT_FOUND),
+        (test_owner_user, live_chat_dashboard, str(uuid.uuid4()), CHAT_NOT_SAVED),
+        (test_owner_user, live_chat_dashboard, not_a_chat, CHAT_NOT_SAVED),
+        (AnonymousUser(), public_dashboard, popup["uuid"], CHAT_IN_POPUP),
+        (test_owner_user, live_chat_dashboard, 123, CHAT_MALFORMED),
+    ]
+    for user, dashboard, tile, error in cases:
+        application, sent, layer = _chat_socket(user)
+        await _say(application, **_join(dashboard, tile))
+        assert sent == [{"type": "chat.refused", "requestId": tile, "error": error}]
+        assert layer.added == []
 
-    mock_broadcast.side_effect = Exception("broadcast failed")
-
-    application = VisualizationConsumer()
-    sent = []
-
-    async def fake_send(message):
-        sent.append(message)
-
-    application.send = fake_send
-
-    # Should not raise
-    await application.receive(
-        text_data=json.dumps(
-            {
-                "requestId": grid_item_uuid,
-                "message": "test",
-                "sessionId": "abc",
-                "messageId": "1",
-                "sender": "user1",
-            }
-        )
-    )
-
-    expected = json.dumps(
-        {
-            "error": "Failed to broadcast message.",
-            "requestId": grid_item_uuid,
-            "messageId": "1",
-        }
-    )
-    assert sent[0] == expected
-
-    new_message = (
-        db_session.query(Message).filter(Message.request_id == grid_item_uuid).first()
-    )
-    assert new_message is None
+        # Nor can it send to a chat it did not join
+        await _say(application, tile=tile, **_chat_line("hi"))
+        assert sent[-1]["error"] == CHAT_NOT_OPEN
+    assert db_session.query(Message).count() == 0
 
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_visualization_consumer_receive_failed_db_save(
-    mocker, mock_app_get_ps_db, live_chat_dashboard, db_session
+async def test_chat_reads_signed_out_but_sends_signed_in(
+    mock_app_get_ps_db, db_session, public_dashboard
 ):
-    """Test that receive does nothing (pass)."""
-    mock_app = mocker.patch("tethysapp.tethysdash.controllers.App")
     mock_app_get_ps_db("tethysapp.tethysdash.app.App")
-    mocker.patch("tethysapp.tethysdash.controllers.send_websocket_message")
-    mock_app.get_persistent_store_database.side_effect = Exception(
-        "database save failed"
-    )
-    grid_item_uuid = live_chat_dashboard.tabs[0].grid_items[0].uuid
+    tile = _add_tile(db_session, public_dashboard, "Live Chat")
+    application, sent, layer = _chat_socket(AnonymousUser())
 
-    application = VisualizationConsumer()
-    sent = []
+    await _say(application, **_join(public_dashboard, tile))
+    await _say(application, tile=tile, **_chat_line("hi"))
 
-    async def fake_send(message):
-        sent.append(message)
-
-    application.send = fake_send
-
-    # Should not raise
-    await application.receive(
-        text_data=json.dumps(
-            {
-                "requestId": grid_item_uuid,
-                "message": "test",
-                "sessionId": "abc",
-                "messageId": "1",
-                "sender": "user1",
-            }
-        )
-    )
-
-    expected = json.dumps(
+    assert sent == [
         {
-            "error": "Failed to save message.",
-            "requestId": grid_item_uuid,
-            "messageId": "1",
-        }
-    )
-    assert sent[0] == expected
+            "type": "chat.joined",
+            "requestId": tile,
+            "messages": [],
+            "canSend": False,
+            "author": None,
+        },
+        {
+            "type": "chat.error",
+            "requestId": tile,
+            "messageId": "m1",
+            "error": CHAT_SIGN_IN,
+        },
+    ]
+    assert layer.sent == []
+    assert db_session.query(Message).count() == 0
 
-    new_message = (
-        db_session.query(Message).filter(Message.request_id == grid_item_uuid).first()
+
+@pytest.mark.django_db
+@pytest.mark.asyncio
+async def test_chat_edits_only_the_senders_own_messages(
+    mock_app_get_ps_db,
+    db_session,
+    live_chat_dashboard,
+    test_owner_user,
+    test_member_user,
+):
+    mock_app_get_ps_db("tethysapp.tethysdash.app.App")
+    tile = live_chat_dashboard.tabs[0].grid_items[0].uuid
+    for message_id, owner in [("mine", _owned(test_owner_user)), ("old", "browser")]:
+        db_session.add(
+            Message(
+                timestamp=datetime(2024, 1, 1),
+                request_id=tile,
+                session_id=owner,
+                message_id=message_id,
+                sender="owner_user",
+                message="original",
+            )
+        )
+    permission = DashboardPermission(
+        dashboard_id=live_chat_dashboard.id,
+        username=test_member_user.username,
+        permission="viewer",
     )
-    assert new_message is None
+    db_session.add(permission)
+    db_session.commit()
+    application, sent, layer = _chat_socket(test_member_user)
+    await _say(application, **_join(live_chat_dashboard, tile))
+
+    # A viewer may not edit another's message, nor anyone one sent before sign-in
+    await _say(application, tile=tile, **_chat_line("taken over", "mine"))
+    owner_application, owner_sent, _ = _chat_socket(test_owner_user)
+    await _say(owner_application, **_join(live_chat_dashboard, tile))
+    await _say(owner_application, tile=tile, **_chat_line("taken over", "old"))
+    assert sent[-1]["error"] == owner_sent[-1]["error"] == CHAT_NOT_YOURS
+    db_session.expire_all()
+    assert {m.message for m in db_session.query(Message)} == {"original"}
+
+    # Access is checked again for every message
+    db_session.delete(permission)
+    db_session.commit()
+    await _say(application, tile=tile, **_chat_line("still here", "new"))
+    assert sent[-1]["error"] == DASHBOARD_NOT_FOUND
+    assert layer.sent == []
+
+
+@pytest.mark.django_db
+@pytest.mark.asyncio
+async def test_chat_refuses_malformed_long_and_too_fast_messages(
+    mocker, mock_app_get_ps_db, db_session, live_chat_dashboard, test_owner_user
+):
+    mock_app_get_ps_db("tethysapp.tethysdash.app.App")
+    tile = live_chat_dashboard.tabs[0].grid_items[0].uuid
+    application, sent, layer = _chat_socket(test_owner_user)
+    await _say(application, **_join(live_chat_dashboard, tile))
+
+    for frame, error in [
+        (_chat_line("hi", 5), CHAT_MALFORMED),
+        (_chat_line("  "), CHAT_MALFORMED),
+        (_chat_line("x" * (CHAT_MESSAGE_MAX_LENGTH + 1)), CHAT_TOO_LONG),
+    ]:
+        await _say(application, tile=tile, **frame)
+        assert sent[-1]["error"] == error
+
+    limit = mocker.patch(
+        "tethysapp.tethysdash.controllers._rate_limit_retry_after", return_value=7
+    )
+    await _say(application, tile=tile, **_chat_line("hi"))
+    assert "Please wait 7 seconds" in sent[-1]["error"]
+    limit.assert_called_once_with(
+        f"chat_rate_{tile}_{test_owner_user.pk}", limit=5, window=10
+    )
+    assert layer.sent == []
+    assert db_session.query(Message).count() == 0
+
+
+@pytest.mark.django_db
+@pytest.mark.asyncio
+async def test_chat_reports_a_failed_join_save_or_send(
+    mocker, mock_app_get_ps_db, db_session, live_chat_dashboard, test_owner_user
+):
+    mock_app_get_ps_db("tethysapp.tethysdash.app.App")
+    log = mocker.patch("tethysapp.tethysdash.controllers.logger")
+    tile = live_chat_dashboard.tabs[0].grid_items[0].uuid
+    application, sent, layer = _chat_socket(test_owner_user)
+
+    with patch.object(controllers_module, "join_chat", side_effect=RuntimeError):
+        await _say(application, **_join(live_chat_dashboard, tile))
+    assert sent[-1] == {
+        "type": "chat.refused",
+        "requestId": tile,
+        "error": CHAT_OPEN_FAILED,
+    }
+    await _say(application, **_join(live_chat_dashboard, tile))
+
+    with patch.object(
+        controllers_module, "post_chat_message", side_effect=RuntimeError
+    ):
+        await _say(application, tile=tile, **_chat_line("lost"))
+    assert sent[-1]["error"] == CHAT_SAVE_FAILED
+
+    async def group_send(group, event):
+        raise RuntimeError("channel layer down")
+
+    application.channel_layer.group_send = group_send
+    await _say(application, tile=tile, **_chat_line("kept"))
+    assert sent[-1]["error"] == CHAT_NOT_DELIVERED
+    assert [m.message for m in db_session.query(Message)] == ["kept"]
+    assert [c.args[0] for c in log.exception.call_args_list] == [
+        "Live Chat could not be opened",
+        "Live Chat message was not saved",
+        "Live Chat message was saved but not sent",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_chat_answers_a_page_that_is_out_of_date():
+    application, sent, _ = _chat_socket(AnonymousUser())
+
+    await _say(application, requestId="t", messageId="m", message="hi")
+    await application.receive(text_data="not json")
+
+    assert sent == [
+        {"requestId": "t", "messageId": "m", "error": PAGE_OUT_OF_DATE},
+        {"requestId": None, "messageId": None, "error": PAGE_OUT_OF_DATE},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_chat_message_goes_to_the_socket_as_sent():
+    application, sent, _ = _chat_socket(AnonymousUser())
+    frame = {"type": "chat.message", "requestId": "t", "message": {"messageId": "m"}}
+
+    await application.chat_message({"type": "chat_message", "frame": frame})
+
+    assert sent == [frame]
+
+
+@pytest.mark.asyncio
+async def test_visualization_consumer_disconnect_leaves_its_chats():
+    application, _, layer = _chat_socket(AnonymousUser())
+    application.chats = {"t": {"tile": "t", "dashboard": "d", "group": "chat.t"}}
+
+    await application.disconnect(1000)
+
+    assert layer.discarded == ["dashboard_updates", "chat.t"]
 
 
 @pytest.mark.django_db
@@ -6405,44 +6382,34 @@ async def test_visualization_consumer_connect_for_the_socket_tenant(schema, call
 
 
 @pytest.mark.asyncio
-async def test_visualization_consumer_receive_uses_the_socket_tenant_store():
+async def test_visualization_consumer_chat_uses_the_socket_tenant_store():
     active = []
     _, modules = _fake_django_tenants({}, active)
     seen = {}
 
-    def check(request_id):
-        seen["check"] = active[-1] if active else None
-        return True
+    def join(user, dashboard, tile):
+        seen["join"] = active[-1] if active else None
+        return tile, []
 
-    def store(*args, **kwargs):
-        seen["save"] = active[-1] if active else None
-        return MagicMock()
+    def post(user, dashboard, tile, text, message_id):
+        seen["post"] = active[-1] if active else None
+        return {"messageId": message_id}, True
 
-    application = VisualizationConsumer()
-    application.tenant_schema = "abms"
-    application.send = MagicMock()
+    user = types.SimpleNamespace(is_authenticated=True, pk=1)
+    application, sent, layer = _chat_socket(user, schema="abms")
 
     with (
         patch.dict(sys.modules, modules),
-        patch.object(controllers_module, "check_for_liveChat", side_effect=check),
+        patch.object(controllers_module, "join_chat", side_effect=join),
+        patch.object(controllers_module, "post_chat_message", side_effect=post),
         patch.object(controllers_module, "_rate_limit_retry_after", return_value=None),
-        patch.object(controllers_module, "send_websocket_message"),
-        patch.object(
-            controllers_module.App, "get_persistent_store_database", side_effect=store
-        ),
     ):
-        await application.receive(
-            text_data=json.dumps(
-                {
-                    "requestId": "chat",
-                    "message": "hi",
-                    "sessionId": "s",
-                    "messageId": "1",
-                    "sender": "u",
-                }
-            )
-        )
+        await _say(application, type="chat.join", dashboard="d", tile="t")
+        await _say(application, tile="t", **_chat_line("hi"))
 
-    assert seen == {"check": "abms", "save": "abms"}
+    assert seen == {"join": "abms", "post": "abms"}
     assert active == []
-    application.send.assert_not_called()
+    # Each tenant's chat has its own group
+    assert layer.added == [chat_group("abms", "t")]
+    assert [group for group, _ in layer.sent] == [chat_group("abms", "t")]
+    assert chat_group("abms", "t") != chat_group(None, "t")

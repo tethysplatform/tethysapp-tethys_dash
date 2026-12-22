@@ -15,6 +15,7 @@ from django.core.exceptions import RequestDataTooBig
 from tethys_sdk.permissions import has_permission
 from django.contrib.sessions.backends.db import SessionStore
 from django.conf import settings
+from django.contrib.auth.models import AnonymousUser
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.debug import sensitive_variables
@@ -33,8 +34,6 @@ from tethysapp.tethysdash.model import (
     get_visualization_permissions,
     get_user_app_permissions,
     update_visualization_permissions as update_viz_perms,
-    check_for_liveChat,
-    Message,
     copy_dashboard_files,
     copy_thumbnail,
     delete_dashboard_files,
@@ -60,6 +59,14 @@ from tethysapp.tethysdash.saved_settings import LIVE_CHAT, blank_secret_args
 from tethysapp.tethysdash.tile_secrets import redact
 from tethysapp.tethysdash.auth import require_login
 from tethysapp.tethysdash.exceptions import (
+    CHAT_MALFORMED,
+    CHAT_MESSAGE_MAX_LENGTH,
+    CHAT_NOT_DELIVERED,
+    CHAT_NOT_OPEN,
+    CHAT_OPEN_FAILED,
+    CHAT_SAVE_FAILED,
+    CHAT_SIGN_IN,
+    CHAT_TOO_LONG,
     DATA_REQUEST_FAILED,
     INVALID_FILE_PATH,
     PAGE_OUT_OF_DATE,
@@ -73,15 +80,18 @@ from tethysapp.tethysdash.exceptions import (
     request_too_large_message,
 )
 from tethysapp.tethysdash.utilities import sanitize_json_values
+from tethysapp.tethysdash.live_chat import (
+    ChatRefused,
+    chat_author,
+    chat_group,
+    join_chat,
+    owner_of,
+    post_chat_message,
+)
 from sqlalchemy.exc import SQLAlchemyError
-from tethysapp.tethysdash.plugin_helpers import send_websocket_message
 from channels.generic.websocket import AsyncWebsocketConsumer
 from tethys_sdk.routing import consumer
 from asgiref.sync import sync_to_async
-from better_profanity import profanity
-
-# Load the default wordlist
-profanity.load_censor_words()
 
 logger = logging.getLogger(__name__)
 
@@ -562,17 +572,24 @@ def _in_schema(schema, func, *args):
         return func(*args)
 
 
+def _chat_id(value):
+    """Whether a value sent for a dashboard, tile or message id has that form."""
+    return isinstance(value, str) and 0 < len(value) <= 64
+
+
 @consumer(
     name="visualization_notifications", url="tethysdash/visualizations/notifications/"
 )
 class VisualizationConsumer(AsyncWebsocketConsumer):
     """
-    WebSocket consumer for real-time visualization notifications and chat.
+    WebSocket consumer for visualization progress and Live Chat.
 
-    Handles WebSocket connections for dashboard updates, chat messaging, and
-    rate limiting.
-    Messages are censored for profanity and persisted to the database. Supports
-    message editing and sender updates.
+    Carries the progress messages plugins send. A Live Chat tile joins
+    its chat with ``{"type": "chat.join", "dashboard", "tile"}`` and is answered
+    ``chat.joined`` with the chat's messages, or ``chat.refused``; it then sends and
+    edits with ``{"type": "chat.send", "tile", "message", "messageId"}``, answered
+    ``chat.error`` when refused. Each saved message goes, as ``chat.message``, to the
+    sockets that joined that chat. See live_chat.py for who may read and write.
     """
 
     tenant_schema = None
@@ -588,6 +605,9 @@ class VisualizationConsumer(AsyncWebsocketConsumer):
         if self.tenant_schema is False:
             await self.close()
             return
+        # The chats this socket joined: tile uuid, lower-cased, to its saved uuid,
+        # dashboard and group
+        self.chats = {}
 
         # Add to groups
         await self.channel_layer.group_add("dashboard_updates", self.channel_name)
@@ -598,21 +618,17 @@ class VisualizationConsumer(AsyncWebsocketConsumer):
         """
         Handles WebSocket disconnection.
 
-        Removes the connection from the 'dashboard_updates' group.
+        Removes the connection from the 'dashboard_updates' group and its chats.
         Args:
             code (int): The close code for the disconnect event.
         """
         await self.channel_layer.group_discard("dashboard_updates", self.channel_name)
+        for chat in getattr(self, "chats", {}).values():
+            await self.channel_layer.group_discard(chat["group"], self.channel_name)
 
     async def receive(self, text_data=None, bytes_data=None):
         """
-        Handles incoming WebSocket messages.
-
-        Expects JSON-formatted messages with 'requestId', 'message', and optional
-        metadata.
-        Applies rate limiting, profanity filtering, and persists messages to the
-        database.
-        Broadcasts messages to the group and handles message edits.
+        Handles a message from the browser: a chat to join, or a chat message.
 
         Args:
             text_data (str, optional): JSON string containing the message data.
@@ -620,140 +636,148 @@ class VisualizationConsumer(AsyncWebsocketConsumer):
         """
         try:
             data = json.loads(text_data)
-            request_id = data["requestId"]
-            message = data["message"]
-            session_id = data["sessionId"]
-            sender = data["sender"]
-        except Exception as e:
-            print(e)
-            await self.send(
-                json.dumps(
-                    {
-                        "error": "Invalid message format. requestId, message, sessionId, and sender required."  # noqa: E501
-                    }
-                )
+        except (TypeError, ValueError):
+            data = None
+        kind = data.get("type") if isinstance(data, dict) else None
+        if kind == "chat.join":
+            await self._join_chat(data)
+        elif kind == "chat.send":
+            await self._send_chat(data)
+        else:
+            # A page loaded before chats joined over the socket sends its messages
+            # bare; it shows an error naming its request and message
+            fields = data if isinstance(data, dict) else {}
+            await self._send_json(
+                {
+                    "requestId": fields.get("requestId"),
+                    "messageId": fields.get("messageId"),
+                    "error": PAGE_OUT_OF_DATE,
+                }
+            )
+
+    async def _send_json(self, frame):
+        await self.send(json.dumps(frame))
+
+    def _user(self):
+        return self.scope.get("user") or AnonymousUser()
+
+    async def _join_chat(self, data):
+        tile, dashboard = data.get("tile"), data.get("dashboard")
+        if not (_chat_id(tile) and _chat_id(dashboard)):
+            await self._send_json(
+                {"type": "chat.refused", "requestId": tile, "error": CHAT_MALFORMED}
+            )
+            return
+        user = self._user()
+        try:
+            saved_tile, messages = await sync_to_async(_in_schema)(
+                self.tenant_schema, join_chat, user, dashboard, tile
+            )
+        except (DashboardNotFound, ChatRefused) as e:
+            await self._send_json(
+                {"type": "chat.refused", "requestId": tile, "error": str(e)}
+            )
+            return
+        except Exception:
+            logger.exception("Live Chat could not be opened")
+            await self._send_json(
+                {"type": "chat.refused", "requestId": tile, "error": CHAT_OPEN_FAILED}
             )
             return
 
-        valid_liveChat = await sync_to_async(_in_schema)(
-            self.tenant_schema, check_for_liveChat, request_id
+        group = chat_group(self.tenant_schema, saved_tile)
+        await self.channel_layer.group_add(group, self.channel_name)
+        self.chats[saved_tile.lower()] = {
+            "tile": saved_tile,
+            "dashboard": dashboard,
+            "group": group,
+        }
+        signed_in = user.is_authenticated
+        await self._send_json(
+            {
+                "type": "chat.joined",
+                "requestId": tile,
+                "messages": messages,
+                "canSend": signed_in,
+                "author": chat_author(owner_of(user)) if signed_in else None,
+            }
         )
-        if not valid_liveChat:
-            await self.send(json.dumps({"error": "Invalid liveChat request ID."}))
+
+    async def _send_chat(self, data):
+        tile, message_id, text = (
+            data.get("tile"),
+            data.get("messageId"),
+            data.get("message"),
+        )
+
+        async def refuse(error):
+            await self._send_json(
+                {
+                    "type": "chat.error",
+                    "requestId": tile,
+                    "messageId": message_id,
+                    "error": error,
+                }
+            )
+
+        chat = self.chats.get(tile.lower()) if isinstance(tile, str) else None
+        user = self._user()
+        if chat is None:
+            await refuse(CHAT_NOT_OPEN)
+            return
+        if not user.is_authenticated:
+            await refuse(CHAT_SIGN_IN)
+            return
+        if not _chat_id(message_id) or not isinstance(text, str) or not text.strip():
+            await refuse(CHAT_MALFORMED)
+            return
+        if len(text) > CHAT_MESSAGE_MAX_LENGTH:
+            await refuse(CHAT_TOO_LONG)
             return
 
-        messageId = data.get("messageId", None)
-        censored_message = profanity.censor(message)
-        timestamp = datetime.utcnow()
-
-        retry_after = _rate_limit_retry_after(
-            f"chat_rate_{request_id}_{session_id}", limit=5, window=10
+        retry_after = await sync_to_async(_rate_limit_retry_after)(
+            f"chat_rate_{chat['tile']}_{user.pk}", limit=5, window=10
         )
         if retry_after is not None:
-            await self.send(
-                json.dumps(
-                    {
-                        "error": f"Rate limit exceeded. Please wait {retry_after} seconds before sending more messages.",  # noqa: E501
-                        "requestId": request_id,
-                        "messageId": messageId,
-                    }
-                )
+            await refuse(
+                f"Rate limit exceeded. Please wait {retry_after} seconds before sending more messages."  # noqa: E501
             )
             return
 
         try:
-            # Broadcast the message (include messageId)
-            await sync_to_async(send_websocket_message)(
-                request_id,
-                censored_message,
-                sender=sender,
-                sessionId=session_id,
-                timestamp=timestamp.isoformat() + "Z",
-                messageId=messageId,
+            entry, saved = await sync_to_async(_in_schema)(
+                self.tenant_schema,
+                post_chat_message,
+                user,
+                chat["dashboard"],
+                chat["tile"],
+                text,
+                message_id,
             )
-        except Exception as e:
-            print(e)
-            await self.send(
-                json.dumps(
-                    {
-                        "error": "Failed to broadcast message.",
-                        "requestId": request_id,
-                        "messageId": messageId,
-                    }
-                )
-            )
+        except (DashboardNotFound, ChatRefused) as e:
+            await refuse(str(e))
+            return
+        except Exception:
+            logger.exception("Live Chat message was not saved")
+            await refuse(CHAT_SAVE_FAILED)
             return
 
-        def save_message():
-            Session = App.get_persistent_store_database(
-                "primary_db", as_sessionmaker=True
-            )
-            db_session = Session()
-            try:
-                previous_messages = (
-                    db_session.query(Message)
-                    .filter_by(
-                        session_id=session_id,
-                        request_id=request_id,
-                    )
-                    .all()
-                )
-
-                # If any prev message has a different sender, update all to new sender
-                if previous_messages and any(
-                    m.sender != sender for m in previous_messages
-                ):
-                    for m in previous_messages:
-                        m.sender = sender
-
-                # If messageId is provided, try to update the existing message
-                if messageId:
-                    existing_message = (
-                        db_session.query(Message)
-                        .filter_by(
-                            message_id=messageId,
-                            request_id=request_id,
-                            session_id=session_id,
-                        )
-                        .first()
-                    )
-                    if existing_message:
-                        # Update the existing message
-                        existing_message.timestamp = timestamp
-                        existing_message.sender = sender
-                        existing_message.message = censored_message
-                        existing_message.edited = True
-                        db_session.commit()
-                        return
-
-                db_session.add(
-                    Message(
-                        timestamp=timestamp,
-                        request_id=request_id,
-                        session_id=session_id,
-                        sender=sender,
-                        message=censored_message,
-                        message_id=messageId,
-                    )
-                )
-                db_session.commit()
-            finally:
-                db_session.close()
-
+        frame = {"type": "chat.message", "requestId": chat["tile"], "message": entry}
+        if not saved:
+            # An edit that changed nothing: only its sender needs the answer
+            await self._send_json(frame)
+            return
         try:
-            await sync_to_async(_in_schema)(self.tenant_schema, save_message)
-        except Exception as e:
-            print(e)
-            await self.send(
-                json.dumps(
-                    {
-                        "error": "Failed to save message.",
-                        "requestId": request_id,
-                        "messageId": messageId,
-                    }
-                )
+            await self.channel_layer.group_send(
+                chat["group"], {"type": "chat_message", "frame": frame}
             )
-            return
+        except Exception:
+            logger.exception("Live Chat message was saved but not sent")
+            await refuse(CHAT_NOT_DELIVERED)
+
+    async def chat_message(self, event):
+        """Sends a chat message to a socket that joined its chat."""
+        await self._send_json(event["frame"])
 
     async def send_message(self, event):
         """
