@@ -337,6 +337,41 @@ describe("LiveChat", () => {
     expect(screen.queryByText("Alice")).not.toBeInTheDocument();
   });
 
+  it("does not mark a sent message as edited when its echo arrives", async () => {
+    // eslint-disable-next-line
+    function TestWrapper({ rerenderRef, ...props }) {
+      const [messagesByRequestId, setMessagesByRequestId] = useState({});
+      useImperativeHandle(rerenderRef, () => ({ setMessagesByRequestId }), [
+        setMessagesByRequestId,
+      ]);
+      return (
+        <AppContext.Provider value={mockAppContext}>
+          <WebsocketContext.Provider
+            value={{ ...mockWebsocketContext, messagesByRequestId }}
+          >
+            <LiveChat requestId="req-1" chatHistory={chatHistory} {...props} />
+          </WebsocketContext.Provider>
+        </AppContext.Provider>
+      );
+    }
+    const rerenderRef = createRef();
+    render(<TestWrapper rerenderRef={rerenderRef} />);
+
+    const textarea = screen.getByPlaceholderText(/type a message/i);
+    fireEvent.change(textarea, { target: { value: "New message" } });
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    const sent = JSON.parse(mockSendMessage.mock.calls[0][0]);
+
+    act(() => {
+      rerenderRef.current.setMessagesByRequestId({
+        "req-1": JSON.stringify({ ...sent, timestamp: Date.now() }),
+      });
+    });
+
+    expect(await screen.findByText("New message")).toBeInTheDocument();
+    expect(screen.queryByText(/- Edited/i)).not.toBeInTheDocument();
+  });
+
   it("Show websocket error messages", async () => {
     // eslint-disable-next-line
     function TestWrapper({ rerenderRef, ...props }) {

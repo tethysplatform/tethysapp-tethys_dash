@@ -399,6 +399,8 @@ const LiveChat = ({ requestId, chatHistory }) => {
               msg.messageId === parsed.messageId,
           );
           if (msgIdx !== -1) {
+            // The effect re-runs with the same echo, which is not an edit
+            if (prev[msgIdx].message === parsed.message) return prev;
             // Update the message and edited fields, keep other fields the same
             return prev.map((msg, idx) =>
               idx === msgIdx
