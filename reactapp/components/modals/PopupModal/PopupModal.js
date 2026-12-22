@@ -14,8 +14,8 @@ import ReactDOM from "react-dom";
 import styled from "styled-components";
 import { FaTimes } from "react-icons/fa";
 
-// Under the fixed header (1030), so the header and the menus it opens - the
-// image export among them - stay usable while a popup is open. Above
+// Under the toolbar (1029), so the toolbar and the menus it opens - the image
+// export among them - stay usable while a popup is open. Above
 // everything inside the dashboard, whose map controls sit at 1000.
 const POPUP_Z_INDEX = 1025;
 const SMALL_VIEWPORT_BREAKPOINT = 768;
@@ -225,11 +225,10 @@ const ModalBody = styled.div`
 `;
 
 /* The vertical percentages measure the content area (readContentArea), not
-   the whole window, so a popup never covers the fixed header - and the image
-   export button in it - nor, while the controls float, a portal's header or
-   footer. Horizontal ones still measure the window's width, which the header
+   the whole window, so a popup never covers a portal's header or footer.
+   Horizontal ones still measure the window's width, which a portal's header
    does not take from. On a small screen the popup fills the window below the
-   content's top, its bottom clear of a floating toolbar (toolbarClearance,
+   content's top, its bottom clear of the toolbar (toolbarClearance,
    pixels from the window's bottom edge). Pixels rather than calc(), so the
    position reads back from the inline style in tests as it does in the
    browser. */

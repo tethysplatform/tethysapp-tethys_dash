@@ -75,8 +75,8 @@ test("grid rowHeight scales with the content-area height", async () => {
   renderMainDashboard();
   expect(await screen.findByText("Rendered Item")).toBeInTheDocument();
 
-  // Large heights so the fixed header offset is negligible and the ratio of
-  // row heights approaches the ratio of viewport heights.
+  // Large heights so the grid's margins are negligible and the ratio of row
+  // heights approaches the ratio of viewport heights.
   await setViewport(1600, 2000);
   const rowHeightShort = staticGridProps.rowHeight;
 
@@ -103,6 +103,30 @@ test("grid rowHeight is unchanged when only the width changes", async () => {
 
   expect(rowHeightNarrow).toBeGreaterThan(0);
   expect(rowHeightWide).toBeCloseTo(rowHeightNarrow);
+});
+
+// On phones the address bar slides in and out as the page scrolls, changing
+// window.innerHeight but not the root element's height. Rows follow the root
+// element, so scrolling never resizes them.
+test("grid rowHeight ignores a phone's address bar sliding", async () => {
+  const root = document.documentElement;
+  Object.defineProperty(root, "clientHeight", {
+    configurable: true,
+    value: 800,
+  });
+  try {
+    renderMainDashboard();
+    expect(await screen.findByText("Rendered Item")).toBeInTheDocument();
+
+    await setViewport(400, 800);
+    const rowHeightBarShown = staticGridProps.rowHeight;
+    await setViewport(400, 856);
+
+    expect(rowHeightBarShown).toBeCloseTo(800 / 56);
+    expect(staticGridProps.rowHeight).toBe(rowHeightBarShown);
+  } finally {
+    delete root.clientHeight;
+  }
 });
 
 // Enforced aspect ratios are in pixels, but columns and rows are no longer the
@@ -160,11 +184,10 @@ test("enforced aspect ratio holds in pixels when cells are not square", async ()
   );
 });
 
-// The header and tab bar heights come from their CSS variables when the page
-// defines them, and the tab bar only counts when there is more than one tab.
-test("grid rowHeight subtracts the header and tab bar heights from CSS", async () => {
+// The tab bar height comes from its CSS variable when the page defines it, and
+// the tab bar only counts when there is more than one tab.
+test("grid rowHeight subtracts the tab bar height from CSS", async () => {
   const root = document.documentElement;
-  root.style.setProperty("--ts-header-height", "100px");
   root.style.setProperty("--ts-tab-bar-height", "50px");
   try {
     const twoTabDashboard = {
@@ -187,9 +210,8 @@ test("grid rowHeight subtracts the header and tab bar heights from CSS", async (
     expect(await screen.findByText("Rendered Item")).toBeInTheDocument();
 
     await setViewport(1600, 1000);
-    expect(staticGridProps.rowHeight).toBeCloseTo((1000 - 100 - 50) / 56);
+    expect(staticGridProps.rowHeight).toBeCloseTo((1000 - 50) / 56);
   } finally {
-    root.style.removeProperty("--ts-header-height");
     root.style.removeProperty("--ts-tab-bar-height");
   }
 });

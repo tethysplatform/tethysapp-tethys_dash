@@ -3,7 +3,6 @@ import {
   CAPTURE_MODE,
   isExpectedCaptureFailure,
 } from "components/layout/captureDashboard";
-import { readPx } from "components/layout/headerMode";
 
 const THUMBNAIL_WIDTH = 640;
 
@@ -11,7 +10,7 @@ const THUMBNAIL_WIDTH = 640;
    grid, taken from a capture of the whole grid so it never depends on where the
    author happened to be scrolled. */
 function cropAndScale(captured, dpr) {
-  const screenHeight = (window.innerHeight || 0) - readPx("--ts-header-height");
+  const screenHeight = window.innerHeight || 0;
   // Canvas pixels are CSS pixels times the density, which a very tall tab pushes
   // below 1. At least one row survives, and a window that reports no height
   // keeps everything.

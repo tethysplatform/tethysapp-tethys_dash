@@ -225,18 +225,18 @@ def test_home_logged_in(client, admin_user, mock_app):
     assert response.status_code == 200
 
 
-def _render_app_shell(mock_app):
+def _render_app_shell(mock_app, **tethys_app):
     """Render the real app shell template rather than the mock's stand-in.
 
     The app is not registered in the test database, so the context processor
     that supplies ``tethys_app`` finds none; the template is handed the fields
-    it reads instead.
+    it reads instead, plus any given. App settings read as unset.
     """
     app = mock_app("tethysapp.tethysdash.controllers.App")
+    app.get_custom_setting.return_value = None
+    fields = {"package": "tethysdash", "name": "TethysDash", **tethys_app}
     app.render.side_effect = lambda request, template, context: render(
-        request,
-        f"tethysdash/{template}",
-        {**context, "tethys_app": {"package": "tethysdash", "name": "TethysDash"}},
+        request, f"tethysdash/{template}", {**context, "tethys_app": fields}
     )
     return app
 
@@ -264,13 +264,303 @@ def test_home_gives_a_signed_out_visitor_a_csrf_token(client, mock_app):
 
 
 @pytest.mark.django_db
-def test_home_shell_pins_the_app_bar_by_default(client, mock_app):
+def test_home_shell_mounts_the_app_with_no_header_by_default(client, mock_app):
     _render_app_shell(mock_app)
 
     page = client.get(reverse("tethysdash:home")).content.decode()
 
-    assert '<div id="root" data-header="fixed"></div>' in page
+    assert '<div id="root"></div>' in page
     assert '<body style="margin: 0;">' in page
+
+
+@pytest.mark.django_db
+def test_an_old_header_mode_block_in_a_portal_override_is_ignored(
+    client, mock_app, tmp_path, settings
+):
+    """Portals that set the removed header_mode block keep rendering."""
+    _portal_override(
+        tmp_path,
+        settings,
+        '{% extends "tethysdash/base.html" %}'
+        "{% block header_mode %}fixed{% endblock %}",
+    )
+    _render_app_shell(mock_app)
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert '<div id="root"></div>' in page
+    assert ">fixed<" not in page
+
+
+def _header(mock_app, value, **tethys_app):
+    app = _render_app_shell(mock_app, **tethys_app)
+    app.get_custom_setting.side_effect = lambda name: (
+        value if name == "header" else None
+    )
+    return app
+
+
+def _site_header_on(mock_app):
+    return _header(mock_app, "site")
+
+
+@pytest.mark.django_db
+def test_home_shell_has_no_header_by_default(client, mock_app):
+    _render_app_shell(mock_app)
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert "tdp-header" not in page
+    assert "tdp-footer" not in page
+    assert "portal_chrome.css" not in page
+
+
+@pytest.mark.django_db
+def test_unknown_header_value_shows_no_header_and_says_why(client, mock_app, mocker):
+    log_spy = mocker.patch("tethysapp.tethysdash.controllers.logger")
+    _header(mock_app, "sight")
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert "tdp-header" not in page
+    log_spy.warning.assert_called_once()
+    assert log_spy.warning.call_args.args[1:] == ("sight", "none, site, app")
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("value", ["site", " Site "])
+def test_site_header_wraps_the_app(client, mock_app, value):
+    _header(mock_app, value)
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    header = page.index('<header class="tdp-header"')
+    root = page.index('<div id="root"></div>')
+    footer = page.index('<footer class="tdp-footer"')
+    assert header < root < footer
+    assert "css/portal_chrome.css" in page
+    # Signed out: a sign-in link that comes back to this page.
+    assert "Log In</a>" in page
+    assert f'?next={reverse("tethysdash:home")}"' in page
+    assert "Log Out" not in page
+
+
+@pytest.mark.django_db
+def test_site_header_uses_the_site_settings(client, mock_app):
+    from tethys_config.models import Setting
+
+    Setting.objects.filter(name="Brand Text").update(content="River Ops")
+    Setting.objects.filter(name="Primary Color").update(content="#123456")
+    Setting.objects.filter(name="Footer Copyright").update(content="© Example Org")
+    _site_header_on(mock_app)
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert "<span>River Ops</span>" in page
+    assert "--tdp-bg: #123456;" in page
+    assert '<span class="tdp-copyright">© Example Org</span>' in page
+
+
+@pytest.mark.django_db
+def test_site_header_shows_the_user_menu_when_signed_in(
+    client, admin_user, mock_app
+):
+    _site_header_on(mock_app)
+    client.force_login(admin_user)
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert '<details class="tdp-user">' in page
+    assert f"<summary>{admin_user.first_name or admin_user.username}</summary>" in page
+    assert "Log Out</a>" in page
+    assert "Site Admin</a>" in page
+    assert "Log In</a>" not in page
+
+
+@pytest.mark.django_db
+def test_site_header_hides_site_admin_from_other_users(
+    client, django_user_model, mock_app
+):
+    _site_header_on(mock_app)
+    client.force_login(django_user_model.objects.create_user("viewer", password="x"))
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert "<summary>viewer</summary>" in page
+    assert "Site Admin" not in page
+
+
+@pytest.mark.django_db
+def test_site_header_sign_in_keeps_the_query_string(client, mock_app):
+    _site_header_on(mock_app)
+    home = reverse("tethysdash:home")
+
+    page = client.get(f"{home}?a=1&b=2").content.decode()
+
+    assert f'?next={home}%3Fa%3D1%26b%3D2"' in page
+
+
+@pytest.mark.django_db
+@override_settings(MULTIPLE_APP_MODE=False)
+def test_site_header_renders_in_single_app_mode(client, mock_app):
+    _site_header_on(mock_app)
+
+    response = client.get(reverse("tethysdash:home"))
+
+    assert response.status_code == 200
+    assert '<header class="tdp-header"' in response.content.decode()
+
+
+@pytest.mark.django_db
+def test_index_override_header_wins_over_the_header_setting(
+    client, mock_app, tmp_path, settings
+):
+    _portal_override(
+        tmp_path,
+        settings,
+        '{% extends "tethysdash/base.html" %}'
+        '{% block page_header %}<header id="portal-header"></header>{% endblock %}',
+    )
+    _site_header_on(mock_app)
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert '<header id="portal-header"></header>' in page
+    assert 'class="tdp-header"' not in page
+
+
+@pytest.mark.django_db
+def test_portal_can_replace_the_site_header(client, mock_app, tmp_path, settings):
+    override = tmp_path / "tethysdash"
+    override.mkdir()
+    (override / "header.html").write_text('<header id="themed-header"></header>')
+    templates = [dict(engine) for engine in settings.TEMPLATES]
+    templates[0]["DIRS"] = [str(tmp_path), *templates[0].get("DIRS", [])]
+    settings.TEMPLATES = templates
+    _site_header_on(mock_app)
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert '<header id="themed-header"></header>' in page
+    assert 'class="tdp-header"' not in page
+    # The footer is still the app's own.
+    assert '<footer class="tdp-footer"' in page
+
+
+APP_ICON = "https://example.com/dash.png"
+
+
+def _app_bar_on(mock_app, **tethys_app):
+    fields = {"id": 7, "color": "#a1b2c3", "icon": APP_ICON, "back_url": ""}
+    return _header(mock_app, "app", **{**fields, **tethys_app})
+
+
+@pytest.mark.django_db
+def test_app_bar_looks_like_other_tethys_apps(client, mock_app):
+    _app_bar_on(mock_app)
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    bar = page.index(
+        '<header class="tdp-header tdp-appbar" style="--tdp-bg: #a1b2c3;">'
+    )
+    assert bar < page.index('<div id="root"></div>')
+    assert f'src="{APP_ICON}"' in page
+    assert "<span>TethysDash</span>" in page
+    assert "css/portal_chrome.css" in page
+    assert f'href="{reverse("app_library")}" title="Exit"' in page
+    assert "Log In</a>" in page
+    # No footer, as on other Tethys apps.
+    assert "tdp-footer" not in page
+
+
+@pytest.mark.django_db
+def test_app_bar_exits_to_the_apps_back_url(client, mock_app):
+    _app_bar_on(mock_app, back_url="/apps/other/")
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert 'href="/apps/other/" title="Exit"' in page
+
+
+@pytest.mark.django_db
+def test_app_bar_without_an_app_color_takes_the_portals(client, mock_app):
+    from tethys_config.models import Setting
+
+    Setting.objects.filter(name="Primary Color").update(content="#123456")
+    _app_bar_on(mock_app, color="")
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert '<header class="tdp-header tdp-appbar" style="--tdp-bg: #123456;">' in page
+
+
+@pytest.mark.django_db
+def test_app_bar_never_writes_an_empty_color(client, mock_app):
+    """An empty custom property defeats the stylesheet's var() fallback, so the
+    bar would be transparent with white text. With neither the app nor Site
+    Settings giving a color, Tethys's own default primary color is used."""
+    from tethys_config.models import Setting
+
+    Setting.objects.filter(name="Primary Color").update(content="")
+    _app_bar_on(mock_app, color="")
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert "--tdp-bg: ;" not in page
+    assert '<header class="tdp-header tdp-appbar" style="--tdp-bg: #' in page
+
+
+@pytest.mark.django_db
+def test_app_bar_serves_a_static_app_icon(client, mock_app):
+    _app_bar_on(mock_app, icon="tethysdash/images/tethys_dash.png")
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert 'src="/static/tethysdash/images/tethys_dash.png"' in page
+
+
+@pytest.mark.django_db
+def test_app_bar_falls_back_to_the_default_app_icon(client, mock_app):
+    _app_bar_on(mock_app, icon="")
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert "tethys_apps/images/default_app_icon.gif" in page
+
+
+@pytest.mark.django_db
+def test_app_bar_offers_settings_to_staff(client, admin_user, mock_app):
+    _app_bar_on(mock_app)
+    client.force_login(admin_user)
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    settings_url = f'{reverse("admin:index")}tethys_apps/tethysapp/7/change/'
+    assert f'href="{settings_url}" title="Settings"' in page
+    assert '<details class="tdp-user">' in page
+
+
+@pytest.mark.django_db
+def test_app_bar_hides_settings_from_other_users(client, django_user_model, mock_app):
+    _app_bar_on(mock_app)
+    client.force_login(django_user_model.objects.create_user("viewer", password="x"))
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert 'title="Settings"' not in page
+    assert "<summary>viewer</summary>" in page
+
+
+@pytest.mark.django_db
+@override_settings(MULTIPLE_APP_MODE=False)
+def test_app_bar_has_no_exit_in_single_app_mode(client, mock_app):
+    _app_bar_on(mock_app)
+
+    page = client.get(reverse("tethysdash:home")).content.decode()
+
+    assert "tdp-appbar" in page
+    assert 'title="Exit"' not in page
 
 
 def _portal_override(tmp_path, settings, body):
@@ -292,7 +582,6 @@ def test_portal_wraps_the_app_in_its_own_header_and_footer(
         tmp_path,
         settings,
         '{% extends "tethysdash/base.html" %}'
-        "{% block header_mode %}floating{% endblock %}"
         '{% block page_header %}<header id="portal-header"></header>{% endblock %}'
         '{% block page_footer %}<footer id="portal-footer"></footer>{% endblock %}',
     )
@@ -302,7 +591,7 @@ def test_portal_wraps_the_app_in_its_own_header_and_footer(
     page = response.content.decode()
 
     header = page.index('<header id="portal-header">')
-    root = page.index('<div id="root" data-header="floating"></div>')
+    root = page.index('<div id="root"></div>')
     footer = page.index('<footer id="portal-footer">')
     assert header < root < footer
     # The override keeps what the shell is for: the token and the bundle.

@@ -291,7 +291,7 @@ export function clampDensity(width, height, requested) {
   return { dpr, reduced: dpr < requested };
 }
 
-/* The part of the grid on screen below the fixed header, in the page
+/* The part of the grid on screen in the content area, in the page
    coordinates snapdom's clip takes. An active fill-viewport item is
    position:fixed over the whole content area, reaching past the grid's own box
    when the grid is shorter than the screen, so the area it covers counts too -

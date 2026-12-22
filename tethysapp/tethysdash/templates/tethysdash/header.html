@@ -1,0 +1,26 @@
+{% load static %}
+{% comment %}
+  The header shown above the app when the header setting is "site", built
+  from the portal's Site Settings. Its own markup and styles (css/portal_chrome.css),
+  so the portal's stylesheet and scripts never load on the app's page. A portal
+  can override this template, for example with {% include "header.html" %} to
+  show its own themed header, and then loads that header's styles and scripts itself.
+{% endcomment %}
+<header class="tdp-header" style="{% if site_globals.primary_color %}--tdp-bg: {{ site_globals.primary_color }};{% endif %}{% if site_globals.primary_text_color %} --tdp-fg: {{ site_globals.primary_text_color }};{% endif %}{% if site_globals.primary_text_hover_color %} --tdp-fg-hover: {{ site_globals.primary_text_hover_color }};{% endif %}">
+	<a class="tdp-brand" href="{% if single_app_mode %}{% if configured_single_app %}{% url configured_single_app.index_url %}{% else %}{% url 'user:profile' %}{% endif %}{% else %}{% url 'home' %}{% endif %}">
+		{% if site_globals.brand_image %}
+			<img src="{% if site_globals.brand_image|slice:":4" == "http" %}{{ site_globals.brand_image }}{% else %}{% static site_globals.brand_image %}{% endif %}" alt="{% if not site_globals.brand_text %}Home{% endif %}" style="{% if site_globals.brand_image_height %}height: {{ site_globals.brand_image_height }};{% endif %}{% if site_globals.brand_image_width %}width: {{ site_globals.brand_image_width }};{% endif %}{% if site_globals.brand_image_padding %}margin-top: {{ site_globals.brand_image_padding }};{% endif %}" />
+		{% endif %}
+		{% if site_globals.brand_text %}
+			<span>{{ site_globals.brand_text }}</span>
+		{% elif not site_globals.brand_image %}
+			<span>Tethys Portal</span>
+		{% endif %}
+	</a>
+	<nav class="tdp-nav" aria-label="Site">
+		{% if show_app_library_button %}
+			<a class="tdp-link" href="{% url 'app_library' %}">{{ site_globals.apps_library_title|default:"Apps" }}</a>
+		{% endif %}
+		{% include "tethysdash/user_menu.html" %}
+	</nav>
+</header>

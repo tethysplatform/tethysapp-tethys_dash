@@ -1,8 +1,6 @@
 import PropTypes from "prop-types";
 import { useContext, useState, useEffect, useRef, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import Container from "react-bootstrap/Container";
-import Navbar from "react-bootstrap/Navbar";
 import Spinner from "react-bootstrap/Spinner";
 import styled from "styled-components";
 import { useModalPriority } from "components/contexts/ModalPriorityContext";
@@ -29,7 +27,7 @@ import { discoverGroupSeeds } from "components/map/viewGroup";
 import { getTethysPortalBase } from "services/utilities";
 import captureThumbnail from "components/layout/captureThumbnail";
 import ExportImageButton from "components/layout/ExportImageButton";
-import { getHeaderMode, useFloatingHeader } from "components/layout/headerMode";
+import { useFloatingHeader } from "components/layout/headerMode";
 
 import {
   BsX,
@@ -55,10 +53,6 @@ const TETHYS_PORTAL_BASE = getTethysPortalBase();
 const StyledSpinner = styled(Spinner)`
   vertical-align: middle;
   margin-right: 0.5rem;
-`;
-
-const CustomNavBar = styled(Navbar)`
-  min-height: var(--ts-header-height);
 `;
 
 /* The controls when they float over the dashboard (headerMode.js): a pill at the
@@ -102,7 +96,7 @@ const FloatingToolbar = styled.div`
   }
 `;
 
-/* Between groups of controls in the floating toolbar. The fixed bar has none. */
+/* Between groups of controls in the floating toolbar. */
 const Divider = styled.span`
   align-self: center;
   width: 1px;
@@ -116,62 +110,29 @@ const Divider = styled.span`
   }
 `;
 
-function ToolbarDivider() {
-  return getHeaderMode() === "floating" ? <Divider aria-hidden="true" /> : null;
-}
-
 /* The floating toolbar sits at the bottom of the window, so its buttons'
    labels open above it rather than off the bottom edge. */
-function tooltipPlacement() {
-  return getHeaderMode() === "floating" ? "top" : "bottom";
-}
+const TOOLTIP_PLACEMENT = "top";
 
-const TitleDiv = styled.div`
-  justify-content: center;
-`;
-
-/* The app's controls, for the landing page and a dashboard alike. In the
-   default fixed mode, a bar pinned to the top of the window with the title in
-   the middle. In floating mode, a toolbar over the dashboard with no title,
-   leaving the whole of #root to the dashboard; the title names the toolbar for
-   assistive technology instead. `tethysdash-appbar` and `tethysdash-toolbar`
-   are stable hooks for a portal's stylesheet; their colors come from the
-   --ts-toolbar-* theme tokens in App.scss. */
+/* The app's controls, for the landing page and a dashboard alike: a toolbar
+   floating over the dashboard, leaving the whole of #root to it. It has no
+   visible title; the title names the toolbar for assistive technology.
+   `tethysdash-toolbar` is a stable hook for a portal's stylesheet; its colors
+   come from the --ts-toolbar-* theme tokens in App.scss. */
 function AppBar({ title, leading, children }) {
-  const floating = getHeaderMode() === "floating";
-  const toolbarRef = useFloatingHeader(floating);
+  const toolbarRef = useFloatingHeader();
 
-  if (floating) {
-    return (
-      <FloatingToolbar
-        ref={toolbarRef}
-        role="toolbar"
-        aria-label={title}
-        className="tethysdash-toolbar shadow"
-        data-header-mode="floating"
-      >
-        {leading}
-        {leading && <Divider aria-hidden="true" />}
-        {children}
-      </FloatingToolbar>
-    );
-  }
-
-  const heading = <WhiteTitle>{title}</WhiteTitle>;
   return (
-    <CustomNavBar
-      fixed="top"
-      bg="primary"
-      variant="dark"
-      className="shadow tethysdash-appbar"
-      data-header-mode="fixed"
+    <FloatingToolbar
+      ref={toolbarRef}
+      role="toolbar"
+      aria-label={title}
+      className="tethysdash-toolbar shadow"
     >
-      <Container as="header" fluid className="px-4">
-        {leading}
-        {leading ? heading : <TitleDiv>{heading}</TitleDiv>}
-        <div>{children}</div>
-      </Container>
-    </CustomNavBar>
+      {leading}
+      {leading && <Divider aria-hidden="true" />}
+      {children}
+    </FloatingToolbar>
   );
 }
 
@@ -180,19 +141,6 @@ AppBar.propTypes = {
   leading: PropTypes.node,
   children: PropTypes.node,
 };
-
-const WhiteTitle = styled.h1`
-  position: absolute;
-  left: 50%;
-  top: 0;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  color: var(--ts-toolbar-fg);
-  -webkit-user-select: none;
-  -moz-user-select: none;
-  -ms-user-select: none;
-  user-select: none;
-`;
 
 function LockedIcon({ locked }) {
   return (
@@ -217,7 +165,7 @@ function LockedIcon({ locked }) {
 }
 
 export const LandingPageHeader = () => {
-  const tipAt = tooltipPlacement();
+  const tipAt = TOOLTIP_PLACEMENT;
   const { tethysApp, user, userAppPermissions } = useContext(AppContext);
   const {
     showingPublicUserModal,
@@ -402,7 +350,7 @@ export const LandingPageHeader = () => {
 };
 
 export const DashboardHeader = () => {
-  const tipAt = tooltipPlacement();
+  const tipAt = TOOLTIP_PLACEMENT;
   const [showEditCanvas, setShowEditCanvas] = useState(false);
   const {
     showingPublicUserModal,
@@ -747,7 +695,7 @@ export const DashboardHeader = () => {
                 >
                   <BsUpload size="1.5rem" />
                 </TooltipButton>
-                <ToolbarDivider />
+                <Divider aria-hidden="true" />
               </>
             ) : (
               <TooltipButton
