@@ -139,6 +139,42 @@ test("Settings Pane with visualizationRef Element", async () => {
   );
 });
 
+test("Refresh Rate takes one decimal place", async () => {
+  render(
+    createLoadedComponent({
+      children: (
+        <TestingComponent
+          visualizationRefElement={{
+            tagName: "div",
+          }}
+        />
+      ),
+      options: {
+        inDataViewerMode: true,
+      },
+    }),
+  );
+  const refreshRateInput = await screen.findByLabelText(
+    "Refresh Rate (Minutes) Input",
+  );
+
+  fireEvent.change(refreshRateInput, { target: { value: "0.5" } });
+  await expectSettings(JSON.stringify({ refreshRate: 0.5 }));
+
+  // A second decimal is rounded away, in the box too.
+  fireEvent.change(refreshRateInput, { target: { value: "1.25" } });
+  await expectSettings(JSON.stringify({ refreshRate: 1.3 }));
+  await waitFor(() => expect(refreshRateInput.value).toBe("1.3"));
+
+  // The arrow keys move it by a tenth, and stop at 0.
+  fireEvent.keyDown(refreshRateInput, { key: "ArrowUp" });
+  await expectSettings(JSON.stringify({ refreshRate: 1.4 }));
+  fireEvent.change(refreshRateInput, { target: { value: "0" } });
+  fireEvent.keyDown(refreshRateInput, { key: "ArrowDown" });
+  await expectSettings(JSON.stringify({ refreshRate: 0 }));
+  expect(refreshRateInput.value).toBe("0");
+});
+
 test("Settings Pane with visualizationRef Image Element with current settings", async () => {
   render(
     createLoadedComponent({
@@ -924,4 +960,41 @@ test("Setting descriptions sit in an info tooltip left of the label", async () =
   expect(
     await screen.findByText(/only the scrollbar is hidden/),
   ).toBeInTheDocument();
+});
+
+test("Click to Enlarge is offered for image visualizations and toggles the setting", async () => {
+  for (const vizType of ["image", "imageSequence", "imageCollection"]) {
+    const { unmount } = render(
+      createLoadedComponent({
+        children: <TestingComponent vizType={vizType} />,
+        options: { inDataViewerMode: true },
+      }),
+    );
+
+    const checkbox = await screen.findByLabelText("Click to Enlarge Input");
+    expect(checkbox.checked).toBe(false);
+
+    await userEvent.click(checkbox);
+    await expectSettings(JSON.stringify({ enlargeOnClick: true }));
+
+    await userEvent.click(checkbox);
+    await expectSettings(JSON.stringify({}));
+    unmount();
+  }
+});
+
+test("Click to Enlarge is not offered for other visualizations", async () => {
+  render(
+    createLoadedComponent({
+      children: <TestingComponent vizType="plotly" />,
+      options: { inDataViewerMode: true },
+    }),
+  );
+
+  expect(
+    await screen.findByLabelText("Fill Viewport Input"),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByLabelText("Click to Enlarge Input"),
+  ).not.toBeInTheDocument();
 });

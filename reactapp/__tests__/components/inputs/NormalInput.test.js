@@ -296,6 +296,36 @@ describe("NormalInput Component", () => {
     expect(input).toHaveValue("9");
   });
 
+  test("ArrowUp moves a number by its step, without float noise", () => {
+    render(
+      <NormalInput
+        label="Num"
+        type="number"
+        value="0.2"
+        step={0.1}
+        onChange={mockOnChange}
+      />,
+    );
+    const input = screen.getByLabelText("Num Input");
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(mockOnChange).toHaveBeenCalledWith({ target: { value: "0.3" } });
+    expect(input).toHaveValue("0.3");
+  });
+
+  test("The default step of 1 keeps a value's own decimals", () => {
+    render(
+      <NormalInput
+        label="Num"
+        type="number"
+        value="2.5"
+        onChange={mockOnChange}
+      />,
+    );
+    const input = screen.getByLabelText("Num Input");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(mockOnChange).toHaveBeenCalledWith({ target: { value: "1.5" } });
+  });
+
   test("ArrowUp respects max", () => {
     render(
       <NormalInput

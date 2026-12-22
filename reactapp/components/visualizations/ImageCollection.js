@@ -1,6 +1,10 @@
 import PropTypes from "prop-types";
 import styled from "styled-components";
 import { memo, useState, useCallback } from "react";
+import {
+  collectionImageAlt,
+  enlargeProps,
+} from "components/visualizations/EnlargedImage";
 
 const Container = styled.div`
   width: 100%;
@@ -54,6 +58,7 @@ const ImageCollection = ({
   columns,
   imageError,
   visualizationRef,
+  onEnlarge,
 }) => {
   const [errorUrls, setErrorUrls] = useState(() => new Set());
 
@@ -79,8 +84,9 @@ const ImageCollection = ({
             ) : (
               <StyledImg
                 src={url}
-                alt={`image-${index}`}
+                alt={collectionImageAlt(index)}
                 onError={() => onError(url)}
+                {...(onEnlarge ? enlargeProps(() => onEnlarge(index)) : {})}
               />
             )}
           </ImageWrapper>
@@ -95,6 +101,9 @@ ImageCollection.propTypes = {
   title: PropTypes.string,
   columns: PropTypes.number,
   imageError: PropTypes.string,
+  // A click on an image opens it larger, in front; given its position, so a
+  // repeated url opens the right one.
+  onEnlarge: PropTypes.func,
   visualizationRef: PropTypes.oneOfType([
     PropTypes.func,
     PropTypes.shape({ current: PropTypes.any }),
