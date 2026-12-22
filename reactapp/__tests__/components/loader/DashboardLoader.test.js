@@ -930,6 +930,51 @@ test("DashboardLoader save layout with griditems", async () => {
   );
 });
 
+test("DashboardLoader counts the saves of the tabs", async () => {
+  const SavedTabsVersion = () => {
+    const { savedTabsVersion, saveLayoutContext } = useContext(LayoutContext);
+    return (
+      <>
+        <p data-testid="saved-tabs-version">{savedTabsVersion}</p>
+        <button onClick={() => saveLayoutContext({ tabs: [] })}>
+          Save tabs
+        </button>
+        <button onClick={() => saveLayoutContext({ name: "renamed" })}>
+          Save name
+        </button>
+      </>
+    );
+  };
+  const updatedDashboard = JSON.parse(JSON.stringify(userDashboard));
+  const mockUpdateDashboard = jest.fn().mockResolvedValue({
+    success: true,
+    updated_dashboard: updatedDashboard,
+  });
+
+  render(
+    <AvailableDashboardsContext.Provider
+      value={{ updateDashboard: mockUpdateDashboard }}
+    >
+      <DashboardLoader>
+        <DashboardLoader {...userDashboard}>
+          <SavedTabsVersion />
+        </DashboardLoader>
+      </DashboardLoader>
+    </AvailableDashboardsContext.Provider>,
+  );
+  const version = await screen.findByTestId("saved-tabs-version");
+  expect(version).toHaveTextContent("0");
+
+  // A save of anything but the tabs, and a failed save, do not count
+  await userEvent.click(screen.getByRole("button", { name: "Save name" }));
+  mockUpdateDashboard.mockResolvedValueOnce({ success: false, error: "no" });
+  await userEvent.click(screen.getByRole("button", { name: "Save tabs" }));
+  expect(version).toHaveTextContent("0");
+
+  await userEvent.click(screen.getByRole("button", { name: "Save tabs" }));
+  await waitFor(() => expect(version).toHaveTextContent("1"));
+});
+
 test("DashboardLoader save layout failed", async () => {
   const mockUpdateDashboard = jest.fn();
 

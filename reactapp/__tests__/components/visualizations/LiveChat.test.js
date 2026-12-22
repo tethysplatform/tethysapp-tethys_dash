@@ -350,6 +350,33 @@ describe("LiveChat", () => {
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
+  it("asks again after a save while its chat is not open", () => {
+    const chat = chatContext();
+    const view = (savedTabsVersion) => (
+      <LayoutContext.Provider value={{ uuid: "dash-1", savedTabsVersion }}>
+        <WebsocketContext.Provider value={chat.value}>
+          <LiveChat requestId="req-1" chatHistory={chatHistory} />
+        </WebsocketContext.Provider>
+      </LayoutContext.Provider>
+    );
+    const { rerender } = render(view(0));
+    chat.deliver({
+      type: "chat.refused",
+      requestId: "req-1",
+      error: "Save the dashboard to chat here.",
+    });
+    expect(chat.value.joinChat).toHaveBeenCalledTimes(1);
+
+    rerender(view(1));
+    expect(chat.value.joinChat).toHaveBeenCalledTimes(2);
+    chat.deliver(joined());
+    expect(screen.getByPlaceholderText(/type a message/i)).toBeEnabled();
+
+    // An open chat is left alone by a later save
+    rerender(view(2));
+    expect(chat.value.joinChat).toHaveBeenCalledTimes(2);
+  });
+
   it("asks to save a chat that has no dashboard yet", () => {
     const chat = openChat({ layout: null });
     expect(chat.value.joinChat).not.toHaveBeenCalled();

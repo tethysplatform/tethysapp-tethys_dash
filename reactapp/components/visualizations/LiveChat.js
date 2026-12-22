@@ -268,7 +268,7 @@ export const ChatMessage = ({ msg, isUser, onEdit }) => {
 
 const LiveChat = ({ requestId, chatHistory }) => {
   const { websocketReady, joinChat, sendChat } = useContext(WebsocketContext);
-  const { uuid: dashboard } = useContext(LayoutContext) ?? {};
+  const { uuid: dashboard, savedTabsVersion } = useContext(LayoutContext) ?? {};
   const [chatLog, setChatLog] = useState(chatHistory ?? []);
   // What the server answered the join: whether this chat is open, whether this
   // user may send, the tag the server gives this user's messages, and why the
@@ -289,6 +289,8 @@ const LiveChat = ({ requestId, chatHistory }) => {
   // The message waiting on the server's answer: its id, and whether it is a new
   // message, whose answer also clears the input, or an edit
   const pending = useRef(null);
+  // This chat's listener, to ask the socket to join again with
+  const listener = useRef(null);
 
   // getVisualization hands down a fresh chatHistory on every re-fetch (refresh
   // interval, manual retry, arg change). useState reads its argument only on
@@ -303,7 +305,7 @@ const LiveChat = ({ requestId, chatHistory }) => {
   // one by one as they come
   useEffect(() => {
     if (!dashboard || !requestId || !joinChat) return undefined;
-    return joinChat(dashboard, requestId, (frame) => {
+    listener.current = (frame) => {
       if (frame.type === "chat.joined") {
         setChat({
           joined: true,
@@ -341,8 +343,17 @@ const LiveChat = ({ requestId, chatHistory }) => {
         setSending(false);
         setSendError(frame.error);
       }
-    });
+    };
+    return joinChat(dashboard, requestId, listener.current);
   }, [joinChat, dashboard, requestId]);
+
+  // A chat refused because its tile was not saved yet opens once the dashboard
+  // is saved, so a chat that is not open asks again after each save.
+  useEffect(() => {
+    if (!savedTabsVersion || chat.joined || !listener.current) return;
+    joinChat(dashboard, requestId, listener.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedTabsVersion]);
 
   // Scroll to bottom on chatLog update, or on initial load if chatHistory exists
   useEffect(() => {
