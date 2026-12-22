@@ -494,6 +494,47 @@ def visualizations(request):
     return JsonResponse(visualizations)
 
 
+def _socket_tenant_schema(scope):
+    """Return the tenant schema for a socket's host, as django-tenants does for HTTP.
+
+    Returns None without django-tenants, and False for a host that matches no tenant
+    when the portal does not fall back to the public schema.
+    """
+    if not getattr(settings, "TENANT_MODEL", None):
+        return None
+    from django_tenants.utils import (
+        get_public_schema_name,
+        get_tenant_domain_model,
+        remove_www,
+        schema_context,
+    )
+
+    host = dict(scope.get("headers") or []).get(b"host", b"").decode("latin-1")
+    hostname = remove_www(host.split(":")[0].lower())
+    with schema_context(get_public_schema_name()):
+        domain = (
+            get_tenant_domain_model()
+            .objects.select_related("tenant")
+            .filter(domain=hostname)
+            .first()
+        )
+    if domain:
+        return domain.tenant.schema_name
+    if getattr(settings, "SHOW_PUBLIC_IF_NO_TENANT_FOUND", False):
+        return get_public_schema_name()
+    return False
+
+
+def _in_schema(schema, func, *args):
+    """Call func in the given tenant schema, or as is when there is none."""
+    if not schema:
+        return func(*args)
+    from django_tenants.utils import schema_context
+
+    with schema_context(schema):
+        return func(*args)
+
+
 @consumer(
     name="visualization_notifications", url="tethysdash/visualizations/notifications/"
 )
@@ -507,12 +548,20 @@ class VisualizationConsumer(AsyncWebsocketConsumer):
     message editing and sender updates.
     """
 
+    tenant_schema = None
+
     async def connect(self):
         """
         Handles a new WebSocket connection.
 
         Adds the connection to the 'dashboard_updates' group and accepts the connection.
         """
+        # A socket skips the tenant middleware, so the store is picked from its host here
+        self.tenant_schema = await sync_to_async(_socket_tenant_schema)(self.scope)
+        if self.tenant_schema is False:
+            await self.close()
+            return
+
         # Add to groups
         await self.channel_layer.group_add("dashboard_updates", self.channel_name)
 
@@ -559,7 +608,9 @@ class VisualizationConsumer(AsyncWebsocketConsumer):
             )
             return
 
-        valid_liveChat = await sync_to_async(check_for_liveChat)(request_id)
+        valid_liveChat = await sync_to_async(_in_schema)(
+            self.tenant_schema, check_for_liveChat, request_id
+        )
         if not valid_liveChat:
             await self.send(json.dumps({"error": "Invalid liveChat request ID."}))
             return
@@ -663,7 +714,7 @@ class VisualizationConsumer(AsyncWebsocketConsumer):
                 db_session.close()
 
         try:
-            await sync_to_async(save_message)()
+            await sync_to_async(_in_schema)(self.tenant_schema, save_message)
         except Exception as e:
             print(e)
             await self.send(

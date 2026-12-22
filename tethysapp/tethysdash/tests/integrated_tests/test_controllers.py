@@ -1,4 +1,6 @@
 import ast
+import contextlib
+import sys
 import pytest
 import json
 import re
@@ -5988,3 +5990,140 @@ def test_data_refuses_a_result_holding_a_secret(
 
     assert response.json() == _data_refusal(SECRET_RETURNED)
     assert f"VisualizationError: {SECRET_RETURNED}" in capsys.readouterr().out
+
+
+def _fake_django_tenants(domains, active):
+    """Stand-in django_tenants: domains maps a hostname to its schema, and active
+    holds the schema in use, innermost last."""
+    utils = types.ModuleType("django_tenants.utils")
+
+    @contextlib.contextmanager
+    def schema_context(name):
+        active.append(name)
+        try:
+            yield
+        finally:
+            active.pop()
+
+    class Domains:
+        def select_related(self, *_):
+            return self
+
+        def filter(self, domain):
+            self.lookup = (domain, active[-1] if active else None)
+            return self
+
+        def first(self):
+            schema = domains.get(self.lookup[0])
+            return (
+                types.SimpleNamespace(tenant=types.SimpleNamespace(schema_name=schema))
+                if schema
+                else None
+            )
+
+    model = types.SimpleNamespace(objects=Domains())
+    utils.schema_context = schema_context
+    utils.get_public_schema_name = lambda: "public"
+    utils.remove_www = lambda host: host[4:] if host.startswith("www.") else host
+    utils.get_tenant_domain_model = lambda: model
+    package = types.ModuleType("django_tenants")
+    package.utils = utils
+    return model, {"django_tenants": package, "django_tenants.utils": utils}
+
+
+def _socket_scope(host):
+    return {"type": "websocket", "headers": [(b"host", host)]}
+
+
+def test_socket_tenant_schema_without_django_tenants():
+    assert controllers_module._socket_tenant_schema(_socket_scope(b"a.org")) is None
+
+
+def test_socket_tenant_schema_reads_the_host_like_the_tenant_middleware(settings):
+    settings.TENANT_MODEL = "tethys_tenants.Tenant"
+    model, modules = _fake_django_tenants({"abms.example.org": "abms"}, [])
+
+    with patch.dict(sys.modules, modules):
+        schema = controllers_module._socket_tenant_schema(
+            _socket_scope(b"www.ABMS.example.org:8443")
+        )
+
+    assert schema == "abms"
+    assert model.objects.lookup == ("abms.example.org", "public")
+
+
+@pytest.mark.parametrize("show_public, expected", [(True, "public"), (False, False)])
+def test_socket_tenant_schema_for_an_unknown_host(settings, show_public, expected):
+    settings.TENANT_MODEL = "tethys_tenants.Tenant"
+    settings.SHOW_PUBLIC_IF_NO_TENANT_FOUND = show_public
+    _, modules = _fake_django_tenants({}, [])
+
+    with patch.dict(sys.modules, modules):
+        schema = controllers_module._socket_tenant_schema(_socket_scope(b"x.org"))
+
+    assert schema == expected
+
+
+@pytest.mark.asyncio
+async def test_visualization_consumer_connect_closes_for_an_unknown_tenant():
+    application = VisualizationConsumer()
+    application.scope = _socket_scope(b"x.org")
+    called = []
+
+    async def record(*args):
+        called.append(args)
+
+    application.close = lambda: record("close")
+    application.accept = lambda: record("accept")
+    application.channel_layer = types.SimpleNamespace(
+        group_add=lambda *args: record("group_add")
+    )
+
+    with patch.object(controllers_module, "_socket_tenant_schema", return_value=False):
+        await application.connect()
+
+    assert called == [("close",)]
+
+
+@pytest.mark.asyncio
+async def test_visualization_consumer_receive_uses_the_socket_tenant_store():
+    active = []
+    _, modules = _fake_django_tenants({}, active)
+    seen = {}
+
+    def check(request_id):
+        seen["check"] = active[-1] if active else None
+        return True
+
+    def store(*args, **kwargs):
+        seen["save"] = active[-1] if active else None
+        return MagicMock()
+
+    application = VisualizationConsumer()
+    application.tenant_schema = "abms"
+    application.send = MagicMock()
+
+    with (
+        patch.dict(sys.modules, modules),
+        patch.object(controllers_module, "check_for_liveChat", side_effect=check),
+        patch.object(controllers_module, "_rate_limit_retry_after", return_value=None),
+        patch.object(controllers_module, "send_websocket_message"),
+        patch.object(
+            controllers_module.App, "get_persistent_store_database", side_effect=store
+        ),
+    ):
+        await application.receive(
+            text_data=json.dumps(
+                {
+                    "requestId": "chat",
+                    "message": "hi",
+                    "sessionId": "s",
+                    "messageId": "1",
+                    "sender": "u",
+                }
+            )
+        )
+
+    assert seen == {"check": "abms", "save": "abms"}
+    assert active == []
+    application.send.assert_not_called()
