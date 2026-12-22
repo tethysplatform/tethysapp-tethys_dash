@@ -6353,10 +6353,39 @@ def test_socket_tenant_schema_for_an_unknown_host(settings, show_public, expecte
     assert schema == expected
 
 
+@pytest.mark.parametrize("use_forwarded, expected", [(True, "abms"), (False, "edge")])
+def test_socket_tenant_schema_takes_the_forwarded_host_when_the_portal_does(
+    settings, use_forwarded, expected
+):
+    # Behind a proxy that sends its own name as Host, HTTP finds the tenant from
+    # X-Forwarded-Host when USE_X_FORWARDED_HOST is on, so the socket must too
+    settings.TENANT_MODEL = "tethys_tenants.Tenant"
+    settings.USE_X_FORWARDED_HOST = use_forwarded
+    _, modules = _fake_django_tenants({"abms.example.org": "abms", "proxy": "edge"}, [])
+    scope = {
+        "type": "websocket",
+        "headers": [
+            (b"host", b"proxy:8000"),
+            (b"x-forwarded-host", b"abms.example.org"),
+        ],
+    }
+
+    with patch.dict(sys.modules, modules):
+        assert controllers_module._socket_tenant_schema(scope) == expected
+
+
 @pytest.mark.asyncio
-async def test_visualization_consumer_connect_closes_for_an_unknown_tenant():
+@pytest.mark.parametrize(
+    "schema, calls",
+    [
+        (False, [("close",)]),
+        ("abms", [("group_add", "dashboard_updates", "c1"), ("accept",)]),
+    ],
+)
+async def test_visualization_consumer_connect_for_the_socket_tenant(schema, calls):
     application = VisualizationConsumer()
     application.scope = _socket_scope(b"x.org")
+    application.channel_name = "c1"
     called = []
 
     async def record(*args):
@@ -6365,13 +6394,14 @@ async def test_visualization_consumer_connect_closes_for_an_unknown_tenant():
     application.close = lambda: record("close")
     application.accept = lambda: record("accept")
     application.channel_layer = types.SimpleNamespace(
-        group_add=lambda *args: record("group_add")
+        group_add=lambda *args: record("group_add", *args)
     )
 
-    with patch.object(controllers_module, "_socket_tenant_schema", return_value=False):
+    with patch.object(controllers_module, "_socket_tenant_schema", return_value=schema):
         await application.connect()
 
-    assert called == [("close",)]
+    assert called == calls
+    assert application.tenant_schema == schema
 
 
 @pytest.mark.asyncio

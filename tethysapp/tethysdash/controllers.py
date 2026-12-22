@@ -532,7 +532,11 @@ def _socket_tenant_schema(scope):
         schema_context,
     )
 
-    host = dict(scope.get("headers") or []).get(b"host", b"").decode("latin-1")
+    # The host Django's request.get_host() gives the middleware: the proxy's
+    # X-Forwarded-Host when the portal trusts it, otherwise Host
+    headers = dict(scope.get("headers") or [])
+    forwarded = settings.USE_X_FORWARDED_HOST and headers.get(b"x-forwarded-host")
+    host = (forwarded or headers.get(b"host", b"")).decode("latin-1")
     hostname = remove_www(host.split(":")[0].lower())
     with schema_context(get_public_schema_name()):
         domain = (
