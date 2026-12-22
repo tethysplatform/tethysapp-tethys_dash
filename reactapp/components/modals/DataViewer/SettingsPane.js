@@ -110,8 +110,10 @@ function SettingsPane({
 }) {
   const settingsPaneRef = useRef(null);
 
+  // Minutes, to one decimal place: 0.5 refreshes every 30 seconds. A second
+  // decimal is rounded away as it is typed.
   const onRefreshRateChange = (e) => {
-    const value = parseInt(e.target.value);
+    const value = Math.round(parseFloat(e.target.value) * 10) / 10;
     if (value >= 0) {
       setSettings((prev) => ({ ...prev, refreshRate: value }));
     }
@@ -239,6 +241,8 @@ function SettingsPane({
         label="Refresh Rate (Minutes)"
         type="number"
         value={settings.refreshRate ?? 0}
+        min={0}
+        step={0.1}
         onChange={onRefreshRateChange}
         divProps={{ style: { marginBottom: ".5rem" } }}
       />

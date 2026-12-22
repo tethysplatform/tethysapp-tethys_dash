@@ -40,7 +40,7 @@ Default Visualization Types
 Settings Tab
 ------------
 
-- **Refresh Rate (Minutes)**: How often the visualization updates automatically (0 = no auto-refresh).
+- **Refresh Rate (Minutes)**: How often the visualization updates automatically (0 = no auto-refresh). One decimal place is allowed, for example 0.5 for every 30 seconds.
 - **Border**: Style all or individual borders.
 - **Background Color**: Set the background color and opacity.
 - **Box Shadow**: Add a box shadow using border colors.

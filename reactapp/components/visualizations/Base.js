@@ -480,7 +480,8 @@ const BaseVisualization = () => {
             setVariableDependentVisualizationsRef.current({ refresh: true });
           }
         },
-        parseInt(refreshRate) * 1000 * 60,
+        // Minutes, decimals included: 0.5 is every 30 seconds.
+        Number(refreshRate) * 1000 * 60,
       );
       return () => clearInterval(interval);
     }

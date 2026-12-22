@@ -139,6 +139,42 @@ test("Settings Pane with visualizationRef Element", async () => {
   );
 });
 
+test("Refresh Rate takes one decimal place", async () => {
+  render(
+    createLoadedComponent({
+      children: (
+        <TestingComponent
+          visualizationRefElement={{
+            tagName: "div",
+          }}
+        />
+      ),
+      options: {
+        inDataViewerMode: true,
+      },
+    }),
+  );
+  const refreshRateInput = await screen.findByLabelText(
+    "Refresh Rate (Minutes) Input",
+  );
+
+  fireEvent.change(refreshRateInput, { target: { value: "0.5" } });
+  await expectSettings(JSON.stringify({ refreshRate: 0.5 }));
+
+  // A second decimal is rounded away, in the box too.
+  fireEvent.change(refreshRateInput, { target: { value: "1.25" } });
+  await expectSettings(JSON.stringify({ refreshRate: 1.3 }));
+  await waitFor(() => expect(refreshRateInput.value).toBe("1.3"));
+
+  // The arrow keys move it by a tenth, and stop at 0.
+  fireEvent.keyDown(refreshRateInput, { key: "ArrowUp" });
+  await expectSettings(JSON.stringify({ refreshRate: 1.4 }));
+  fireEvent.change(refreshRateInput, { target: { value: "0" } });
+  fireEvent.keyDown(refreshRateInput, { key: "ArrowDown" });
+  await expectSettings(JSON.stringify({ refreshRate: 0 }));
+  expect(refreshRateInput.value).toBe("0");
+});
+
 test("Settings Pane with visualizationRef Image Element with current settings", async () => {
   render(
     createLoadedComponent({

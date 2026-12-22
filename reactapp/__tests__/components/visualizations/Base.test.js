@@ -581,6 +581,78 @@ it("Creates an Base Item with an image obtained from the api, 1 min refresh rate
   jest.useRealTimers();
 });
 
+it("Creates an Base Item with an image obtained from the api, half-minute refresh rate", async () => {
+  jest.useFakeTimers();
+  jest.spyOn(utilities, "getVisualization");
+  server.use(
+    rest.post(
+      "http://api.test/apps/tethysdash/visualizations/get/",
+      (req, res, ctx) => {
+        return res(
+          ctx.delay(5),
+          ctx.status(200),
+          ctx.json({
+            success: true,
+            data: "https://www.cnrfc.noaa.gov/images/ensembles/PLBC1.ens_accum10day.png",
+            viz_type: "image",
+          }),
+          ctx.set("Content-Type", "application/json"),
+        );
+      },
+    ),
+  );
+
+  const apiImageBase = JSON.parse(JSON.stringify(mockedApiImageBase));
+  apiImageBase.metadata_string = JSON.stringify({
+    refreshRate: 0.5,
+  });
+
+  render(
+    createLoadedComponent({
+      children: (
+        <GridItemContext.Provider
+          value={{
+            gridItemSource: apiImageBase.source,
+            gridItemArgsString: apiImageBase.args_string,
+            gridItemMetadataString: apiImageBase.metadata_string,
+            gridItemUUID: "12345678",
+            shouldLoad: true,
+          }}
+        >
+          <BaseVisualization />
+        </GridItemContext.Provider>
+      ),
+    }),
+  );
+
+  act(() => {
+    jest.runOnlyPendingTimers();
+  });
+  const image = await screen.findByAltText(mockedApiImageBase.source);
+  expect(image.src).toBe(
+    "https://www.cnrfc.noaa.gov/images/ensembles/PLBC1.ens_accum10day.png",
+  );
+
+  // Every 30 seconds after the first load: none yet at 29, one by 31, the
+  // next by 61. Counted from the loads so far, which this test does not pin.
+  const loads = () => utilities.getVisualization.mock.calls.length;
+  const loaded = loads();
+  act(() => {
+    jest.advanceTimersByTime(29000);
+  });
+  expect(loads()).toBe(loaded);
+  act(() => {
+    jest.advanceTimersByTime(2000);
+  });
+  expect(loads()).toBe(loaded + 1);
+  act(() => {
+    jest.advanceTimersByTime(30000);
+  });
+  expect(loads()).toBe(loaded + 2);
+
+  jest.useRealTimers();
+});
+
 it("Creates an Base Item with an image obtained from the api, no refresh when editing", async () => {
   jest.useFakeTimers();
   server.use(
