@@ -9,6 +9,9 @@ const hasUnclosedVariable = (val) => {
   return closeAfter === -1;
 };
 
+// How many digits a number has after its decimal point.
+const decimalPlaces = (number) => (String(number).split(".")[1] ?? "").length;
+
 const NormalInput = ({
   label,
   onChange,
@@ -20,6 +23,7 @@ const NormalInput = ({
   labelProps,
   min,
   max,
+  step = 1,
   maxLength,
   allowEmpty = false,
   onBlur,
@@ -98,8 +102,12 @@ const NormalInput = ({
           if (isNumber && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
             const num = Number(rawValue);
             if (isNaN(num)) return;
-            const step = e.key === "ArrowUp" ? 1 : -1;
-            let newVal = num + step;
+            // Rounded to the finer of the step's and the value's decimals,
+            // so 0.2 + 0.1 reads 0.3 rather than 0.30000000000000004.
+            const places = Math.max(decimalPlaces(step), decimalPlaces(num));
+            let newVal = Number(
+              (num + (e.key === "ArrowUp" ? step : -step)).toFixed(places),
+            );
             if (min !== undefined && newVal < min) newVal = min;
             if (max !== undefined && newVal > max) newVal = max;
             const newStr = String(newVal);
@@ -129,6 +137,7 @@ NormalInput.propTypes = {
   labelProps: PropTypes.object, // additional props to pass to the label
   min: PropTypes.number, // minimum value for the input
   max: PropTypes.number, // maximum value for the input
+  step: PropTypes.number, // how far the arrow keys move a number (default 1)
   maxLength: PropTypes.number, // maximum number of characters accepted
   onBlur: PropTypes.func, // called when the field loses focus
   allowEmpty: PropTypes.bool, // propagate empty-string / "-" / "$" values to the parent. Off by default to preserve last-valid-value during mid-edit typing

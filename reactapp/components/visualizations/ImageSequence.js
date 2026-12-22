@@ -1,6 +1,7 @@
 import PropTypes from "prop-types";
 import styled from "styled-components";
 import { memo, useState, useCallback } from "react";
+import { enlargeProps } from "components/visualizations/EnlargedImage";
 
 const Container = styled.div`
   position: relative;
@@ -30,6 +31,7 @@ const ImageSequence = ({
   alt,
   imageError,
   visualizationRef,
+  onEnlarge,
 }) => {
   const [loadedUrls, setLoadedUrls] = useState(() => new Set());
   const [errorUrls, setErrorUrls] = useState(() => new Set());
@@ -69,6 +71,7 @@ const ImageSequence = ({
       )}
       {urls.map((url) => {
         const isActive = url === activeUrl;
+        const isShown = isActive && !activeHasError && !activeIsLoading;
         return (
           <StyledImg
             key={url}
@@ -77,11 +80,9 @@ const ImageSequence = ({
             ref={isActive ? visualizationRef : undefined}
             onLoad={() => onLoad(url)}
             onError={() => onError(url)}
+            {...(onEnlarge && isShown ? enlargeProps(() => onEnlarge()) : {})}
             style={{
-              visibility:
-                isActive && !activeHasError && !activeIsLoading
-                  ? "visible"
-                  : "hidden",
+              visibility: isShown ? "visible" : "hidden",
             }}
           />
         );
@@ -95,6 +96,9 @@ ImageSequence.propTypes = {
   activeUrl: PropTypes.string.isRequired,
   alt: PropTypes.string,
   imageError: PropTypes.string,
+  // A click on the frame on show opens it larger, in front; the view then
+  // follows the slider.
+  onEnlarge: PropTypes.func,
   visualizationRef: PropTypes.oneOfType([
     PropTypes.func,
     PropTypes.shape({ current: PropTypes.any }),

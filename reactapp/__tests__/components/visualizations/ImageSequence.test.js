@@ -1,4 +1,5 @@
 import { render, screen, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import ImageSequence from "components/visualizations/ImageSequence";
 
 const urls = [
@@ -155,4 +156,43 @@ it("shows loading for new activeUrl that has not loaded yet", () => {
   updatedImages.forEach((img) => {
     expect(img.style.visibility).toBe("hidden");
   });
+});
+
+it("lets only the frame on show be enlarged", async () => {
+  const user = userEvent.setup();
+  const onEnlarge = jest.fn();
+  render(
+    <ImageSequence
+      urls={urls}
+      activeUrl={urls[0]}
+      alt="sequence"
+      onEnlarge={onEnlarge}
+    />,
+  );
+  const images = screen.getAllByAltText("sequence");
+  images.forEach((img) => fireEvent.load(img));
+
+  const shown = screen.getByRole("img", { name: "sequence" });
+  expect(
+    images.filter((img) => img.getAttribute("data-enlargeable") === "true"),
+  ).toEqual([shown]);
+  await user.click(shown);
+
+  expect(onEnlarge).toHaveBeenCalledTimes(1);
+  expect(onEnlarge).toHaveBeenCalledWith();
+});
+
+it("does not enlarge a frame that is still loading", () => {
+  render(
+    <ImageSequence
+      urls={urls}
+      activeUrl={urls[0]}
+      alt="sequence"
+      onEnlarge={jest.fn()}
+    />,
+  );
+
+  screen
+    .getAllByAltText("sequence")
+    .forEach((img) => expect(img).not.toHaveAttribute("data-enlargeable"));
 });

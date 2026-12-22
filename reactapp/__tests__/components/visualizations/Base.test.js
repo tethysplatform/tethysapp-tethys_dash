@@ -1,4 +1,10 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { act, useContext, useMemo, useState } from "react";
 import PropTypes from "prop-types";
 import userEvent from "@testing-library/user-event";
@@ -571,6 +577,78 @@ it("Creates an Base Item with an image obtained from the api, 1 min refresh rate
     "https://www.cnrfc.noaa.gov/images/ensembles/PLBC1.ens_accum10day.png",
   );
   expect(utilities.getVisualization).toHaveBeenCalledTimes(3);
+
+  jest.useRealTimers();
+});
+
+it("Creates an Base Item with an image obtained from the api, half-minute refresh rate", async () => {
+  jest.useFakeTimers();
+  jest.spyOn(utilities, "getVisualization");
+  server.use(
+    rest.post(
+      "http://api.test/apps/tethysdash/visualizations/get/",
+      (req, res, ctx) => {
+        return res(
+          ctx.delay(5),
+          ctx.status(200),
+          ctx.json({
+            success: true,
+            data: "https://www.cnrfc.noaa.gov/images/ensembles/PLBC1.ens_accum10day.png",
+            viz_type: "image",
+          }),
+          ctx.set("Content-Type", "application/json"),
+        );
+      },
+    ),
+  );
+
+  const apiImageBase = JSON.parse(JSON.stringify(mockedApiImageBase));
+  apiImageBase.metadata_string = JSON.stringify({
+    refreshRate: 0.5,
+  });
+
+  render(
+    createLoadedComponent({
+      children: (
+        <GridItemContext.Provider
+          value={{
+            gridItemSource: apiImageBase.source,
+            gridItemArgsString: apiImageBase.args_string,
+            gridItemMetadataString: apiImageBase.metadata_string,
+            gridItemUUID: "12345678",
+            shouldLoad: true,
+          }}
+        >
+          <BaseVisualization />
+        </GridItemContext.Provider>
+      ),
+    }),
+  );
+
+  act(() => {
+    jest.runOnlyPendingTimers();
+  });
+  const image = await screen.findByAltText(mockedApiImageBase.source);
+  expect(image.src).toBe(
+    "https://www.cnrfc.noaa.gov/images/ensembles/PLBC1.ens_accum10day.png",
+  );
+
+  // Every 30 seconds after the first load: none yet at 29, one by 31, the
+  // next by 61. Counted from the loads so far, which this test does not pin.
+  const loads = () => utilities.getVisualization.mock.calls.length;
+  const loaded = loads();
+  act(() => {
+    jest.advanceTimersByTime(29000);
+  });
+  expect(loads()).toBe(loaded);
+  act(() => {
+    jest.advanceTimersByTime(2000);
+  });
+  expect(loads()).toBe(loaded + 1);
+  act(() => {
+    jest.advanceTimersByTime(30000);
+  });
+  expect(loads()).toBe(loaded + 2);
 
   jest.useRealTimers();
 });
@@ -3169,5 +3247,201 @@ describe("a tile's secrets", () => {
     // Nothing but what a viewer's request can change: the station is not
     // wired to a variable input, and the secret is the server's.
     expect(bodies.map((body) => body.args)).toEqual([{}]);
+  });
+});
+
+describe("Click to Enlarge", () => {
+  const renderImage = ({ isEditing, dataviewerViz } = {}) =>
+    render(
+      <EditingContext.Provider value={{ isEditing: !!isEditing }}>
+        <Visualization
+          vizType="image"
+          vizData={{ source: "https://example.com/plume.png", alt: "Plume" }}
+          vizMetadata={{ enlargeOnClick: true }}
+          dataviewerViz={dataviewerViz}
+        />
+      </EditingContext.Provider>,
+    );
+
+  it("lets a viewer click the image", () => {
+    renderImage();
+
+    expect(screen.getByAltText("Plume")).toHaveAttribute(
+      "data-enlargeable",
+      "true",
+    );
+  });
+
+  it("is off while the dashboard is being edited", () => {
+    renderImage({ isEditing: true });
+
+    expect(screen.getByAltText("Plume")).not.toHaveAttribute(
+      "data-enlargeable",
+    );
+  });
+
+  it("is off in the editor's preview", () => {
+    renderImage({ dataviewerViz: true });
+
+    expect(screen.getByAltText("Plume")).not.toHaveAttribute(
+      "data-enlargeable",
+    );
+  });
+  // The view is kept by Visualization, above the switch that puts the loader
+  // in place of the image component while the item refreshes.
+  describe("the enlarged view", () => {
+    const PLUME_2 = "https://example.com/plume-2.png";
+
+    const renderViz = (props) => {
+      const ui = (nextProps, isEditing) => (
+        <EditingContext.Provider value={{ isEditing }}>
+          <Visualization
+            vizMetadata={{ enlargeOnClick: true }}
+            {...nextProps}
+          />
+        </EditingContext.Provider>
+      );
+      const { rerender } = render(ui(props, false));
+      return {
+        update: (nextProps, isEditing = false) =>
+          rerender(ui(nextProps, isEditing)),
+      };
+    };
+    const image = (source) => ({
+      vizType: "image",
+      vizData: { source, alt: "Plume" },
+    });
+    const enlarged = (alt) =>
+      within(screen.getByRole("dialog")).getByAltText(alt);
+    const closed = () =>
+      waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+
+    it("opens the clicked image larger", async () => {
+      const user = userEvent.setup();
+      renderViz(image("https://example.com/plume.png"));
+
+      await user.click(screen.getByAltText("Plume"));
+
+      expect(enlarged("Plume").src).toBe("https://example.com/plume.png");
+    });
+
+    it("stays open through a refresh and shows the refreshed image", async () => {
+      const user = userEvent.setup();
+      const { update } = renderViz(image("https://example.com/plume.png"));
+      await user.click(screen.getByAltText("Plume"));
+
+      // The loader replaces the image in the tile while it fetches.
+      update({ vizType: "loader", vizData: {} });
+      expect(screen.getByTestId("Loading...")).toBeInTheDocument();
+      expect(enlarged("Plume").src).toBe("https://example.com/plume.png");
+
+      update(image(PLUME_2));
+      expect(enlarged("Plume").src).toBe(PLUME_2);
+    });
+
+    it("stays open while the loader shows a plugin's progress", async () => {
+      const user = userEvent.setup();
+      const { update } = renderViz(image("https://example.com/plume.png"));
+      await user.click(screen.getByAltText("Plume"));
+
+      update({
+        vizType: "loader",
+        vizData: {},
+        progressMessage: JSON.stringify({
+          message: "Fetching",
+          percentageComplete: 40,
+        }),
+      });
+
+      expect(screen.getByText("Fetching")).toBeInTheDocument();
+      expect(enlarged("Plume").src).toBe("https://example.com/plume.png");
+    });
+
+    it("follows an image sequence's slider", async () => {
+      const user = userEvent.setup();
+      const urls = [
+        "https://example.com/frame1.gif",
+        "https://example.com/frame2.gif",
+      ];
+      const sequence = (activeUrl) => ({
+        vizType: "imageSequence",
+        vizData: { urls, activeUrl, alt: "Frames" },
+      });
+      const { update } = renderViz(sequence(urls[0]));
+      screen.getAllByAltText("Frames").forEach((img) => fireEvent.load(img));
+      await user.click(screen.getByRole("img", { name: "Frames" }));
+      expect(enlarged("Frames").src).toBe(urls[0]);
+
+      update(sequence(urls[1]));
+
+      expect(enlarged("Frames").src).toBe(urls[1]);
+    });
+
+    it("keeps a collection's clicked place through a refresh, and closes when it is gone", async () => {
+      const user = userEvent.setup();
+      const collection = (urls) => ({
+        vizType: "imageCollection",
+        vizData: { urls },
+      });
+      const { update } = renderViz(
+        collection(["https://example.com/a.png", "https://example.com/b.png"]),
+      );
+      await user.click(screen.getByAltText("image-1"));
+      expect(enlarged("image-1").src).toBe("https://example.com/b.png");
+
+      update({ vizType: "loader", vizData: {} });
+      update(
+        collection([
+          "https://example.com/new-a.png",
+          "https://example.com/new-b.png",
+        ]),
+      );
+      expect(enlarged("image-1").src).toBe("https://example.com/new-b.png");
+
+      update(collection(["https://example.com/only.png"]));
+      await closed();
+    });
+
+    it("closes when the refreshed item holds no image", async () => {
+      const user = userEvent.setup();
+      const { update } = renderViz(image("https://example.com/plume.png"));
+      await user.click(screen.getByAltText("Plume"));
+
+      update({ vizType: "vizError", vizData: { error: "Failed" } });
+
+      await closed();
+    });
+
+    it("closes on entering edit mode, and stays closed on leaving it", async () => {
+      const user = userEvent.setup();
+      const viz = image("https://example.com/plume.png");
+      const { update } = renderViz(viz);
+      await user.click(screen.getByAltText("Plume"));
+
+      update(viz, true);
+      await closed();
+
+      update(viz, false);
+      expect(screen.getByAltText("Plume")).toHaveAttribute(
+        "data-enlargeable",
+        "true",
+      );
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("closes when the enlarged image fails, and a refresh does not reopen it", async () => {
+      const user = userEvent.setup();
+      const { update } = renderViz(image("https://example.com/plume.png"));
+      await user.click(screen.getByAltText("Plume"));
+
+      fireEvent.error(enlarged("Plume"));
+      await closed();
+
+      update({ vizType: "loader", vizData: {} });
+      update(image(PLUME_2));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
   });
 });
