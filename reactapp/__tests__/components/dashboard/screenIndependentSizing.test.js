@@ -105,6 +105,30 @@ test("grid rowHeight is unchanged when only the width changes", async () => {
   expect(rowHeightWide).toBeCloseTo(rowHeightNarrow);
 });
 
+// On phones the address bar slides in and out as the page scrolls, changing
+// window.innerHeight but not the root element's height. Rows follow the root
+// element, so scrolling never resizes them.
+test("grid rowHeight ignores a phone's address bar sliding", async () => {
+  const root = document.documentElement;
+  Object.defineProperty(root, "clientHeight", {
+    configurable: true,
+    value: 800,
+  });
+  try {
+    renderMainDashboard();
+    expect(await screen.findByText("Rendered Item")).toBeInTheDocument();
+
+    await setViewport(400, 800);
+    const rowHeightBarShown = staticGridProps.rowHeight;
+    await setViewport(400, 856);
+
+    expect(rowHeightBarShown).toBeCloseTo(800 / 56);
+    expect(staticGridProps.rowHeight).toBe(rowHeightBarShown);
+  } finally {
+    delete root.clientHeight;
+  }
+});
+
 // Enforced aspect ratios are in pixels, but columns and rows are no longer the
 // same size, so the resize handler must convert the ratio into grid units.
 test("enforced aspect ratio holds in pixels when cells are not square", async () => {

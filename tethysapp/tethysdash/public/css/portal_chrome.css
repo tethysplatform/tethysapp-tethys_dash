@@ -1,8 +1,8 @@
 /* The header and footer of templates/tethysdash/header.html and footer.html,
-   and the app bar of app_bar.html. Every rule is scoped to .tdp-header or
-   .tdp-footer, so nothing here reaches the dashboards, and they use none of
-   Bootstrap's class names, so the app's Bootstrap leaves them alone. Colors come
-   from Site Settings, or the app's color for the app bar, as --tdp-*. */
+   and the app bar of app_bar.html. Every selector starts from a tdp- class,
+   which neither the dashboards nor Bootstrap use, so nothing here reaches the
+   dashboards and no Bootstrap component styles the header. Colors come from
+   Site Settings, or the app's color for the app bar, as --tdp-*. */
 
 .tdp-header,
 .tdp-footer {

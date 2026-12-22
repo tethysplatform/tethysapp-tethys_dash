@@ -31,4 +31,15 @@
 	</script>
 {% else %}
 	<a class="tdp-login" href="{% url 'accounts:login' %}?next={{ request.get_full_path|urlencode }}">Log In</a>
+	<script>
+		// The app moves between its pages without drawing this header again, so
+		// come back to the page shown when the link is pressed, as the app's own
+		// Log In does. Under a CSP without 'unsafe-inline' it comes back to the
+		// page the header was drawn on.
+		(function (link) {
+		link.addEventListener("click", function () {
+			link.search = "?next=" + encodeURIComponent(location.pathname + location.search);
+		});
+		})(document.currentScript.previousElementSibling);
+	</script>
 {% endif %}
