@@ -9,11 +9,10 @@ function Layout({ children }) {
   const { routes } = useContext(AppContext);
   const { pathname } = useLocation();
 
-  // Each page starts at the top. While the controls float (headerMode.js) the
-  // window itself scrolls, and moving to another page in the app keeps the
-  // window's offset: a dashboard opened from far down the landing page opened
-  // at its bottom. Before paint, so the old offset never shows. In fixed mode
-  // the window never scrolls, so this does nothing.
+  // Each page starts at the top. The window itself scrolls (headerMode.js),
+  // and moving to another page in the app keeps the window's offset: a
+  // dashboard opened from far down the landing page opened at its bottom.
+  // Before paint, so the old offset never shows.
   useLayoutEffect(() => {
     if (window.scrollY !== 0) window.scrollTo(0, 0);
   }, [pathname]);

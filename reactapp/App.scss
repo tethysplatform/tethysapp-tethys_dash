@@ -8,7 +8,7 @@
    stylesheet loads last. Colors used by Bootstrap's opacity utilities come in
    two forms, a color and an "r, g, b" triplet: set both. */
 :where(:root) {
-  /* Brand: the app's bars and toolbar, Bootstrap's primary. */
+  /* Brand: the app's toolbar, Bootstrap's primary. */
   --ts-color-primary: #1e6b8b;
   --ts-color-primary-rgb: 30, 107, 139;
   --ts-color-on-primary: #fff;
@@ -35,13 +35,10 @@
   --ts-font-family: var(--bs-font-sans-serif);
   --ts-radius: 0.375rem;
 
-  /* The fixed bar and the floating toolbar. The two button colors are the
-     fixed bar's; the floating toolbar's buttons are clear at rest and tinted
-     with --ts-toolbar-fg (HeaderButton.css), so they read on any toolbar color. */
+  /* The floating toolbar. Its buttons are clear at rest and tinted with
+     --ts-toolbar-fg (HeaderButton.css), so they read on any toolbar color. */
   --ts-toolbar-bg: var(--ts-color-primary);
   --ts-toolbar-fg: var(--ts-color-on-primary);
-  --ts-toolbar-button-bg: rgba(255, 255, 255, 0.1);
-  --ts-toolbar-button-hover-bg: rgba(0, 0, 0, 0.1);
 }
 
 /* .btn-primary carries compiled colors rather than reading --bs-primary. */
@@ -72,20 +69,23 @@
   --bs-body-font-family: var(--ts-font-family);
   --bs-border-radius: var(--ts-radius);
 
-  /* The app's bar and the content area it leaves. These are the fixed-mode
-     values; floating mode (`#root[data-header="floating"]`) measures them instead.
-     See components/layout/headerMode.js. */
-  --ts-header-height: 56px;
-  --ts-content-top: var(--ts-header-height);
+  /* The content area, until the toolbar measures it from #root as the page
+     scrolls. See components/layout/headerMode.js. */
+  --ts-content-top: 0px;
   --ts-content-bottom: 100vh;
   /* Height of the dashboard tab bar when it is showing, i.e. when a dashboard
      has more than one tab. Consumed by DashboardTabs (which sets it on the tab
      buttons), and by anything that has to sit clear of the bar: DashboardItem's
      fill-viewport offset and DashboardLayoutAlerts' top offset. */
   --ts-tab-bar-height: 44px;
-  /* Room kept clear of the floating toolbar at the bottom of the content area:
-     its height, its 1rem offset and a 0.5rem gap. None while the bar is fixed. */
-  --ts-toolbar-clearance: 0px;
+  /* Room kept clear of the toolbar at the bottom of the content area: its
+     height, its 1rem offset and a 0.5rem gap. --ts-toolbar-height is the
+     toolbar's measured height (headerMode.js); the fallback is one row of its
+     buttons. */
+  --ts-toolbar-clearance: calc(
+    var(--ts-toolbar-height, 3.25rem) + 1.5rem +
+      env(safe-area-inset-bottom, 0px)
+  );
 }
 
 html,
@@ -94,32 +94,11 @@ body,
   height: 100%;
 }
 
-body {
-  /* offset for fixed header */
-  padding-top: var(--ts-header-height);
-}
-
-/* Floating controls: there is no bar to clear, and the page around #root (a
-   portal's header and footer) is laid out as usual. */
-body:has(> #root[data-header="floating"]) {
-  padding-top: 0;
-}
-
-:root:has(> body > #root[data-header="floating"]) {
-  --ts-header-height: 0px;
-  /* --ts-toolbar-height is the toolbar's measured height (headerMode.js); the
-     fallback is one row of its buttons. */
-  --ts-toolbar-clearance: calc(
-    var(--ts-toolbar-height, 3.25rem) + 1.5rem +
-      env(safe-area-inset-bottom, 0px)
-  );
-}
-
-/* Floating controls: the page scrolls as one, the portal's header, the
+/* The page scrolls as one, the portal's header, the
    dashboard and the portal's footer together, instead of the dashboard
    scrolling in a window-tall box of its own inside the page's scroll. The
    padding lets the last row scroll clear of the toolbar. */
-#root[data-header="floating"] {
+#root {
   height: auto;
   min-height: 100%;
   padding-bottom: var(--ts-toolbar-clearance);
@@ -128,18 +107,18 @@ body:has(> #root[data-header="floating"]) {
 /* A fill-viewport tile covers the content area, so the toolbar always sits over
    its bottom right corner, and on a phone, where the toolbar spans the width,
    its bottom left one too. The map controls anchored there rise above it. */
-#root[data-header="floating"] [data-fill-viewport="true"] {
+#root [data-fill-viewport="true"] {
   --ts-tile-bottom-right-inset: var(--ts-toolbar-clearance);
 }
 
 @media (max-width: 575.98px) {
-  #root[data-header="floating"] [data-fill-viewport="true"] {
+  #root [data-fill-viewport="true"] {
     --ts-tile-bottom-left-inset: var(--ts-toolbar-clearance);
   }
 }
 
-#root[data-header="floating"] .tab-content,
-#root[data-header="floating"] .tab-pane {
+#root .tab-content,
+#root .tab-pane {
   height: auto;
   overflow: visible;
 }

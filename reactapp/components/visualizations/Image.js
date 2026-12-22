@@ -1,6 +1,7 @@
 import PropTypes from "prop-types";
 import styled from "styled-components";
 import { memo, useState, useEffect } from "react";
+import { enlargeProps } from "components/visualizations/EnlargedImage";
 
 // With a locked aspect ratio the image is fitted inside the tile rather than
 // stretched to it, since the tile's shape drifts with the screen's. The img has
@@ -24,6 +25,7 @@ const Image = ({
   visualizationRef,
   imageError,
   keepAspectRatio,
+  onEnlarge,
 }) => {
   const [imageWarning, setImageWarning] = useState(false);
 
@@ -48,6 +50,7 @@ const Image = ({
           onError={onImageError}
           ref={visualizationRef}
           $keepAspectRatio={keepAspectRatio}
+          {...(onEnlarge ? enlargeProps(() => onEnlarge()) : {})}
         />
       )}
     </>
@@ -60,6 +63,7 @@ Image.propTypes = {
   onError: PropTypes.func,
   imageError: PropTypes.string,
   keepAspectRatio: PropTypes.bool,
+  onEnlarge: PropTypes.func, // a click opens the image larger, in front
   visualizationRef: PropTypes.oneOfType([
     PropTypes.func,
     PropTypes.shape({ current: PropTypes.any }),

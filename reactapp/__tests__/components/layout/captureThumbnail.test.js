@@ -17,7 +17,6 @@ const DASHBOARD = "8a1d6a8e-0c8e-4c43-9b1e-5d2f7f0e1a11";
 let drawImage;
 
 beforeEach(() => {
-  document.documentElement.style.setProperty("--ts-header-height", "56px");
   window.innerHeight = 800;
   jest.spyOn(console, "error").mockImplementation(() => {});
   jest
@@ -33,10 +32,6 @@ beforeEach(() => {
     problems: [],
     downscaled: false,
   });
-});
-
-afterEach(() => {
-  document.documentElement.style.removeProperty("--ts-header-height");
 });
 
 describe("captureThumbnail", () => {
@@ -58,17 +53,17 @@ describe("captureThumbnail", () => {
   it("keeps one screen's height from the top, scaled to 640 wide", async () => {
     await captureThumbnail(DASHBOARD);
 
-    // One screen below the header: 800 - 56 rows of a 1200-wide capture.
+    // One screen: 800 rows of a 1200-wide capture.
     expect(drawImage).toHaveBeenCalledWith(
       expect.anything(),
       0,
       0,
       1200,
-      744,
+      800,
       0,
       0,
       640,
-      Math.round((744 / 1200) * 640),
+      Math.round((800 / 1200) * 640),
     );
   });
 
@@ -81,7 +76,7 @@ describe("captureThumbnail", () => {
 
     await captureThumbnail(DASHBOARD);
 
-    expect(drawImage.mock.calls[0][4]).toBe(Math.round(744 * 0.5));
+    expect(drawImage.mock.calls[0][4]).toBe(Math.round(800 * 0.5));
   });
 
   it("keeps everything when the grid is shorter than a screen", async () => {

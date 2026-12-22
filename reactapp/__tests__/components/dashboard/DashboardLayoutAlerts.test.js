@@ -53,7 +53,7 @@ test("Dashboard Layout Alerts Shown", async () => {
   expect(await screen.findByText("warning")).toBeInTheDocument();
 });
 
-test("Dashboard Layout Alerts are pinned below the header at a fixed width", async () => {
+test("Dashboard Layout Alerts are pinned at the content area's top at a fixed width", async () => {
   render(
     <LayoutAlertContextProvider>
       <TestingComponent successMessage={"success"} />
@@ -76,11 +76,10 @@ test("Dashboard Layout Alerts are pinned below the header at a fixed width", asy
   // the header is not assertable here and has to be checked in a browser.
 });
 
-test("Dashboard Layout Alerts sit below a portal's header when the controls float", () => {
+test("Dashboard Layout Alerts sit below a portal's header", () => {
   // The portal's header ends 130px down the window.
   const hostRoot = document.createElement("div");
   hostRoot.id = "root";
-  hostRoot.dataset.header = "floating";
   hostRoot.getBoundingClientRect = () => ({
     top: 130,
     bottom: 930,

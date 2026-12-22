@@ -3,7 +3,6 @@ import PropTypes from "prop-types";
 import {
   CONTENT_AREA_VARS,
   TOOLBAR_HEIGHT_VAR,
-  getHeaderMode,
   measureContentArea,
   readPx,
   readContentArea,
@@ -22,10 +21,9 @@ function rect({ top = 0, height = 0 }) {
 }
 
 /* jsdom has no layout, so #root reports whatever box the test gives it. */
-function mountRoot(mode, box = { top: 0, height: 0 }) {
+function mountRoot(box = { top: 0, height: 0 }) {
   const root = document.createElement("div");
   root.id = "root";
-  if (mode !== undefined) root.dataset.header = mode;
   root.getBoundingClientRect = () => rect(box);
   document.body.appendChild(root);
   hostRoot = root;
@@ -57,31 +55,10 @@ afterEach(() => {
   for (const name of [
     ...CONTENT_AREA_VARS,
     TOOLBAR_HEIGHT_VAR,
-    "--ts-header-height",
+    "--ts-tab-bar-height",
   ]) {
     rootStyle().removeProperty(name);
   }
-});
-
-describe("getHeaderMode", () => {
-  test("is fixed when the page says nothing", () => {
-    mountRoot();
-    expect(getHeaderMode()).toBe("fixed");
-  });
-
-  test("is fixed when there is no #root", () => {
-    expect(getHeaderMode()).toBe("fixed");
-  });
-
-  test("is floating when the page asks for it", () => {
-    mountRoot("floating");
-    expect(getHeaderMode()).toBe("floating");
-  });
-
-  test("falls back to fixed for a mode it does not know", () => {
-    mountRoot("inline");
-    expect(getHeaderMode()).toBe("fixed");
-  });
 });
 
 describe("measureContentArea", () => {
@@ -104,28 +81,17 @@ describe("measureContentArea", () => {
 });
 
 describe("readContentTop", () => {
-  test("reads the measured content top", () => {
-    rootStyle().setProperty("--ts-content-top", "130px");
-    expect(readContentTop()).toBe(130);
-  });
-
-  test("never goes above the window once the portal header has scrolled off", () => {
-    rootStyle().setProperty("--ts-content-top", "-40px");
+  test("is zero when there is no #root", () => {
     expect(readContentTop()).toBe(0);
   });
 
-  test("falls back to the header height when only that is declared", () => {
-    rootStyle().setProperty("--ts-header-height", "56px");
-    expect(readContentTop()).toBe(56);
-  });
-
-  test("measures #root when the controls float, below a portal header", () => {
-    mountRoot("floating", { top: 182, height: 900 });
+  test("measures #root, below a portal header", () => {
+    mountRoot({ top: 182, height: 900 });
     expect(readContentTop()).toBe(182);
   });
 
   test("is zero once the portal header has scrolled off", () => {
-    mountRoot("floating", { top: -300, height: 900 });
+    mountRoot({ top: -300, height: 900 });
     expect(readContentTop()).toBe(0);
   });
 
@@ -144,14 +110,14 @@ describe("readContentTop", () => {
 
 describe("readPx", () => {
   test("reads a variable declared on <html> as pixels", () => {
-    rootStyle().setProperty("--ts-header-height", "56px");
-    expect(readPx("--ts-header-height")).toBe(56);
+    rootStyle().setProperty("--ts-tab-bar-height", "56px");
+    expect(readPx("--ts-tab-bar-height")).toBe(56);
   });
 
   test("falls back when the variable is missing or not a number", () => {
-    expect(readPx("--ts-header-height", 44)).toBe(44);
-    rootStyle().setProperty("--ts-header-height", "auto");
-    expect(readPx("--ts-header-height")).toBe(0);
+    expect(readPx("--ts-tab-bar-height", 44)).toBe(44);
+    rootStyle().setProperty("--ts-tab-bar-height", "auto");
+    expect(readPx("--ts-tab-bar-height")).toBe(0);
   });
 
   test("falls back when window is not defined", () => {
@@ -159,7 +125,7 @@ describe("readPx", () => {
     delete global.window;
     let px;
     try {
-      px = readPx("--ts-header-height", 56);
+      px = readPx("--ts-tab-bar-height", 56);
     } finally {
       global.window = savedWindow;
     }
@@ -168,15 +134,14 @@ describe("readPx", () => {
 });
 
 describe("readContentArea", () => {
-  test("is #root on screen while the controls float, inside the window", () => {
+  test("is #root on screen, inside the window", () => {
     // The portal's header has scrolled off and its footer is on screen.
-    mountRoot("floating", { top: -40, height: 600 });
+    mountRoot({ top: -40, height: 600 });
     expect(readContentArea()).toEqual({ top: 0, bottom: 560 });
   });
 
-  test("runs from the fixed bar to the window's bottom", () => {
-    rootStyle().setProperty("--ts-header-height", "56px");
-    expect(readContentArea()).toEqual({ top: 56, bottom: window.innerHeight });
+  test("is the whole window when there is no #root", () => {
+    expect(readContentArea()).toEqual({ top: 0, bottom: window.innerHeight });
   });
 
   test("is empty when window is not defined", () => {
@@ -193,13 +158,13 @@ describe("readContentArea", () => {
 });
 
 describe("readToolbarClearance", () => {
-  test("is zero while the bar is fixed", () => {
-    mountRoot("fixed");
+  test("is zero without a toolbar", () => {
+    mountRoot();
     expect(readToolbarClearance()).toBe(0);
   });
 
   test("reaches past the floating toolbar's top, with a gap", () => {
-    mountRoot("floating", { top: 0, height: 2000 });
+    mountRoot({ top: 0, height: 2000 });
     const toolbar = document.createElement("div");
     toolbar.className = "tethysdash-toolbar";
     // 52px tall, 16px above the window's bottom edge.
@@ -215,13 +180,13 @@ describe("readToolbarClearance", () => {
 });
 
 // The hook, and one element that reads the content area, as the toolbar does.
-function Probe({ enabled, reader = true }) {
-  useFloatingHeader(enabled);
+function Probe({ reader = true }) {
+  useFloatingHeader();
   const ref = useContentAreaRef();
   return reader ? <div data-testid="reader" ref={ref} /> : null;
 }
 
-Probe.propTypes = { enabled: PropTypes.bool, reader: PropTypes.bool };
+Probe.propTypes = { reader: PropTypes.bool };
 
 const readerStyle = () => screen.getByTestId("reader").style;
 
@@ -248,40 +213,34 @@ describe("useFloatingHeader", () => {
   const written = (style = readerStyle()) =>
     CONTENT_AREA_VARS.map((name) => style.getPropertyValue(name));
 
-  test("writes nothing in fixed mode", () => {
-    mountRoot("fixed", { top: 130, height: 800 });
-    render(<Probe enabled={false} />);
-    expect(written()).toEqual(["", ""]);
-  });
-
   test("writes nothing without a #root", () => {
-    render(<Probe enabled />);
+    render(<Probe />);
     expect(written()).toEqual(["", ""]);
   });
 
   test("gives the whole of #root to the dashboard as soon as it mounts", () => {
-    mountRoot("floating", { top: 130, height: 800 });
-    render(<Probe enabled />);
+    mountRoot({ top: 130, height: 800 });
+    render(<Probe />);
     expect(readerStyle().getPropertyValue("--ts-content-top")).toBe("130px");
   });
 
   test("never writes onto <html>, which would restyle the whole page", () => {
-    mountRoot("floating", { top: 130, height: 800 });
-    render(<Probe enabled />);
+    mountRoot({ top: 130, height: 800 });
+    render(<Probe />);
     expect(written(rootStyle())).toEqual(["", ""]);
   });
 
   test("gives a reader that mounts later the current values", () => {
-    mountRoot("floating", { top: 130, height: 800 });
-    const { rerender } = render(<Probe enabled reader={false} />);
-    rerender(<Probe enabled />);
+    mountRoot({ top: 130, height: 800 });
+    const { rerender } = render(<Probe reader={false} />);
+    rerender(<Probe />);
     expect(readerStyle().getPropertyValue("--ts-content-top")).toBe("130px");
   });
 
   test("clears an element that stops reading", () => {
-    mountRoot("floating", { top: 130, height: 800 });
+    mountRoot({ top: 130, height: 800 });
     function Toggle({ reads }) {
-      useFloatingHeader(true);
+      useFloatingHeader();
       const ref = useContentAreaRef();
       return <div data-testid="reader" ref={reads ? ref : undefined} />;
     }
@@ -292,8 +251,8 @@ describe("useFloatingHeader", () => {
   });
 
   test("follows #root as the page scrolls", () => {
-    const box = mountRoot("floating", { top: 130, height: 800 });
-    render(<Probe enabled />);
+    const box = mountRoot({ top: 130, height: 800 });
+    render(<Probe />);
 
     box.top = -100;
     act(() => {
@@ -305,8 +264,8 @@ describe("useFloatingHeader", () => {
   });
 
   test("measures once per frame however many events arrive", () => {
-    mountRoot("floating", { top: 130, height: 800 });
-    render(<Probe enabled />);
+    mountRoot({ top: 130, height: 800 });
+    render(<Probe />);
     act(() => {
       window.dispatchEvent(new Event("scroll"));
       window.dispatchEvent(new Event("scroll"));
@@ -316,12 +275,12 @@ describe("useFloatingHeader", () => {
   });
 
   test("clears its readers when the toolbar goes away", () => {
-    mountRoot("floating", { top: 130, height: 800 });
+    mountRoot({ top: 130, height: 800 });
     function Reader() {
       return <div data-testid="reader" ref={useContentAreaRef()} />;
     }
     function Hook() {
-      useFloatingHeader(true);
+      useFloatingHeader();
       return null;
     }
     const { rerender } = render(
@@ -340,8 +299,8 @@ describe("useFloatingHeader", () => {
     const header = document.createElement("header");
     document.body.appendChild(header);
     try {
-      const box = mountRoot("floating", { top: 130, height: 800 });
-      render(<Probe enabled />);
+      const box = mountRoot({ top: 130, height: 800 });
+      render(<Probe />);
       const observed = observers.flatMap((observer) => observer.observed);
       expect(observed).toEqual(expect.arrayContaining([hostRoot, header]));
       // Body is as tall as the window, so it would only see the window resize.
@@ -357,11 +316,11 @@ describe("useFloatingHeader", () => {
     }
   });
 
-  test("keeps the toolbar's height on <html> while it floats", () => {
+  test("keeps the toolbar's height on <html> while it is mounted", () => {
     const observers = mockResizeObserver();
-    mountRoot("floating", { top: 0, height: 800 });
+    mountRoot({ top: 0, height: 800 });
     function Toolbar() {
-      return <div data-testid="toolbar" ref={useFloatingHeader(true)} />;
+      return <div data-testid="toolbar" ref={useFloatingHeader()} />;
     }
     const { unmount } = render(<Toolbar />);
     const toolbar = screen.getByTestId("toolbar");

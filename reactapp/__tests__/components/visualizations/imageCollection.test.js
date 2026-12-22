@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import ImageCollection from "components/visualizations/ImageCollection";
 
@@ -130,5 +131,26 @@ describe("ImageCollection", () => {
 
     expect(screen.getAllByText("Failed to get image.")).toHaveLength(2);
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
+  });
+});
+
+describe("ImageCollection with Click to Enlarge", () => {
+  it("passes the clicked image's position to onEnlarge", async () => {
+    const user = userEvent.setup();
+    const onEnlarge = jest.fn();
+    renderCollection({ onEnlarge });
+
+    await user.click(screen.getByAltText("image-1"));
+
+    expect(onEnlarge).toHaveBeenCalledTimes(1);
+    expect(onEnlarge).toHaveBeenCalledWith(1);
+  });
+
+  it("leaves the images unclickable without onEnlarge", () => {
+    renderCollection();
+
+    screen
+      .getAllByRole("img")
+      .forEach((img) => expect(img).not.toHaveAttribute("data-enlargeable"));
   });
 });

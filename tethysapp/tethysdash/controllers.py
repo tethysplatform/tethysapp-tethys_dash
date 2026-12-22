@@ -1,6 +1,7 @@
 from django.http import JsonResponse, HttpResponse
 import ipaddress
 import json
+import logging
 import math
 import os
 import socket
@@ -81,6 +82,27 @@ from better_profanity import profanity
 
 # Load the default wordlist
 profanity.load_censor_words()
+
+logger = logging.getLogger(__name__)
+
+# Values of the header app setting: none, the portal's site header and footer
+# (tethysdash/header.html, footer.html), or a Tethys app bar (app_bar.html).
+HEADER_CHOICES = ("none", "site", "app")
+
+
+def _header_choice():
+    """The header app setting, read case-insensitively. An unknown value (a typo,
+    since the admin offers a text box) shows no header rather than breaking the page."""
+    value = (App.get_custom_setting("header") or "none").strip().lower()
+    if value in HEADER_CHOICES:
+        return value
+    logger.warning(
+        "Unknown TethysDash header setting %r; use one of %s. Showing no header.",
+        value,
+        ", ".join(HEADER_CHOICES),
+    )
+    return "none"
+
 
 # Bounds for the image proxy behind dashboard captures. The timeout keeps a slow
 # host from tying up a worker; the size cap keeps a large image from being read
@@ -203,6 +225,7 @@ def home(request):
         context={
             "main_bundle_path": _get_main_bundle_path(request),
             "csrf_cookie_name": settings.CSRF_COOKIE_NAME,
+            "header": _header_choice(),
         },
     )
 

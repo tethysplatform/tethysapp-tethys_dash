@@ -33,12 +33,15 @@ const colCount = 100;
 // a fraction of that area across screens. 100:56 is ~square on 16:9. Tunable.
 const rowCount = 56;
 
-// Content area height = viewport minus the fixed header and, when shown, the
-// tab bar. Matches DashboardItem's fill-viewport offset.
+// Content area height = viewport minus, when shown, the tab bar. Matches
+// DashboardItem's fill-viewport offset. The viewport is the root element's
+// height, which on phones stays put while the address bar slides in and out as
+// the page scrolls; window.innerHeight follows the bar, which resized every row
+// mid-scroll. Without a layout (jsdom) the root element measures 0.
 function contentAreaHeight(hasTabBar) {
-  const header = readPx("--ts-header-height", 56);
   const tabBar = hasTabBar ? readPx("--ts-tab-bar-height", 44) : 0;
-  return Math.max(1, window.innerHeight - header - tabBar);
+  const viewport = document.documentElement.clientHeight || window.innerHeight;
+  return Math.max(1, viewport - tabBar);
 }
 
 const responsiveBreakpoints = { lg: 1200, md: 996, sm: 768, xs: 480, xxs: 0 };
