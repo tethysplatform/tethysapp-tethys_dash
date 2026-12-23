@@ -6,6 +6,8 @@ import math
 import os
 import socket
 import time
+import types
+from importlib import import_module
 import requests
 from rest_framework.decorators import api_view
 import uuid
@@ -15,6 +17,7 @@ from django.core.exceptions import RequestDataTooBig
 from tethys_sdk.permissions import has_permission
 from django.contrib.sessions.backends.db import SessionStore
 from django.conf import settings
+from django.contrib.auth import get_user
 from django.contrib.auth.models import AnonymousUser
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -572,6 +575,17 @@ def _in_schema(schema, func, *args):
         return func(*args)
 
 
+def _tenant_user(scope):
+    """Return the user a socket's session signs in, read from the current schema.
+
+    Channels reads the user as the socket opens, before its tenant is known, so a
+    tenant's sign-ins are read again here, in that tenant's schema.
+    """
+    session_key = (scope.get("cookies") or {}).get(settings.SESSION_COOKIE_NAME)
+    session = import_module(settings.SESSION_ENGINE).SessionStore(session_key)
+    return get_user(types.SimpleNamespace(session=session))
+
+
 def _chat_id(value):
     """Whether a value sent for a dashboard, tile or message id has that form."""
     return isinstance(value, str) and 0 < len(value) <= 64
@@ -605,6 +619,10 @@ class VisualizationConsumer(AsyncWebsocketConsumer):
         if self.tenant_schema is False:
             await self.close()
             return
+        if self.tenant_schema:
+            self.scope["user"] = await sync_to_async(_in_schema)(
+                self.tenant_schema, _tenant_user, self.scope
+            )
         # The chats this socket joined: tile uuid, lower-cased, to its saved uuid,
         # dashboard and group
         self.chats = {}

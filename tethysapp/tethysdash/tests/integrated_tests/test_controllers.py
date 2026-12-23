@@ -6359,15 +6359,28 @@ def test_socket_tenant_schema_takes_the_forwarded_host_when_the_portal_does(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "schema, calls",
+    "schema, calls, user_read_in",
     [
-        (False, [("close",)]),
-        ("abms", [("group_add", "dashboard_updates", "c1"), ("accept",)]),
+        (False, [("close",)], []),
+        (None, [("group_add", "dashboard_updates", "c1"), ("accept",)], []),
+        ("abms", [("group_add", "dashboard_updates", "c1"), ("accept",)], ["abms"]),
     ],
 )
-async def test_visualization_consumer_connect_for_the_socket_tenant(schema, calls):
+async def test_visualization_consumer_connect_for_the_socket_tenant(
+    schema, calls, user_read_in
+):
+    active = []
+    _, modules = _fake_django_tenants({}, active)
+    opened_as = AnonymousUser()
+    tenant_user = types.SimpleNamespace(is_authenticated=True)
+    read_in = []
+
+    def read_user(scope):
+        read_in.append(active[-1] if active else None)
+        return tenant_user
+
     application = VisualizationConsumer()
-    application.scope = _socket_scope(b"x.org")
+    application.scope = {**_socket_scope(b"x.org"), "user": opened_as}
     application.channel_name = "c1"
     called = []
 
@@ -6380,11 +6393,69 @@ async def test_visualization_consumer_connect_for_the_socket_tenant(schema, call
         group_add=lambda *args: record("group_add", *args)
     )
 
-    with patch.object(controllers_module, "_socket_tenant_schema", return_value=schema):
+    with (
+        patch.dict(sys.modules, modules),
+        patch.object(controllers_module, "_socket_tenant_schema", return_value=schema),
+        patch.object(controllers_module, "_tenant_user", side_effect=read_user),
+    ):
         await application.connect()
 
     assert called == calls
     assert application.tenant_schema == schema
+    # Sign-ins are kept per tenant, so a tenant's socket reads its user there
+    assert read_in == user_read_in
+    assert application.scope["user"] is (tenant_user if user_read_in else opened_as)
+
+
+@pytest.mark.parametrize(
+    "cookie, signed_in", [("session", True), (None, False), ("unknown", False)]
+)
+def test_tenant_user_reads_the_user_the_socket_session_signs_in(
+    test_owner_user, cookie, signed_in
+):
+    client = Client()
+    client.force_login(test_owner_user)
+    if cookie == "session":
+        cookie = client.cookies[settings.SESSION_COOKIE_NAME].value
+    cookies = {settings.SESSION_COOKIE_NAME: cookie} if cookie else {}
+
+    user = controllers_module._tenant_user({"type": "websocket", "cookies": cookies})
+
+    assert user.is_authenticated is signed_in
+    assert (user == test_owner_user) is signed_in
+
+
+@pytest.mark.django_db
+@pytest.mark.asyncio
+async def test_chat_lets_a_user_signed_in_on_the_socket_tenant_send(test_owner_user):
+    # Channels opens a tenant's socket signed out; the chat sees the tenant's sign-in
+    active = []
+    _, modules = _fake_django_tenants({}, active)
+    application, sent, _ = await _chat_socket(AnonymousUser())
+
+    async def accept():
+        pass
+
+    application.accept = accept
+
+    with (
+        patch.dict(sys.modules, modules),
+        patch.object(controllers_module, "_socket_tenant_schema", return_value="abms"),
+        patch.object(controllers_module, "_tenant_user", return_value=test_owner_user),
+        patch.object(controllers_module, "join_chat", return_value=("t", [])),
+    ):
+        await application.connect()
+        await _say(application, type="chat.join", dashboard="d", tile="t")
+
+    assert sent == [
+        {
+            "type": "chat.joined",
+            "requestId": "t",
+            "messages": [],
+            "canSend": True,
+            "author": chat_author(_owned(test_owner_user)),
+        }
+    ]
 
 
 @pytest.mark.asyncio
