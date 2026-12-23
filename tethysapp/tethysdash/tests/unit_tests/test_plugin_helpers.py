@@ -516,6 +516,38 @@ def test_send_websocket_message_success(mocker):
     )
 
 
+def test_send_websocket_message_passes_the_optional_fields(mocker):
+    group_send = mocker.Mock()
+    mocker.patch("channels.layers.get_channel_layer")
+    mocker.patch("asgiref.sync.async_to_sync", return_value=group_send)
+
+    send_websocket_message(
+        "reqid",
+        "hello",
+        sender="someone",
+        sessionId="s",
+        timestamp="2024-01-01T00:00:00Z",
+        messageId="m",
+        layer_id="layer",
+    )
+
+    group_send.assert_called_once_with(
+        "dashboard_updates",
+        {
+            "type": "send_message",
+            "message": {
+                "message": "hello",
+                "requestId": "reqid",
+                "sender": "someone",
+                "sessionId": "s",
+                "timestamp": "2024-01-01T00:00:00Z",
+                "messageId": "m",
+                "layerId": "layer",
+            },
+        },
+    )
+
+
 def test_send_websocket_message_exception(mocker):
     # Patch get_channel_layer and async_to_sync to raise exception
     mock_async_to_sync = mocker.Mock(side_effect=Exception("fail"))

@@ -1,7 +1,8 @@
 import { useContext, useState, useRef, useEffect, Fragment, memo } from "react";
 import PropTypes from "prop-types";
-import { AppContext } from "components/contexts/Contexts";
+import { LayoutContext } from "components/contexts/Contexts";
 import { WebsocketContext } from "components/contexts/WebSocketContext";
+import { getTethysPortalBase } from "services/utilities";
 import styled from "styled-components";
 import { v4 as uuidv4 } from "uuid";
 import { format } from "date-fns";
@@ -90,21 +91,6 @@ const ChatMetaName = styled.span`
   font-weight: bold;
 `;
 
-const UsernameButton = styled.button`
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: #eee;
-  color: #1976d2;
-  border: 1px solid #1976d2;
-  font-size: 20px;
-  cursor: pointer;
-  margin-left: 0;
-  margin-right: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-`;
-
 const SendButton = styled.button`
   padding: 8px 12px;
   border-radius: 8px;
@@ -147,15 +133,6 @@ const Spinner = styled.div`
   }
 `;
 
-const UsernameInput = styled.input`
-  flex: 1;
-  min-height: 32px;
-  font-size: 16px;
-  border-radius: 6px;
-  border: 1px solid #ccc;
-  padding: 8px 12px;
-`;
-
 const MessageTextarea = styled.textarea`
   flex: 1;
   resize: none;
@@ -163,63 +140,42 @@ const MessageTextarea = styled.textarea`
   max-height: 80px;
 `;
 
-// todo: api hit 3 times on load
+const ChatNotice = styled.div`
+  color: #555;
+  text-align: center;
+  padding: 8px;
+`;
 
-function getOrCreateSessionId(sessionIdKey) {
-  let sid = null;
-  try {
-    sid = window.localStorage.getItem(sessionIdKey);
-  } catch (e) {
-    /* no-op */
-  }
-  if (!sid) {
-    sid = uuidv4();
-    try {
-      window.localStorage.setItem(sessionIdKey, sid);
-    } catch (e) {
-      /* no-op */
-    }
-  }
-  return sid;
+// The longest message the server takes.
+export const CHAT_MESSAGE_MAX_LENGTH = 2000;
+const NOT_SAVED = "Save the dashboard to chat here.";
+const NOT_CONNECTED = "Not connected. Try again in a moment.";
+
+// Messages from the server, in its order, followed by any this chat holds that
+// it does not (ones that arrived after it read them).
+function mergeMessages(chatLog, messages) {
+  if (valuesEqual(chatLog, messages)) return chatLog;
+  const ids = new Set(messages.map((msg) => msg.messageId));
+  return [...messages, ...chatLog.filter((msg) => !ids.has(msg.messageId))];
 }
 
-function getOrCreateUsername(usernameKey, fallbackUsername) {
-  let cached = "";
-  try {
-    cached = window.localStorage.getItem(usernameKey) || "";
-  } catch (e) {
-    /* no-op */
-  }
-  return cached || fallbackUsername || "";
+// A new message goes at the end; an edited one keeps its place.
+function upsertMessage(chatLog, message) {
+  const index = chatLog.findIndex((msg) => msg.messageId === message.messageId);
+  if (index === -1) return [...chatLog, message];
+  return chatLog.map((msg, i) => (i === index ? message : msg));
 }
 
-export const ChatMessage = ({
-  msg,
-  sessionId,
-  requestId,
-  messageId,
-  setPendingMessageId,
-  pendingMessageId,
-}) => {
-  const { sendMessage } = useContext(WebsocketContext);
+export const ChatMessage = ({ msg, isUser, onEdit }) => {
   const [editInput, setEditInput] = useState(msg.message);
   const [isEditing, setIsEditing] = useState(false);
-  const [updating, setUpdating] = useState(false);
   const [updateError, setUpdateError] = useState("");
 
-  const isUser = msg.sessionId && msg.sessionId === sessionId;
   let timestamp = format(new Date(msg.timestamp), "MMM dd, hh:mm a");
 
-  // Exit edit mode when edit is confirmed (pendingMessageId matches this messageId and message has been updated)
-  useEffect(() => {
-    if (isEditing && messageId === pendingMessageId) {
-      setIsEditing(false);
-      setUpdating(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingMessageId]);
-
-  const handleEditClick = (msg) => {
+  const handleEditClick = () => {
+    setEditInput(msg.message);
+    setUpdateError("");
     setIsEditing(true);
   };
 
@@ -227,26 +183,11 @@ export const ChatMessage = ({
     setIsEditing(false);
   };
 
-  const handleEditSave = async () => {
-    setUpdating(true);
-    setUpdateError("");
-    const editObj = {
-      requestId,
-      message: editInput,
-      sender: msg.sender,
-      sessionId,
-      messageId,
-    };
-    setPendingMessageId(messageId);
-    try {
-      await Promise.resolve(
-        sendMessage && sendMessage(JSON.stringify(editObj)),
-      );
-      // updating will be reset when edit is confirmed and isEditing is set to false
-    } catch (e) {
+  const handleEditSave = () => {
+    if (onEdit(msg.messageId, editInput)) {
+      setIsEditing(false);
+    } else {
       setUpdateError("Failed to update message. Please try again.");
-      setUpdating(false);
-      setPendingMessageId(null);
     }
   };
 
@@ -265,6 +206,7 @@ export const ChatMessage = ({
             <MessageTextarea
               value={editInput}
               onChange={(e) => setEditInput(e.target.value)}
+              maxLength={CHAT_MESSAGE_MAX_LENGTH}
               style={{ marginBottom: 4 }}
               autoFocus
             />
@@ -276,19 +218,15 @@ export const ChatMessage = ({
                   {updateError}
                 </div>
               )}
-              {updating ? (
-                <Spinner aria-label="Loading" />
-              ) : (
-                <SendButton
-                  aria-label="Save Button"
-                  type="button"
-                  onClick={handleEditSave}
-                  disabled={!editInput.trim()}
-                  style={{ minWidth: 32, fontSize: 14 }}
-                >
-                  Save
-                </SendButton>
-              )}
+              <SendButton
+                aria-label="Save Button"
+                type="button"
+                onClick={handleEditSave}
+                disabled={!editInput.trim()}
+                style={{ minWidth: 32, fontSize: 14 }}
+              >
+                Save
+              </SendButton>
               <SendButton
                 type="button"
                 onClick={handleEditCancel}
@@ -329,36 +267,30 @@ export const ChatMessage = ({
 };
 
 const LiveChat = ({ requestId, chatHistory }) => {
-  const {
-    websocketReady,
-    sendMessage,
-    messagesByRequestId,
-    errorMessagesByRequestId,
-  } = useContext(WebsocketContext);
-  const { user } = useContext(AppContext);
-  const usernameKey = `livechat_username_${requestId}`;
-  // Initialize customUsername from localStorage if available, else from user.username
-  const [customUsername, setCustomUsername] = useState(() =>
-    getOrCreateUsername(usernameKey, user.username),
-  );
-  const [editingUsername, setEditingUsername] = useState(
-    customUsername ? false : true,
-  );
-  const [input, setInput] = useState("");
-  const messageInputRef = useRef(null);
-  const usernameInputRef = useRef(null);
-  const hasMountedRef = useRef(false);
+  const { websocketReady, joinChat, sendChat } = useContext(WebsocketContext);
+  const { uuid: dashboard, savedTabsVersion } = useContext(LayoutContext) ?? {};
   const [chatLog, setChatLog] = useState(chatHistory ?? []);
+  // What the server answered the join: whether this chat is open, whether this
+  // user may send, the tag the server gives this user's messages, and why the
+  // chat is not open when it refused
+  const [chat, setChat] = useState({
+    joined: false,
+    canSend: false,
+    author: null,
+    notice: dashboard ? "" : NOT_SAVED,
+  });
+  const [input, setInput] = useState("");
   const chatLogRef = useRef(null);
   const [rateLimited, setRateLimited] = useState(false);
   const [rateLimitCountdown, setRateLimitCountdown] = useState(0);
   const rateLimitRef = useRef({ count: 0, timer: null, resetAt: null });
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
-  const [pendingMessageId, setPendingMessageId] = useState(null);
-
-  const sessionIdKey = `livechat_sessionid_${requestId}`;
-  const sessionId = getOrCreateSessionId(sessionIdKey);
+  // The message waiting on the server's answer: its id, and whether it is a new
+  // message, whose answer also clears the input, or an edit
+  const pending = useRef(null);
+  // This chat's listener, to ask the socket to join again with
+  const listener = useRef(null);
 
   // getVisualization hands down a fresh chatHistory on every re-fetch (refresh
   // interval, manual retry, arg change). useState reads its argument only on
@@ -366,108 +298,62 @@ const LiveChat = ({ requestId, chatHistory }) => {
   // mounted with. Messages that arrived over the websocket after the server
   // took its snapshot are carried over rather than dropped.
   useEffect(() => {
-    const history = chatHistory ?? [];
-    setChatLog((prev) => {
-      if (valuesEqual(prev, history)) return prev;
-      const historyIds = new Set(history.map((msg) => msg.messageId));
-      const liveOnly = prev.filter((msg) => !historyIds.has(msg.messageId));
-      return [...history, ...liveOnly];
-    });
+    setChatLog((prev) => mergeMessages(prev, chatHistory ?? []));
   }, [chatHistory]);
 
-  // Listen for new successful messages for this requestId
+  // Join this chat, again each time the socket reopens, and take its messages
+  // one by one as they come
   useEffect(() => {
-    const messageData = messagesByRequestId[requestId];
-    if (messageData) {
-      try {
-        const parsed = JSON.parse(messageData);
-
-        // Handle rebroadcasted message with messageId
-        if (parsed.messageId && parsed.messageId === pendingMessageId) {
-          setSending(false);
-          setSendError("");
-          setInput("");
-          setPendingMessageId(null);
-        }
-
-        setChatLog((prev) => {
-          // If a message with the same messageId exists, update its message and edited fields
-          const msgIdx = prev.findIndex(
-            (msg) =>
-              msg.messageId &&
-              parsed.messageId &&
-              msg.messageId === parsed.messageId,
-          );
-          if (msgIdx !== -1) {
-            // Update the message and edited fields, keep other fields the same
-            return prev.map((msg, idx) =>
-              idx === msgIdx
-                ? {
-                    ...msg,
-                    message: parsed.message,
-                    edited: true,
-                    timestamp: parsed.timestamp,
-                  }
-                : msg,
-            );
-          }
-
-          let needsUpdate = false;
-          for (const msg of prev) {
-            if (
-              msg.sessionId === parsed.sessionId &&
-              msg.sender !== parsed.sender
-            ) {
-              needsUpdate = true;
-              break;
-            }
-          }
-          let updatedLog = prev;
-          if (needsUpdate) {
-            updatedLog = prev.map((msg) =>
-              msg.sessionId === parsed.sessionId
-                ? { ...msg, sender: parsed.sender }
-                : msg,
-            );
-          }
-          return [
-            ...updatedLog,
-            {
-              sender: parsed.sender,
-              message: parsed.message,
-              sessionId: parsed.sessionId,
-              timestamp: parsed.timestamp,
-              messageId: parsed.messageId,
-              edited: parsed.edited,
-            },
-          ];
+    if (!dashboard || !requestId || !joinChat) return undefined;
+    listener.current = (frame) => {
+      if (frame.type === "chat.joined") {
+        setChat({
+          joined: true,
+          canSend: Boolean(frame.canSend),
+          author: frame.author ?? null,
+          notice: "",
         });
-      } catch (e) {
-        // ignore parse errors
-      }
-    }
-  }, [messagesByRequestId, requestId, sessionId, pendingMessageId]);
-
-  // Listen for error messages for this requestId
-  useEffect(() => {
-    const errorData = errorMessagesByRequestId[requestId];
-    if (errorData) {
-      try {
-        const parsed = JSON.parse(errorData);
-        if (
-          parsed.error &&
-          parsed.messageId &&
-          parsed.messageId === pendingMessageId
-        ) {
-          setSendError(parsed.error);
+        setChatLog((prev) => mergeMessages(prev, frame.messages ?? []));
+        // A message sent as the socket closed was saved or not, and its
+        // history now shows which: it is no longer waited on
+        if (pending.current) {
+          pending.current = null;
           setSending(false);
-          setPendingMessageId(null);
         }
-      } catch (e) {
-        // ignore parse errors
+      } else if (frame.type === "chat.refused") {
+        setChat({
+          joined: false,
+          canSend: false,
+          author: null,
+          notice: frame.error,
+        });
+      } else if (frame.type === "chat.message" && frame.message) {
+        setChatLog((prev) => upsertMessage(prev, frame.message));
+        if (pending.current?.messageId === frame.message.messageId) {
+          if (pending.current.isNew) setInput("");
+          pending.current = null;
+          setSending(false);
+        }
+      } else if (
+        frame.type === "chat.error" &&
+        frame.messageId &&
+        pending.current?.messageId === frame.messageId
+      ) {
+        pending.current = null;
+        setSending(false);
+        setSendError(frame.error);
       }
-    }
-  }, [errorMessagesByRequestId, requestId, pendingMessageId]);
+    };
+    return joinChat(dashboard, requestId, listener.current);
+  }, [joinChat, dashboard, requestId]);
+
+  // A chat refused because its tile was not saved yet opens once the dashboard
+  // is saved, so a chat that is not open asks again after each save.
+  useEffect(() => {
+    if (!savedTabsVersion || chat.joined || !listener.current) return;
+    joinChat(dashboard, requestId, listener.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedTabsVersion]);
 
   // Scroll to bottom on chatLog update, or on initial load if chatHistory exists
   useEffect(() => {
@@ -492,29 +378,30 @@ const LiveChat = ({ requestId, chatHistory }) => {
     }
   }, [chatLog, chatHistory]);
 
-  const handleSend = async (e) => {
+  const isOwn = (msg) => Boolean(chat.author) && msg.author === chat.author;
+
+  // Send a message or an edit; false when the socket could not take it.
+  const send = (messageId, message, isNew) => {
+    pending.current = { messageId, isNew };
+    if (sendChat({ type: "chat.send", tile: requestId, message, messageId })) {
+      return true;
+    }
+    pending.current = null;
+    return false;
+  };
+
+  const handleEdit = (messageId, message) => {
+    setSendError("");
+    return send(messageId, message, false);
+  };
+
+  const handleSend = (e) => {
     e.preventDefault();
     setSendError("");
+    if (!input.trim()) return;
 
-    if (editingUsername) {
-      if (!input.trim()) return;
-      setCustomUsername(input.trim());
-      try {
-        window.localStorage.setItem(usernameKey, input.trim());
-      } catch (e) {
-        /* no-op */
-      }
-      setEditingUsername(false);
-      setInput("");
-      return;
-    }
-
-    // Prevent sending duplicate message (same sender, message, sessionId as latest message from this user)
-    const latestUserMsg = [...chatLog]
-      .reverse()
-      .find(
-        (msg) => msg.sender === customUsername && msg.sessionId === sessionId,
-      );
+    // Prevent sending the same text as this user's latest message
+    const latestUserMsg = [...chatLog].reverse().find(isOwn);
     if (latestUserMsg && latestUserMsg.message === input) {
       setSendError(
         "Duplicate message detected. Please send a different message.",
@@ -549,45 +436,12 @@ const LiveChat = ({ requestId, chatHistory }) => {
       return;
     }
 
-    setSending(true);
-    const messageId = uuidv4();
-    setPendingMessageId(messageId);
-    const messageObj = {
-      requestId: requestId,
-      message: input,
-      sender: customUsername,
-      sessionId,
-      messageId,
-    };
-    try {
-      await Promise.resolve(
-        sendMessage && sendMessage(JSON.stringify(messageObj)),
-      );
-    } catch (e) {
-      setSendError("Failed to send message. Please try again.");
-      setSending(false);
-      setPendingMessageId(null);
+    if (send(uuidv4(), input, true)) {
+      setSending(true);
+    } else {
+      setSendError(NOT_CONNECTED);
     }
   };
-
-  // Move focus to whichever input just became active when the username is set
-  // or updated. Skipped on the initial mount, and focused with preventScroll:
-  // focusing an element scrolls its scrollable ancestors to reveal it, so an
-  // on-load focus drags the dashboard page down to this widget and hides
-  // everything above it -- including this chat's own message history.
-  useEffect(() => {
-    if (!hasMountedRef.current) {
-      hasMountedRef.current = true;
-      return;
-    }
-    // The same condition decides which input renders, a few lines below, so
-    // whichever this picks is mounted by the time an effect runs.
-    const activeInput =
-      !customUsername || editingUsername
-        ? usernameInputRef.current
-        : messageInputRef.current;
-    activeInput.focus({ preventScroll: true });
-  }, [customUsername, editingUsername]);
 
   const handleInputKeyDown = (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -596,18 +450,20 @@ const LiveChat = ({ requestId, chatHistory }) => {
     // If Shift+Enter, allow default (new line)
   };
 
+  const ready = websocketReady && chat.joined;
+  const signInUrl = `${getTethysPortalBase()}/accounts/login?next=${encodeURIComponent(
+    window.location.pathname,
+  )}`;
+
   return (
     <PaddedContainer>
       <ChatLogArea ref={chatLogRef}>
-        {chatLog.map((msg, idx) => (
+        {chatLog.map((msg) => (
           <ChatMessage
             key={msg.messageId}
             msg={msg}
-            sessionId={sessionId}
-            requestId={requestId}
-            messageId={msg.messageId}
-            setPendingMessageId={setPendingMessageId}
-            pendingMessageId={pendingMessageId}
+            isUser={isOwn(msg)}
+            onEdit={handleEdit}
           />
         ))}
       </ChatLogArea>
@@ -623,110 +479,63 @@ const LiveChat = ({ requestId, chatHistory }) => {
           {sendError}
         </div>
       )}
-      <form
-        onSubmit={handleSend}
-        style={{ display: "flex", gap: 8, alignItems: "center" }}
-      >
-        {/* If username is set, show update username button to the left of input */}
-        {customUsername && !editingUsername && (
-          <UsernameButton
-            type="button"
-            onClick={() => {
-              setEditingUsername(true);
-              setInput(customUsername);
-            }}
-            title="Change Username"
-            aria-label="Change Username"
-          >
-            <span role="img" aria-label="profile">
-              &#128100;
-            </span>
-          </UsernameButton>
-        )}
-        {/* If username is not set, use input for username entry */}
-        {!customUsername || editingUsername ? (
-          <UsernameInput
-            ref={usernameInputRef}
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleInputKeyDown}
-            placeholder="Enter your username..."
-            maxLength={32}
-            disabled={false}
-          />
-        ) : (
-          <MessageTextarea
-            ref={messageInputRef}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleInputKeyDown}
-            placeholder={websocketReady ? "Type a message..." : "Connecting..."}
-            disabled={!websocketReady || !customUsername || rateLimited}
-          />
-        )}
-        <SendButton
-          type="submit"
-          disabled={
-            sending ||
-            rateLimited ||
-            (!customUsername && !input.trim()) ||
-            (customUsername &&
-              !editingUsername &&
-              (!websocketReady || !input.trim()))
-          }
-          aria-label={
-            !customUsername || editingUsername
-              ? "Set Username"
-              : sending
-                ? "Sending"
-                : "Send"
-          }
-          tabIndex={sending ? -1 : 0}
+      {chat.notice ? (
+        <ChatNotice>{chat.notice}</ChatNotice>
+      ) : chat.joined && !chat.canSend ? (
+        <ChatNotice>
+          <a href={signInUrl}>Sign in</a> to send messages.
+        </ChatNotice>
+      ) : (
+        <form
+          onSubmit={handleSend}
+          style={{ display: "flex", gap: 8, alignItems: "center" }}
         >
-          {sending ? (
-            <Spinner aria-label="Loading" />
-          ) : !customUsername || editingUsername ? (
-            "Set Username"
-          ) : (
-            <span role="img" aria-label="send">
-              &#10148;
-            </span>
-          )}
-        </SendButton>
-      </form>
+          <MessageTextarea
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleInputKeyDown}
+            maxLength={CHAT_MESSAGE_MAX_LENGTH}
+            placeholder={ready ? "Type a message..." : "Connecting..."}
+            disabled={!ready || rateLimited}
+          />
+          <SendButton
+            type="submit"
+            disabled={sending || rateLimited || !ready || !input.trim()}
+            aria-label={sending ? "Sending" : "Send"}
+            tabIndex={sending ? -1 : 0}
+          >
+            {sending ? (
+              <Spinner aria-label="Loading" />
+            ) : (
+              <span role="img" aria-label="send">
+                &#10148;
+              </span>
+            )}
+          </SendButton>
+        </form>
+      )}
     </PaddedContainer>
   );
 };
 
-ChatMessage.propTypes = {
-  msg: PropTypes.shape({
-    message: PropTypes.string.isRequired,
-    sessionId: PropTypes.string,
-    sender: PropTypes.string,
-    timestamp: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
-    messageId: PropTypes.string,
-    edited: PropTypes.bool,
-  }).isRequired,
-  sessionId: PropTypes.string.isRequired,
-  requestId: PropTypes.string,
+const messageShape = PropTypes.shape({
+  message: PropTypes.string.isRequired,
+  author: PropTypes.string,
+  sender: PropTypes.string,
+  timestamp: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
   messageId: PropTypes.string,
-  setPendingMessageId: PropTypes.func.isRequired,
-  pendingMessageId: PropTypes.string,
+  edited: PropTypes.bool,
+});
+
+ChatMessage.propTypes = {
+  msg: messageShape.isRequired,
+  isUser: PropTypes.bool,
+  onEdit: PropTypes.func.isRequired,
 };
 
 LiveChat.propTypes = {
   requestId: PropTypes.string,
-  chatHistory: PropTypes.arrayOf(
-    PropTypes.shape({
-      message: PropTypes.string.isRequired,
-      sessionId: PropTypes.string,
-      sender: PropTypes.string,
-      timestamp: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
-      messageId: PropTypes.string,
-      edited: PropTypes.bool,
-    }),
-  ),
+  chatHistory: PropTypes.arrayOf(messageShape),
 };
 
 export default memo(LiveChat, valuesEqual);

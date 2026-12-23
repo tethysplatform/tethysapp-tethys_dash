@@ -689,10 +689,12 @@ class Message(Base):
 
     Attributes:
         id (int): Primary key identifier
-        timestamp (datetime): Time the message was sent in UTC
-        request_id (str): Associated request/session identifier
-        session_id (str): Session ID of the sender
-        sender (str): Name or identifier of the sender
+        timestamp (datetime): Time the message was first sent, in UTC
+        request_id (str): The uuid of the Live Chat tile the message is in
+        session_id (str): Who sent it: ``user:<id>`` for a signed-in user (see
+            live_chat.owner_of), or the browser's own id for a message older than
+            that, which no one may edit
+        sender (str): The sender's username, or the name they chose before that
         message (str): Message content
     """
 
@@ -2950,31 +2952,6 @@ def get_user_app_permissions(user):
     ]
 
     return user_permissions
-
-
-def check_for_liveChat(grid_item_uuid):
-    """
-    Check if a grid item is a liveChat.
-
-    Args:
-        grid_item_uuid (str): UUID of the grid item to check
-    Returns:
-        bool: True if the grid item is a liveChat, False otherwise
-    """
-    from tethysapp.tethysdash.app import App
-
-    Session = App.get_persistent_store_database("primary_db", as_sessionmaker=True)
-    session = Session()
-
-    try:
-        grid_item = (
-            session.query(GridItem).filter(GridItem.uuid == grid_item_uuid).first()
-        )
-        if grid_item and grid_item.source == LIVE_CHAT:
-            return True
-        return False
-    finally:
-        session.close()
 
 
 def cleanup_old_jsons():

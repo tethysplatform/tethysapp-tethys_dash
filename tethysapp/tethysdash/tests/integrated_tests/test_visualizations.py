@@ -14,6 +14,7 @@ from tethysapp.tethysdash.model import (
     TileSecret,
 )
 from tethysapp.tethysdash import tile_secrets
+from tethysapp.tethysdash.live_chat import chat_author
 from tethysapp.tethysdash.plugin_helpers import run_secret_values
 from tethysapp.tethysdash.tile_secrets import (
     REDACTED,
@@ -47,7 +48,6 @@ import hashlib
 from tethysapp.tethysdash.plugin_helpers import LayerConfigurationBuilder
 from tethysapp.tethysdash.plugin_helpers import TethysDashPlugin
 from tethysapp.tethysdash.plugin_helpers import geotiff_source
-
 
 # Fake plugins taking a secret, for the tests below. A result carries its
 # secret's sha256 and length, never the secret. The ``site`` arg switches each
@@ -377,7 +377,7 @@ def test_get_chat_history(
                 "messageId": "some_message_id",
                 "sender": "user",
                 "timestamp": message.timestamp.isoformat() + "Z",
-                "sessionId": "some_session_id",
+                "author": chat_author("some_session_id"),
             }
         ]
     }

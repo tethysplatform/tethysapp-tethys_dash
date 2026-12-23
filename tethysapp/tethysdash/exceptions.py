@@ -57,6 +57,21 @@ PAGE_OUT_OF_DATE = "This page is out of date. Reload it to see the latest versio
 # The answer to a data request that failed for any reason not named to the caller.
 DATA_REQUEST_FAILED = "Failed to retrieve data"
 
+# Live Chat's answers over the socket (see live_chat.py and VisualizationConsumer).
+CHAT_MESSAGE_MAX_LENGTH = 2000
+CHAT_NOT_SAVED = "Save the dashboard to chat here."
+CHAT_IN_POPUP = "Live Chat works only as a tile on the dashboard, not in a popup."
+CHAT_NOT_OPEN = "This chat isn't open. Reload the page to chat here."
+CHAT_OPEN_FAILED = "Couldn't open this chat. Reload the page to try again."
+CHAT_SIGN_IN = "Sign in to send messages."
+CHAT_NOT_YOURS = "Only the person who sent a message can edit it."
+CHAT_MALFORMED = "This message is not in the expected form. Reload the page to chat."
+CHAT_TOO_LONG = f"A message can be at most {CHAT_MESSAGE_MAX_LENGTH} characters."
+CHAT_SAVE_FAILED = "Failed to save message."
+CHAT_NOT_DELIVERED = (
+    "Your message was saved but couldn't be sent. Others will see it when they reload."
+)
+
 
 class DashboardNotFound(Exception):
     """

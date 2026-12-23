@@ -326,6 +326,10 @@ const DashboardLoader = ({
   // Which places hold a stored secret, as the server last said (see
   // readSecretStatus). Never a value: the server serves none.
   const [secretStatus, setSecretStatus] = useState(NO_SECRET_STATUS);
+  // How many times this page has saved the tabs. What depends on the saved
+  // dashboard rather than the one being edited -- a Live Chat tile's chat,
+  // which opens only once its tile is saved -- asks again when it changes.
+  const [savedTabsVersion, setSavedTabsVersion] = useState(0);
   // Secrets an editor has entered or cleared since the last save:
   // secretPlaceKey -> {tile, layer, arg, source, value}, `value` the secret or
   // null to clear it. Never in the tiles' args, so nothing that reads the tabs
@@ -709,6 +713,7 @@ const DashboardLoader = ({
           ownedVariableInputKeys.current = keysByTab;
           gridItemUUIDsByTab.current = uuidsByTab;
           setActiveTabId(updatedDashboard.tabs[originalActiveTabIndex].id);
+          setSavedTabsVersion((version) => version + 1);
           setSecretStatus(
             readSecretStatus(
               updatedDashboard.storedSecrets,
@@ -856,6 +861,7 @@ const DashboardLoader = ({
       autoThumbnail,
       description,
       owner,
+      savedTabsVersion,
       // The places holding a stored secret, `{tile, layer, arg}` each.
       storedSecrets: secretStatus.stored,
       isSecretStored,
@@ -878,6 +884,7 @@ const DashboardLoader = ({
       autoThumbnail,
       description,
       owner,
+      savedTabsVersion,
       secretStatus,
       isSecretStored,
       pendingSecrets,

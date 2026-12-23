@@ -422,7 +422,7 @@ it("Creates an Base Item with a Live Chat", async () => {
               chatHistory: [
                 {
                   message: "Hello world!",
-                  sessionId: "session-1",
+                  author: "alice",
                   sender: "Alice",
                   timestamp: date,
                   messageId: "msg-1",
@@ -459,9 +459,10 @@ it("Creates an Base Item with a Live Chat", async () => {
     }),
   );
 
-  expect(await screen.findByLabelText("Change Username")).toBeInTheDocument();
   expect(await screen.findByText("Hello world!")).toBeInTheDocument();
   expect(await screen.findByText("Alice")).toBeInTheDocument();
+  // The chat waits to be joined before it takes a message
+  expect(screen.getByPlaceholderText("Connecting...")).toBeDisabled();
 });
 
 it("Creates an Base Item with a variable input text box", async () => {

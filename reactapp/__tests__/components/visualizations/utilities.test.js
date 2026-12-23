@@ -1131,7 +1131,7 @@ test("getVisualization Live Chat", async () => {
               chatHistory: [
                 {
                   message: "Hello world!",
-                  sessionId: "session-1",
+                  author: "alice",
                   sender: "Alice",
                   timestamp: date,
                   messageId: "msg-1",
@@ -1168,7 +1168,7 @@ test("getVisualization Live Chat", async () => {
     chatHistory: [
       {
         message: "Hello world!",
-        sessionId: "session-1",
+        author: "alice",
         sender: "Alice",
         timestamp: date,
         messageId: "msg-1",
