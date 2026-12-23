@@ -4292,10 +4292,16 @@ async def test_visualization_consumer_send_message():
     assert json.loads(sent["text"]) == message
 
 
-def _chat_socket(user, schema=None):
-    """A connected consumer, recording the frames it sends and its group calls."""
+async def _chat_socket(user, schema=None):
+    """A connected consumer, recording the frames it sends and its group calls.
+
+    Set up as Tethys's consumer wrapper sets up every socket before its handlers
+    run, less the app's lookup by the socket's path.
+    """
     application = VisualizationConsumer()
     application.scope = {"type": "websocket", "user": user, "headers": []}
+    application._get_active_app = lambda: None
+    await application._initialize_app_and_user()
     application.channel_name = "c1"
     application.tenant_schema = schema
     application.chats = {}
@@ -4344,7 +4350,7 @@ async def test_chat_join_send_and_edit(
 ):
     mock_app_get_ps_db("tethysapp.tethysdash.app.App")
     tile = live_chat_dashboard.tabs[0].grid_items[0].uuid
-    application, sent, layer = _chat_socket(test_owner_user)
+    application, sent, layer = await _chat_socket(test_owner_user)
     author = chat_author(_owned(test_owner_user))
 
     # Joined in any case, answered under the tile the browser named
@@ -4431,7 +4437,7 @@ async def test_chat_join_refusals(
         (test_owner_user, live_chat_dashboard, 123, CHAT_MALFORMED),
     ]
     for user, dashboard, tile, error in cases:
-        application, sent, layer = _chat_socket(user)
+        application, sent, layer = await _chat_socket(user)
         await _say(application, **_join(dashboard, tile))
         assert sent == [{"type": "chat.refused", "requestId": tile, "error": error}]
         assert layer.added == []
@@ -4449,7 +4455,7 @@ async def test_chat_reads_signed_out_but_sends_signed_in(
 ):
     mock_app_get_ps_db("tethysapp.tethysdash.app.App")
     tile = _add_tile(db_session, public_dashboard, "Live Chat")
-    application, sent, layer = _chat_socket(AnonymousUser())
+    application, sent, layer = await _chat_socket(AnonymousUser())
 
     await _say(application, **_join(public_dashboard, tile))
     await _say(application, tile=tile, **_chat_line("hi"))
@@ -4502,12 +4508,12 @@ async def test_chat_edits_only_the_senders_own_messages(
     )
     db_session.add(permission)
     db_session.commit()
-    application, sent, layer = _chat_socket(test_member_user)
+    application, sent, layer = await _chat_socket(test_member_user)
     await _say(application, **_join(live_chat_dashboard, tile))
 
     # A viewer may not edit another's message, nor anyone one sent before sign-in
     await _say(application, tile=tile, **_chat_line("taken over", "mine"))
-    owner_application, owner_sent, _ = _chat_socket(test_owner_user)
+    owner_application, owner_sent, _ = await _chat_socket(test_owner_user)
     await _say(owner_application, **_join(live_chat_dashboard, tile))
     await _say(owner_application, tile=tile, **_chat_line("taken over", "old"))
     assert sent[-1]["error"] == owner_sent[-1]["error"] == CHAT_NOT_YOURS
@@ -4529,7 +4535,7 @@ async def test_chat_refuses_malformed_long_and_too_fast_messages(
 ):
     mock_app_get_ps_db("tethysapp.tethysdash.app.App")
     tile = live_chat_dashboard.tabs[0].grid_items[0].uuid
-    application, sent, layer = _chat_socket(test_owner_user)
+    application, sent, layer = await _chat_socket(test_owner_user)
     await _say(application, **_join(live_chat_dashboard, tile))
 
     for frame, error in [
@@ -4560,7 +4566,7 @@ async def test_chat_reports_a_failed_join_save_or_send(
     mock_app_get_ps_db("tethysapp.tethysdash.app.App")
     log = mocker.patch("tethysapp.tethysdash.controllers.logger")
     tile = live_chat_dashboard.tabs[0].grid_items[0].uuid
-    application, sent, layer = _chat_socket(test_owner_user)
+    application, sent, layer = await _chat_socket(test_owner_user)
 
     with patch.object(controllers_module, "join_chat", side_effect=RuntimeError):
         await _say(application, **_join(live_chat_dashboard, tile))
@@ -4593,7 +4599,7 @@ async def test_chat_reports_a_failed_join_save_or_send(
 
 @pytest.mark.asyncio
 async def test_chat_answers_a_page_that_is_out_of_date():
-    application, sent, _ = _chat_socket(AnonymousUser())
+    application, sent, _ = await _chat_socket(AnonymousUser())
 
     await _say(application, requestId="t", messageId="m", message="hi")
     await application.receive(text_data="not json")
@@ -4606,7 +4612,7 @@ async def test_chat_answers_a_page_that_is_out_of_date():
 
 @pytest.mark.asyncio
 async def test_chat_message_goes_to_the_socket_as_sent():
-    application, sent, _ = _chat_socket(AnonymousUser())
+    application, sent, _ = await _chat_socket(AnonymousUser())
     frame = {"type": "chat.message", "requestId": "t", "message": {"messageId": "m"}}
 
     await application.chat_message({"type": "chat_message", "frame": frame})
@@ -4616,7 +4622,7 @@ async def test_chat_message_goes_to_the_socket_as_sent():
 
 @pytest.mark.asyncio
 async def test_visualization_consumer_disconnect_leaves_its_chats():
-    application, _, layer = _chat_socket(AnonymousUser())
+    application, _, layer = await _chat_socket(AnonymousUser())
     application.chats = {"t": {"tile": "t", "dashboard": "d", "group": "chat.t"}}
 
     await application.disconnect(1000)
@@ -6396,7 +6402,7 @@ async def test_visualization_consumer_chat_uses_the_socket_tenant_store():
         return {"messageId": message_id}, True
 
     user = types.SimpleNamespace(is_authenticated=True, pk=1)
-    application, sent, layer = _chat_socket(user, schema="abms")
+    application, sent, layer = await _chat_socket(user, schema="abms")
 
     with (
         patch.dict(sys.modules, modules),

@@ -658,7 +658,7 @@ class VisualizationConsumer(AsyncWebsocketConsumer):
     async def _send_json(self, frame):
         await self.send(json.dumps(frame))
 
-    def _user(self):
+    def _chat_user(self):
         return self.scope.get("user") or AnonymousUser()
 
     async def _join_chat(self, data):
@@ -668,7 +668,7 @@ class VisualizationConsumer(AsyncWebsocketConsumer):
                 {"type": "chat.refused", "requestId": tile, "error": CHAT_MALFORMED}
             )
             return
-        user = self._user()
+        user = self._chat_user()
         try:
             saved_tile, messages = await sync_to_async(_in_schema)(
                 self.tenant_schema, join_chat, user, dashboard, tile
@@ -721,7 +721,7 @@ class VisualizationConsumer(AsyncWebsocketConsumer):
             )
 
         chat = self.chats.get(tile.lower()) if isinstance(tile, str) else None
-        user = self._user()
+        user = self._chat_user()
         if chat is None:
             await refuse(CHAT_NOT_OPEN)
             return
