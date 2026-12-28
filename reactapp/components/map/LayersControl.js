@@ -177,10 +177,10 @@ const LayersControl = ({
     setLayerVisibility(updatedLayerVisibility);
   }
 
-  // Annotation groups get a section of their own below the map layers. Each
-  // row keeps its index in the whole list, which is what an unnamed layer's
-  // fallback name (and so its visibility key) was always built from.
-  const indexedLayers = layers.map((layer, index) => ({ layer, index }));
+  const indexedLayers = layers
+    .map((layer, index) => ({ layer, index }))
+    .sort((a, b) => (a.layer.getZIndex() ?? 0) - (b.layer.getZIndex() ?? 0))
+    .reverse();
   const mapLayerRows = indexedLayers.filter(
     ({ layer }) => !layer.get(ANNOTATION_GROUP_KEY),
   );

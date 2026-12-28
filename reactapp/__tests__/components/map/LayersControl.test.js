@@ -40,6 +40,7 @@ test("LayersControl update layers", async () => {
   const setVisibleMock = jest.fn();
   const mockedImageArcGISLayer = {
     get: jest.fn((key) => mockedImageArcGISLayerProps[key]),
+    getZIndex: () => undefined,
     getVisible: getVisibleMock,
     setVisible: setVisibleMock,
   };
@@ -74,6 +75,7 @@ test("LayersControl update layers", async () => {
   const mockedLayerProps = {};
   const mockedLayer = {
     get: jest.fn((key) => mockedLayerProps[key]),
+    getZIndex: () => undefined,
     getVisible: jest.fn(),
     setVisible: jest.fn(),
   };
@@ -95,6 +97,7 @@ test("LayersControl leaves the snap preview out of the list", async () => {
   const roadsProps = { name: "Roads" };
   const roads = {
     get: (key) => roadsProps[key],
+    getZIndex: () => undefined,
     getVisible: () => true,
     setVisible: jest.fn(),
   };
@@ -132,6 +135,7 @@ test("LayersControl opens at least 13vw wide, never past its column", async () =
 test("LayersControl shows a layer's title, and leaves out a layer that asks to be", async () => {
   const layer = (props) => ({
     get: (key) => props[key],
+    getZIndex: () => undefined,
     getVisible: () => true,
     setVisible: jest.fn(),
   });
@@ -173,6 +177,7 @@ function makeRuntimeOlLayer({
   const props = { name, layerId };
   return {
     get: (key) => props[key],
+    getZIndex: () => undefined,
     getVisible: () => visible,
     setVisible: jest.fn(),
   };
@@ -300,6 +305,7 @@ test("LayersControl shows a failure message with no action on it", async () => {
 test("LayersControl renders static (non-runtime) layers without progress or error UI", async () => {
   const staticLayer = {
     get: (key) => (key === "name" ? "Static Layer" : undefined),
+    getZIndex: () => undefined,
     getVisible: () => true,
     setVisible: jest.fn(),
   };
@@ -318,6 +324,7 @@ describe("LayersControl zoom to layer", () => {
     const fit = jest.fn();
     const olLayer = {
       get: (key) => (key === "name" ? "Wells" : undefined),
+      getZIndex: () => undefined,
       getVisible: () => true,
       setVisible: jest.fn(),
       getSource: () => ({
@@ -360,6 +367,7 @@ describe("LayersControl zoom to layer", () => {
     mountLayersControl({
       olLayer: {
         get: (key) => (key === "name" ? "WMS" : undefined),
+        getZIndex: () => undefined,
         getVisible: () => true,
         setVisible: jest.fn(),
         getSource: () => ({}),
@@ -420,6 +428,7 @@ describe("LayersControl annotation groups", () => {
     let visible = true;
     return {
       get: (key) => props[key],
+      getZIndex: () => undefined,
       getVisible: () => visible,
       setVisible: jest.fn((value) => {
         visible = value;
@@ -457,7 +466,7 @@ describe("LayersControl annotation groups", () => {
       within(annotationSection)
         .getAllByRole("checkbox")
         .map((box) => box.getAttribute("aria-label")),
-    ).toEqual(["Flood notes Set Visible", "Site visits Set Visible"]);
+    ).toEqual(["Site visits Set Visible", "Flood notes Set Visible"]);
     expect(screen.getByText("Annotations", { selector: "b" })).toBeVisible();
     // The section follows the map layers in the panel.
     expect(
@@ -509,5 +518,105 @@ describe("LayersControl annotation groups", () => {
         "Flood notes Zoom to Layer",
       ),
     ).toBeEnabled();
+  });
+});
+
+describe("LayersControl order", () => {
+  const olLayer = (name, zIndex, properties = {}) =>
+    new VectorLayer({
+      source: new VectorSource(),
+      zIndex,
+      properties: { ...(name && { name }), ...properties },
+    });
+  const controlFor = (layers, updater = false) => (
+    <LayersControl
+      updater={updater}
+      visualizationRef={{
+        current: { getLayers: () => ({ getArray: () => layers }) },
+      }}
+    />
+  );
+  const rowsIn = (section) =>
+    within(screen.getByLabelText(section))
+      .getAllByRole("checkbox")
+      .map((box) => box.getAttribute("aria-label").replace(" Set Visible", ""));
+  const open = async () =>
+    fireEvent.click(await screen.findByLabelText("Show Layers Control"));
+
+  it("lists the top-drawn layer first, whatever order layers loaded in", async () => {
+    render(
+      controlFor([
+        olLayer("Gauges", 3),
+        olLayer("Basemap", 0),
+        olLayer("Marker", 99, { title: "Clicked location" }),
+        olLayer("Raster", 1),
+        olLayer("Rivers", 2),
+      ]),
+    );
+    await open();
+
+    expect(rowsIn("Map Layers")).toEqual([
+      "Clicked location",
+      "Gauges",
+      "Rivers",
+      "Raster",
+      "Basemap",
+    ]);
+  });
+
+  it("follows a reordered layer table", async () => {
+    const rivers = olLayer("Rivers", 1);
+    const gauges = olLayer("Gauges", 2);
+    const { rerender } = render(controlFor([rivers, gauges]));
+    await open();
+    expect(rowsIn("Map Layers")).toEqual(["Gauges", "Rivers"]);
+
+    rivers.setZIndex(2);
+    gauges.setZIndex(1);
+    rerender(controlFor([rivers, gauges], true));
+
+    expect(rowsIn("Map Layers")).toEqual(["Rivers", "Gauges"]);
+  });
+
+  it("puts the later of two layers sharing a zIndex first, as the map draws them", async () => {
+    // No zIndex counts as 0.
+    render(controlFor([olLayer("First", undefined), olLayer("Second", 0)]));
+    await open();
+
+    expect(rowsIn("Map Layers")).toEqual(["Second", "First"]);
+  });
+
+  it("orders annotation groups the same way in their own section", async () => {
+    const group = (title, zIndex) =>
+      olLayer(`annotation-group:${title}`, zIndex, {
+        title,
+        [ANNOTATION_GROUP_KEY]: title,
+      });
+    render(
+      controlFor([
+        group("Site visits", 3),
+        olLayer("Rivers", 1),
+        group("Flood notes", 2),
+      ]),
+    );
+    await open();
+
+    expect(rowsIn("Map Layers")).toEqual(["Rivers"]);
+    expect(rowsIn("Annotations")).toEqual(["Site visits", "Flood notes"]);
+  });
+
+  it("keeps an unnamed layer's name and checkbox on its own layer", async () => {
+    const bottom = olLayer(undefined, 1);
+    const top = olLayer(undefined, 2);
+    render(controlFor([bottom, top]));
+    await open();
+    expect(rowsIn("Map Layers")).toEqual(["Layer 2", "Layer 1"]);
+
+    fireEvent.click(screen.getByLabelText("Layer 1 Set Visible"));
+
+    expect(bottom.getVisible()).toBe(false);
+    expect(top.getVisible()).toBe(true);
+    expect(screen.getByLabelText("Layer 1 Set Visible")).not.toBeChecked();
+    expect(screen.getByLabelText("Layer 2 Set Visible")).toBeChecked();
   });
 });
