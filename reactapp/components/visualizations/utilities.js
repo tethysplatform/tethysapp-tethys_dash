@@ -759,7 +759,9 @@ export async function getVisualization({
       setVizData({
         mapConfig: responseData.mapConfig,
         map_extent: responseData.map_extent,
-        layers: responseData.layers,
+        // Optional for a plugin, but the map draws its annotations above this
+        // list, so it always gets one.
+        layers: responseData.layers ?? [],
         baseMap: responseData.baseMap,
         layerControl: responseData.layerControl,
         // The plugin's preferred control placements; the grid item's own

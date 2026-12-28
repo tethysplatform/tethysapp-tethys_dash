@@ -1133,8 +1133,8 @@ const MapVisualization = ({
                   : layer,
               );
         lastPass.current = {
-          pristine: pristineLayers ?? [],
-          layers: passLayers ?? [],
+          pristine: pristineLayers,
+          layers: passLayers,
           withBaseMap,
         };
 

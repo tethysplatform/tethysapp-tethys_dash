@@ -229,6 +229,15 @@ describe("a refetch that brings the same layers", () => {
   });
 });
 
+test("a map with no layers of its own still draws its annotation groups", async () => {
+  render(tree(groups, []));
+  await waitFor(() => expect(nonBaseLayers()).toHaveLength(2));
+  expect(nonBaseLayers().map((layer) => layer.props.title)).toEqual([
+    "Flood notes",
+    "Site visits",
+  ]);
+});
+
 test("a map with no annotation groups gets only its own layers", async () => {
   renderMap(undefined);
   await waitFor(() => expect(nonBaseLayers()).toHaveLength(1));
