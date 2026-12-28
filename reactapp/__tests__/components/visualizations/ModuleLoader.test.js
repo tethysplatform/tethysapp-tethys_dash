@@ -1,5 +1,5 @@
 import { createRef, forwardRef, useEffect } from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import PropTypes from "prop-types";
 import ModuleLoader from "../../../components/visualizations/ModuleLoader";
@@ -377,7 +377,9 @@ describe("ModuleLoader", () => {
 
       await screen.findByTestId("invoker");
 
-      expect(setVariableInputValues).toHaveBeenCalled();
+      // The component is on the page before its effect, which makes the call,
+      // has run.
+      await waitFor(() => expect(setVariableInputValues).toHaveBeenCalled());
       const updater = setVariableInputValues.mock.calls[0][0];
       const merged = updater({ existing: "value" });
       expect(merged).toEqual({ existing: "value", newVar: "newValue" });
