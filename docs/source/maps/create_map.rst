@@ -149,6 +149,8 @@ Layer Controls
 
 The layer control lists the map's layers. Each layer in it has a checkbox to toggle its visibility and a magnifier button to zoom to it. It sits at the bottom right of the map unless it is moved or hidden under `Map Controls`_.
 
+Layers are listed in the order they are drawn, with the top layer first and the basemap last. This is the reverse of the layer table in the editor, where the last row is drawn on top. Reordering the table reorders the list.
+
 The map's annotation groups are listed in their own **Annotations** section, below the layers. See :ref:`annotations_layer`.
 
 **Zoom to layer.** Clicking a layer's magnifier fits the map to that layer's extent, with a small margin on every side. It works whether or not the layer is currently visible. A map in a view group moves the rest of its group with it, as any pan or zoom would.
