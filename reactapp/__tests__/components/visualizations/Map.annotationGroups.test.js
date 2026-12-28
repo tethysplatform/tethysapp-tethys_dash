@@ -1,4 +1,6 @@
 import { act, render, waitFor } from "@testing-library/react";
+import OlMap from "ol/Map";
+import View from "ol/View";
 import MapVisualization from "components/visualizations/Map";
 import {
   AppContext,
@@ -9,6 +11,8 @@ import {
 } from "components/contexts/Contexts";
 import MapContextProvider from "components/contexts/MapContext";
 import { ANNOTATION_GROUP_KEY } from "components/map/annotationGroups";
+
+global.ResizeObserver = require("resize-observer-polyfill");
 
 // What the visualization hands the map, read directly from a stand-in map
 // component, as in Map.labels.test.js.
@@ -49,7 +53,7 @@ const groups = [
 const tree = (
   annotationGroups,
   layers = [stationsLayer()],
-  { annotationEditing, refreshCount = 0, baseMap } = {},
+  { annotationEditing, refreshCount = 0, baseMap, visualizationRef } = {},
 ) => (
   <AppContext.Provider value={{ sessionNonce: "test-nonce" }}>
     <LayoutContext.Provider value={{ uuid: "dashboard-uuid" }}>
@@ -71,6 +75,7 @@ const tree = (
                 annotationEditing={annotationEditing}
                 refreshCount={refreshCount}
                 baseMap={baseMap}
+                visualizationRef={visualizationRef}
               />
             </MapContextProvider>
           </TabContext.Provider>
@@ -240,8 +245,8 @@ describe("annotation editing on the preview", () => {
     canDraw: true,
   });
 
-  const tile = (annotationEditing) =>
-    tree(groups, [stationsLayer()], { annotationEditing });
+  const tile = (annotationEditing, visualizationRef) =>
+    tree(groups, [stationsLayer()], { annotationEditing, visualizationRef });
 
   // A map whose layers are read the moment a click is processed.
   const fakeMap = () => ({
@@ -255,22 +260,7 @@ describe("annotation editing on the preview", () => {
   });
 
   it("keeps map clicks from querying layers while a session is open", async () => {
-    const view = render(tile(control()));
-
-    // Control: with no session a click goes on to read the layers. The fake
-    // map is only good for that first read, so what fails after it is no
-    // concern of this test.
-    const idle = fakeMap();
-    await act(async () => {
-      try {
-        await receivedProps.current.onMapClick(idle, { pixel: [0, 0] });
-      } catch {
-        // past the point this control checks
-      }
-    });
-    expect(idle.getLayers).toHaveBeenCalled();
-
-    view.rerender(
+    const view = render(
       tile(
         control({
           groupName: "Flood notes",
@@ -284,5 +274,52 @@ describe("annotation editing on the preview", () => {
       receivedProps.current.onMapClick(drawing, { pixel: [0, 0] }),
     );
     expect(drawing.getLayers).not.toHaveBeenCalled();
+
+    // Control: once the session closes, a click goes on to read the layers.
+    // Second, because the fake map is only good for that first read: the click
+    // fails after it and leaves the map busy, which ignores every later click.
+    view.rerender(tile(control()));
+    const idle = fakeMap();
+    await act(async () => {
+      try {
+        await receivedProps.current.onMapClick(idle, { pixel: [0, 0] });
+      } catch {
+        // past the point this control checks
+      }
+    });
+    expect(idle.getLayers).toHaveBeenCalled();
+  });
+
+  it("takes an earlier click's pin off the map when a session opens", async () => {
+    const olMap = new OlMap({
+      view: new View({ center: [0, 0], resolution: 1 }),
+    });
+    const names = () =>
+      olMap
+        .getLayers()
+        .getArray()
+        .map((layer) => layer.get("name"));
+    const mapRef = { current: olMap };
+    const view = render(tile(control(), mapRef));
+    await waitFor(() => expect(nonBaseLayers()).toHaveLength(3));
+    await act(() =>
+      receivedProps.current.onMapClick(olMap, {
+        pixel: [0, 0],
+        coordinate: [0, 0],
+      }),
+    );
+    expect(names()).toContain("Marker");
+
+    view.rerender(
+      tile(
+        control({
+          groupName: "Flood notes",
+          layerName: "annotation-group:Flood notes",
+          items: [],
+        }),
+        mapRef,
+      ),
+    );
+    expect(names()).not.toContain("Marker");
   });
 });

@@ -175,6 +175,16 @@ describe("managing groups", () => {
     expect(onGroupsChange).not.toHaveBeenCalled();
   });
 
+  it("keeps the rename open on any key but Enter and Escape", () => {
+    renderSection();
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Rename Flood notes" }));
+    const input = screen.getByLabelText("New name for Flood notes");
+    fireEvent.keyDown(input, { key: "a" });
+    expect(input).toBeInTheDocument();
+    expect(onGroupsChange).not.toHaveBeenCalled();
+  });
+
   it("deletes an empty group at once", () => {
     renderSection();
     open();
@@ -214,6 +224,23 @@ describe("managing groups", () => {
     expect(lastWrite()).toEqual([siteVisits()]);
   });
 
+  it("keeps the group when Escape answers the confirmation", () => {
+    renderSection();
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Delete Flood notes" }));
+    const confirm = screen.getByRole("alertdialog");
+
+    fireEvent.keyDown(confirm, { key: "Tab" });
+    expect(confirm).toBeInTheDocument();
+
+    fireEvent.keyDown(confirm, { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Delete Flood notes" }),
+    ).toHaveFocus();
+    expect(onGroupsChange).not.toHaveBeenCalled();
+  });
+
   it("counts several annotations in the plural", () => {
     renderSection({
       groups: [{ ...floodNotes(), items: [line, { ...line, id: "a2" }] }],
@@ -249,6 +276,36 @@ describe("default styles", () => {
     expect(
       screen.getByRole("group", { name: "Site visits default style settings" }),
     ).toBeInTheDocument();
+  });
+
+  it("closes a group's defaults on a second click", () => {
+    renderSection();
+    open();
+    const toggle = screen.getByRole("button", {
+      name: "Flood notes default styles",
+    });
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByRole("group", {
+        name: "Flood notes default style settings",
+      }),
+    ).toBeNull();
+  });
+
+  // The next group to take the name would otherwise arrive with them open.
+  it("forgets a deleted group's defaults were open", () => {
+    const { rerender } = renderSection();
+    open();
+    openDefaults("Site visits");
+    fireEvent.click(screen.getByRole("button", { name: "Delete Site visits" }));
+    rerender(section(lastWrite()));
+    rerender(section([floodNotes(), siteVisits()]));
+
+    expect(
+      screen.getByRole("button", { name: "Site visits default styles" }),
+    ).toHaveAttribute("aria-expanded", "false");
   });
 
   // Flood notes holds one arrow; a text-only group holds only text. The
@@ -473,6 +530,27 @@ describe("default styles", () => {
     });
     expect(onGroupsChange).not.toHaveBeenCalled();
     fireEvent.pointerDown(document.body);
+    expect(lastWrite()[1].defaults).toEqual({});
+  });
+
+  it("keeps every step of a pending edit, not only the last", () => {
+    renderSection({
+      groups: [
+        floodNotes(),
+        { ...siteVisits(), defaults: { lineWidth: 4, textSize: 20 } },
+      ],
+    });
+    open();
+    openDefaults("Site visits");
+    for (const label of ["Default Line Width", "Default Text Size"]) {
+      fireEvent.change(screen.getByLabelText(label), {
+        target: { value: "" },
+      });
+    }
+    expect(onGroupsChange).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(document.body);
+    expect(onGroupsChange).toHaveBeenCalledTimes(1);
     expect(lastWrite()[1].defaults).toEqual({});
   });
 

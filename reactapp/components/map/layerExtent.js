@@ -211,7 +211,7 @@ function visibleZoomRange(layer, view) {
 // the padding, and the coarser of the two axes' resolutions. An extent with no
 // area, a single point, fits at any zoom.
 function fittedZoom(view, extent, size, pad) {
-  const rotation = view.getRotation?.() ?? 0;
+  const rotation = view.getRotation();
   const cos = Math.cos(rotation);
   const sin = Math.sin(-rotation);
   const corners = [

@@ -163,6 +163,18 @@ describe("readToolbarClearance", () => {
     expect(readToolbarClearance()).toBe(0);
   });
 
+  test("is zero when window is not defined", () => {
+    const savedWindow = global.window;
+    delete global.window;
+    let clearance;
+    try {
+      clearance = readToolbarClearance();
+    } finally {
+      global.window = savedWindow;
+    }
+    expect(clearance).toBe(0);
+  });
+
   test("reaches past the floating toolbar's top, with a gap", () => {
     mountRoot({ top: 0, height: 2000 });
     const toolbar = document.createElement("div");
