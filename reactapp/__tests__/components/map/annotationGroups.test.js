@@ -265,6 +265,18 @@ describe("migrateMapAnnotationLayers", () => {
     });
   });
 
+  it("moves layers on a map that has no settings yet", () => {
+    const { metadata, migrated } = migrateMapAnnotationLayers(
+      { layers: [annotationLayer()] },
+      undefined,
+    );
+    expect(migrated).toBe(true);
+    expect(Object.keys(metadata)).toEqual([ANNOTATIONS_METADATA_KEY]);
+    expect(metadata.annotations.map((group) => group.name)).toEqual([
+      "Callouts",
+    ]);
+  });
+
   it("gives a layer with a missing annotations config an empty group", () => {
     const { metadata } = migrateMapAnnotationLayers(
       { layers: [annotationLayer({ annotations: null })] },

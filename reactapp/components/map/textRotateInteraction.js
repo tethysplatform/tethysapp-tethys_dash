@@ -92,7 +92,7 @@ export default class TextRotateInteraction extends PointerInteraction {
   handleUpEvent() {
     const feature = this.feature_;
     this.feature_ = null;
-    if (feature) this.onRotateEnd_?.(feature);
+    this.onRotateEnd_?.(feature);
     return false;
   }
 }

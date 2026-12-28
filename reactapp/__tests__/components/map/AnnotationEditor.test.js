@@ -1463,3 +1463,27 @@ describe("leaving the map while a line is being drawn", () => {
     expect(context.doneItems).toEqual([]);
   });
 });
+
+test("edits without an onChange, handing the items back on Done", () => {
+  const onDone = jest.fn();
+  render(
+    <AnnotationEditor
+      visualizationRef={{ current: olMap }}
+      session={session()}
+      onDone={onDone}
+      onCancel={jest.fn()}
+    />,
+  );
+  act(() => {
+    const draw = interaction(Draw);
+    draw.appendCoordinates([
+      [0, 0],
+      [10000, 0],
+    ]);
+    draw.finishDrawing();
+  });
+  save();
+
+  expect(onDone).toHaveBeenCalledTimes(1);
+  expect(onDone.mock.calls[0][0]).toHaveLength(1);
+});

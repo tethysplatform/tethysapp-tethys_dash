@@ -209,12 +209,7 @@ function isAnnotationLayerEntry(entry) {
 // everything but its identity, its marker source and its stacking slot, which
 // a group takes from its place in the list.
 function carriedLayerProps(props) {
-  const {
-    name: _name,
-    source: _source,
-    zIndex: _zIndex,
-    ...rest
-  } = isPlainObject(props) ? props : {};
+  const { name: _name, source: _source, zIndex: _zIndex, ...rest } = props;
   return rest;
 }
 

@@ -240,6 +240,28 @@ describe("LiveChat", () => {
     ).toBeInTheDocument();
   });
 
+  it("keeps a message being typed when an edit is answered", () => {
+    const chat = openChat();
+    chat.deliver(
+      joined({
+        messages: [{ ...chatHistory[0], author: "me", sender: "me_user" }],
+      }),
+    );
+    type("Half a thought");
+    fireEvent.click(screen.getByLabelText("Edit message"));
+    fireEvent.change(screen.getByDisplayValue("Hello world!"), {
+      target: { value: "Hello, edited" },
+    });
+    fireEvent.click(screen.getByLabelText("Save Button"));
+    const [frame] = chat.sent();
+    chat.deliver(answer(frame, { edited: true }));
+
+    expect(screen.getByText("Hello, edited")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/type a message/i)).toHaveValue(
+      "Half a thought",
+    );
+  });
+
   it("sends an edit of its own message and shows a refusal of it", () => {
     const chat = openChat();
     chat.deliver(

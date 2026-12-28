@@ -713,6 +713,47 @@ test("getVisualization map", async () => {
   });
 });
 
+// `layers` is optional for a map plugin. The map draws its annotation groups
+// above the list it is given, so it needs one, if only an empty one.
+test.each([
+  ["leaves out layers", {}],
+  ["returns None for layers", { layers: null }],
+])(
+  "getVisualization gives a plugin map that %s an empty list",
+  async (_, extra) => {
+    server.use(
+      rest.post(
+        "http://api.test/apps/tethysdash/visualizations/get/",
+        (req, res, ctx) =>
+          res(
+            ctx.status(200),
+            ctx.json({
+              success: true,
+              viz_type: "map",
+              data: { baseMap: "some_base_map", ...extra },
+            }),
+          ),
+      ),
+    );
+    const setVizData = jest.fn();
+    await getVisualization({
+      setVizType: jest.fn(),
+      setVizData,
+      sourceType: "map",
+      itemData: {},
+      visualizationRef: jest.fn(),
+      metadataString: "{}",
+      argsString: "{}",
+      variableInputValues: [],
+    });
+
+    expect(setVizData.mock.calls[0][0]).toMatchObject({
+      baseMap: "some_base_map",
+      layers: [],
+    });
+  },
+);
+
 // Lines 126-130: source === "Map" short-circuit with popupConfig restoration.
 // These tests do NOT need a server mock — the Map branch returns before any API call.
 
