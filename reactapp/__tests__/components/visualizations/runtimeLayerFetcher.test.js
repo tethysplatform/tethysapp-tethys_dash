@@ -753,6 +753,84 @@ describe("useRuntimeLayerFetcher", () => {
     expect(swapSpy).not.toHaveBeenCalled();
   });
 
+  describe("a failed fetch after a good paint", () => {
+    // Paints once, then refreshes into the given failure.
+    async function paintThenFail(fail) {
+      getFeaturesMock.mockResolvedValueOnce({ success: true, data: validFc });
+      fail();
+      const olLayer = fakeOlLayer("layer-1");
+      const map = fakeOlMap([olLayer]);
+      const mapRef = { current: map };
+      const layers = [runtimeLayerConfig()];
+      const { result, rerender } = renderHook(
+        ({ refreshTick }) =>
+          useRuntimeLayerFetcher({
+            layers,
+            gridItemUUID: "g",
+            sessionNonce: "n",
+            mapRef,
+            variableInputValues: noVariableInputs,
+            variableInputDateFormats: noDateFormats,
+            refreshTick,
+          }),
+        { initialProps: { refreshTick: 0 } },
+      );
+      await act(async () => {
+        jest.advanceTimersByTime(250);
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(swapSpy).toHaveBeenCalledTimes(1));
+      expect(olLayer._source.clear).not.toHaveBeenCalled();
+
+      rerender({ refreshTick: 1 });
+      await act(async () => {
+        jest.advanceTimersByTime(250);
+        await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(result.current.errorsByLayerId["layer-1"]).toBeDefined();
+      });
+      return { olLayer, map };
+    }
+
+    test.each([
+      [
+        "a plugin error",
+        () =>
+          getFeaturesMock.mockResolvedValueOnce({
+            success: false,
+            data: { error: "not a SondeHub launch site" },
+          }),
+      ],
+      [
+        "a rejected request",
+        () => getFeaturesMock.mockRejectedValueOnce(new Error("network down")),
+      ],
+    ])("%s takes the layer's features off the map", async (_, fail) => {
+      const { olLayer } = await paintThenFail(fail);
+
+      expect(olLayer._source.clear).toHaveBeenCalledTimes(1);
+      // Cleared, not swapped for anything.
+      expect(swapSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test("a layer Map.js rebuilds afterwards is not repainted with the old features", async () => {
+      const { map } = await paintThenFail(() =>
+        getFeaturesMock.mockResolvedValueOnce({
+          success: false,
+          data: { error: "boom" },
+        }),
+      );
+
+      const rebuilt = fakeOlLayer("layer-1");
+      await act(async () => {
+        map.rebuildLayer(0, rebuilt);
+      });
+
+      expect(swapSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
   test("orchestrator state cleared when a layer is removed from the map", async () => {
     const olA = fakeOlLayer("layer-a");
     const mapRef = { current: fakeOlMap([olA]) };
