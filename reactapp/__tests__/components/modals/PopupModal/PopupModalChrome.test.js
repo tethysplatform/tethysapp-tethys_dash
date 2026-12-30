@@ -2,7 +2,7 @@
 // This file tests literal `${feature.<key>}` template syntax handling.
 import React, { useState } from "react";
 import PropTypes from "prop-types";
-import { render, screen, act } from "@testing-library/react";
+import { render, screen, act, fireEvent } from "@testing-library/react";
 import PopupModalChrome from "components/modals/PopupModal/PopupModalChrome";
 import { VariableInputsContext } from "components/contexts/Contexts";
 import {
@@ -26,9 +26,12 @@ jest.mock("components/dashboard/DashboardLayout", () => {
     rowHeight,
     // eslint-disable-next-line react/prop-types
     allowOverlap,
+    // eslint-disable-next-line react/prop-types
+    shouldLoad,
   }) => (
     <div data-testid="mock-dashboard-layout">
       <span data-testid="mock-dl-tab-id">{tabId}</span>
+      <span data-testid="mock-dl-should-load">{String(shouldLoad)}</span>
       <span data-testid="mock-dl-responsive">{String(responsive)}</span>
       <span data-testid="mock-dl-row-height">{rowHeight}</span>
       <span data-testid="mock-dl-allow-overlap">{String(allowOverlap)}</span>
@@ -68,7 +71,7 @@ const featureA = {
 // Chrome is purely controlled — title + carousel live in PopupModal's header
 // (owned by Map.js). This harness wraps the chrome in a stand-in
 // VariableInputsContext provider so FeatureScopedVariableInputs can chain off it.
-const Harness = ({ feature, popupConfig }) => {
+const Harness = ({ feature, featureIndex, popupConfig }) => {
   const [variableInputValues, setVariableInputValues] = useState({});
   return (
     <VariableInputsContext.Provider
@@ -80,13 +83,18 @@ const Harness = ({ feature, popupConfig }) => {
         setVariableInputSliderMeta: () => {},
       }}
     >
-      <PopupModalChrome feature={feature} popupConfig={popupConfig} />
+      <PopupModalChrome
+        feature={feature}
+        featureIndex={featureIndex}
+        popupConfig={popupConfig}
+      />
     </VariableInputsContext.Provider>
   );
 };
 Harness.propTypes = {
   // eslint-disable-next-line react/forbid-prop-types
   feature: PropTypes.object,
+  featureIndex: PropTypes.number,
   // eslint-disable-next-line react/forbid-prop-types
   popupConfig: PropTypes.object.isRequired,
 };
@@ -158,6 +166,73 @@ describe("PopupModalChrome — DashboardLayout wiring", () => {
   test("no carousel is rendered inside the chrome body (it lives in the modal header)", () => {
     render(<Harness feature={featureA} popupConfig={samplePopupConfig()} />);
     expect(screen.queryByTestId("popup-modal-carousel")).toBeNull();
+  });
+});
+
+describe("PopupModalChrome — tabs", () => {
+  const twoTabs = samplePopupConfig({
+    tabs: [
+      { id: "a", name: "Plot" },
+      { id: "3f2a", name: "Images" },
+    ],
+    gridItems: [
+      baseGridItem({ tabId: "a" }),
+      baseGridItem({ tabId: "3f2a" }),
+      baseGridItem({ tabId: "3f2a", i: "2" }),
+    ],
+  });
+  const loading = () =>
+    screen.getAllByTestId("mock-dl-should-load").map((n) => n.textContent);
+
+  test("one tab shows no tab bar", () => {
+    render(<Harness feature={featureA} popupConfig={samplePopupConfig()} />);
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+  });
+
+  test("each tab holds its own items, and only the open one loads", () => {
+    render(<Harness feature={featureA} popupConfig={twoTabs} />);
+
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Plot",
+      "Images",
+    ]);
+    expect(
+      screen
+        .getAllByTestId("mock-dl-grid-items-count")
+        .map((n) => n.textContent),
+    ).toEqual(["1", "2"]);
+    expect(loading()).toEqual(["true", "false"]);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Images" }));
+    expect(loading()).toEqual(["false", "true"]);
+  });
+
+  test("the open tab stays open for the layer's next feature", () => {
+    const { rerender } = render(
+      <Harness feature={featureA} featureIndex={0} popupConfig={twoTabs} />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Images" }));
+    const before = screen.getAllByTestId("mock-dashboard-layout")[1];
+
+    rerender(
+      <Harness feature={featureA} featureIndex={1} popupConfig={twoTabs} />,
+    );
+
+    expect(loading()).toEqual(["false", "true"]);
+    // The visualizations themselves start over.
+    expect(screen.getAllByTestId("mock-dashboard-layout")[1]).not.toBe(before);
+  });
+
+  test("a tab with no items says so", () => {
+    render(
+      <Harness
+        feature={featureA}
+        popupConfig={{ ...twoTabs, gridItems: [baseGridItem()] }}
+      />,
+    );
+    expect(screen.getByTestId("popup-modal-chrome-empty")).toHaveTextContent(
+      "No visualizations have been configured for this tab.",
+    );
   });
 });
 

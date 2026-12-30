@@ -1295,10 +1295,12 @@ const MapLayerModal = ({
           show={showLayoutEditor}
           onClose={() => setShowLayoutEditor(false)}
           popupConfig={popupConfig}
-          onSave={(nextGridItems) => {
-            setPopupConfig((prev) => ({
-              ...prev,
-              gridItems: nextGridItems,
+          onSave={(gridItems, tabs) => {
+            // A popup with one tab is saved without the key.
+            setPopupConfig(({ tabs: _previousTabs, ...rest }) => ({
+              ...rest,
+              gridItems,
+              ...(tabs && { tabs }),
             }));
             setShowLayoutEditor(false);
           }}
@@ -1359,6 +1361,9 @@ MapLayerModal.propTypes = {
       }),
       titleTemplate: PropTypes.string,
       gridItems: PropTypes.array,
+      tabs: PropTypes.arrayOf(
+        PropTypes.shape({ id: PropTypes.string, name: PropTypes.string }),
+      ),
     }),
   }),
   mapLayers: PropTypes.arrayOf(layerPropType),

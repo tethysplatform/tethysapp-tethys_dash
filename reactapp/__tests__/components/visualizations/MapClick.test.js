@@ -4898,3 +4898,131 @@ describe("Map Selection", () => {
     ).toBe(false);
   });
 });
+
+test("the popup's open tab is kept by the layer's next feature and click, not by another layer", async () => {
+  const withTabs = (name) => {
+    const layer = syncLayer(name);
+    layer.popupConfig.tabs = [
+      { id: "a", name: "First tab" },
+      { id: "b", name: "Second tab" },
+    ];
+    return layer;
+  };
+  const feature = (layerName, station_id) => ({
+    attributes: { station_id },
+    geometry: { x: 10, y: 10 },
+    layerName,
+  });
+  mockedQueryLayerFeatures.mockImplementation((layer) =>
+    Promise.resolve(
+      layer.configuration.props.name === "Both"
+        ? [feature("Both", "AAA"), feature("Both", "BBB")]
+        : [feature("Other", "CCC")],
+    ),
+  );
+  jest.spyOn(Overlay.prototype, "getRect").mockReturnValue([0, 0, 10, 10]);
+  const mapRef = { current: null };
+  render(
+    createLoadedComponent({
+      children: (
+        <MapContextProvider>
+          <RepeatClickHarness
+            layers={[withTabs("Both"), withTabs("Other")]}
+            mapRef={mapRef}
+          />
+        </MapContextProvider>
+      ),
+    }),
+  );
+  const position = (text) =>
+    waitFor(() =>
+      expect(
+        screen.getByTestId("popup-modal-carousel-pagination"),
+      ).toHaveTextContent(text),
+    );
+  const next = () =>
+    fireEvent.click(screen.getByTestId("popup-modal-carousel-next"));
+  const secondTab = () => screen.getByRole("tab", { name: "Second tab" });
+  await screen.findByRole("dialog");
+  await position("1 / 3");
+
+  fireEvent.click(secondTab());
+  next();
+  await position("2 / 3");
+  expect(secondTab()).toHaveAttribute("aria-selected", "true");
+
+  // A click on the same place starts again from the first feature.
+  fireEvent.click(screen.getByText("click again"));
+  await position("1 / 3");
+  expect(secondTab()).toHaveAttribute("aria-selected", "true");
+
+  next();
+  await position("2 / 3");
+  next();
+  await position("3 / 3");
+  expect(secondTab()).toHaveAttribute("aria-selected", "false");
+
+  // From the other layer's feature, a click lands back on the first layer.
+  fireEvent.click(secondTab());
+  fireEvent.click(screen.getByText("click again"));
+  await position("1 / 3");
+  expect(secondTab()).toHaveAttribute("aria-selected", "false");
+});
+
+test("a click that shortens the list keeps the open tab of the layer it lands on", async () => {
+  const withTabs = (name) => {
+    const layer = syncLayer(name);
+    layer.popupConfig.tabs = [
+      { id: "a", name: "First tab" },
+      { id: "b", name: "Second tab" },
+    ];
+    return layer;
+  };
+  const feature = (layerName, station_id) => ({
+    attributes: { station_id },
+    geometry: { x: 10, y: 10 },
+    layerName,
+  });
+  let clicked = 0;
+  mockedQueryLayerFeatures.mockImplementation((layer) => {
+    if (layer.configuration.props.name === "Both") clicked += 1;
+    const both =
+      clicked > 1
+        ? [feature("Both", "AAA")]
+        : [feature("Both", "AAA"), feature("Both", "BBB")];
+    return Promise.resolve(
+      layer.configuration.props.name === "Both"
+        ? both
+        : [feature("Other", "CCC")],
+    );
+  });
+  jest.spyOn(Overlay.prototype, "getRect").mockReturnValue([0, 0, 10, 10]);
+  render(
+    createLoadedComponent({
+      children: (
+        <MapContextProvider>
+          <RepeatClickHarness
+            layers={[withTabs("Both"), withTabs("Other")]}
+            mapRef={{ current: null }}
+          />
+        </MapContextProvider>
+      ),
+    }),
+  );
+  await screen.findByRole("dialog");
+  const pagination = () =>
+    screen.getByTestId("popup-modal-carousel-pagination");
+  await waitFor(() => expect(pagination()).toHaveTextContent("1 / 3"));
+  fireEvent.click(screen.getByTestId("popup-modal-carousel-next"));
+  await waitFor(() => expect(pagination()).toHaveTextContent("2 / 3"));
+  fireEvent.click(screen.getByRole("tab", { name: "Second tab" }));
+
+  // The second of the new features is the other layer's.
+  fireEvent.click(screen.getByText("click again"));
+  await waitFor(() => expect(pagination()).toHaveTextContent("1 / 2"));
+
+  expect(screen.getByRole("tab", { name: "Second tab" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+});

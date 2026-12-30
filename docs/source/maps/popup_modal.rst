@@ -72,6 +72,22 @@ The visualizations inside the modal are configured in a sub-dashboard editor rea
 4. Wire each visualization's arguments to the clicked feature using ``${feature.<attribute_name>}`` (see the next section).
 5. Click **Save** to persist the popup layout back onto the map layer. Click **Cancel** to discard changes made in the sub-editor.
 
+Splitting the layout into tabs
+------------------------------
+
+A popup with more visualizations than fit comfortably can be split into tabs, each with its own layout. In the popup layout editor:
+
+    - Click **Add Tab** to add a tab. The tab bar appears once there are two, and its **+** adds more.
+    - Click a tab to open it. **Add Visualization** adds to the open tab.
+    - Click the open tab's name to rename it, and press **Enter**.
+    - Drag a tab to reorder it.
+    - Click the **x** on a tab to delete it, along with its visualizations.
+    - To move a visualization, open its menu and pick a tab under **Move to Tab**. It keeps its settings.
+
+A popup with one tab shows no tab bar.
+
+A variable input can be used by visualizations on any tab. To have the same input, such as a date range, on several tabs, add one to each with the same variable names and settings; changing one changes them all. Renaming an input updates the visualizations on its own tab only, so update any on the other tabs by hand.
+
 .. note::
     The popup layout editor has its own save/cancel boundary. Saving the popup layout does not save the host dashboard — you still need to save the dashboard when you're done editing the map layer.
 
@@ -108,6 +124,8 @@ When a user clicks a feature on a layer that has the custom popup modal enabled:
     - The modal header displays the interpolated title and a close button (**×**).
     - The visualizations inside the modal load with ``feature.*`` resolved to the clicked feature's attributes.
     - The default attribute table popup also appears, anchored to the feature, when the layer shows fields on click. When it shows none on click, the click only opens the modal. See :ref:`attributes_and_popups_tab`.
+
+If the popup has tabs, it opens on the first, and each tab's visualizations load when it is first opened. The open tab stays open while you move between features of the same layer. Closing the modal, or moving to another layer's feature, starts again on the first tab.
 
 The underlying map remains pannable, zoomable, and clickable while the modal is open. Clicking a different feature replaces the active feature in the existing modal — a second modal is not stacked. Clicking on empty space on the map does not close or change the modal.
 

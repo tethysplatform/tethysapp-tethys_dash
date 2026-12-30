@@ -4088,6 +4088,44 @@ describe("MapLayerModal Popup pane (in-memory popup config)", () => {
     // that the editor's saved item flowed through to popupConfig).
     expect(addedItem).toHaveProperty("uuid");
   });
+
+  test.each([
+    ["an added tab", {}, "Add Popup Tab Button", ["Tab 1", "Tab 2"]],
+    // Its two tabs are down to one, which is saved without the key.
+    [
+      "no tabs once one is left",
+      { tabs: [{ id: "a", name: "Only" }] },
+      "Add Popup Visualization Button",
+      undefined,
+    ],
+  ])("saving the layout editor saves %s", async (_, saved, button, names) => {
+    const addMapLayer = jest.fn();
+    render(
+      <TestingComponent
+        showModal={true}
+        handleModalClose={jest.fn()}
+        addMapLayer={addMapLayer}
+        layerInfo={{
+          sourceProps: {
+            type: "ESRI Image and Map Service",
+            props: { url: "https://example.com" },
+          },
+          layerProps: { name: "Layer E" },
+          popupConfig: { mode: "modal", gridItems: [], ...saved },
+        }}
+      />,
+    );
+    fireEvent.click(await screen.findByText("Custom Modal Popup"));
+    fireEvent.click(await screen.findByLabelText("Edit Popup Layout Button"));
+    fireEvent.click(await screen.findByLabelText(button));
+    fireEvent.click(screen.getByLabelText("Save Popup Layout Editor"));
+    fireEvent.click(screen.getByLabelText("Create Layer Button"));
+
+    await waitFor(() => expect(addMapLayer).toHaveBeenCalledTimes(1));
+    const { popupConfig } = addMapLayer.mock.calls[0][0];
+    expect(popupConfig.tabs?.map(({ name }) => name)).toEqual(names);
+    expect("tabs" in popupConfig).toBe(names !== undefined);
+  });
 });
 
 describe("rekeyAttributeMapToLayer", () => {
