@@ -23,6 +23,7 @@ import {
 import ViewGroupProvider from "components/contexts/ViewGroupContext";
 import LinkedExtentProvider from "components/contexts/LinkedExtentContext";
 import {
+  hasVariableInputValue,
   toNumberOrEmpty,
   secretArgsBySource,
   secretPlaceKey,
@@ -104,6 +105,14 @@ function buildVariableInputSeeds(tabs) {
           }
         }
 
+        tabKeys.add(key);
+        // Variable Inputs that share a name start from the first one's value.
+        if (
+          seeds[key]?.variableOptionsSource &&
+          hasVariableInputValue(seeds[key].value)
+        ) {
+          continue;
+        }
         seeds[key] = {
           value,
           variableOptionsSource:
@@ -111,7 +120,6 @@ function buildVariableInputSeeds(tabs) {
               ? args.variable_options_source
               : null,
         };
-        tabKeys.add(key);
         if (dateFormat) {
           dateFormats[key] = dateFormat;
         }

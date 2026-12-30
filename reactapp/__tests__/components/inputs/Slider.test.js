@@ -1,5 +1,5 @@
 // Slider.test.jsx
-import { act } from "react";
+import { act, useState } from "react";
 import {
   render,
   screen,
@@ -3155,9 +3155,9 @@ describe("Array mode", () => {
     );
 
     await advanceTimers(100);
-    await waitFor(() => {
-      expect(handleChange).toHaveBeenCalledWith("url3");
-    });
+    expect(screen.getByLabelText("Display Value")).toHaveTextContent("3 / 3");
+    // It follows without publishing the value back.
+    expect(handleChange).not.toHaveBeenCalledWith("url3");
   });
 
   it("sets rawValue when variableInputValue is not in the array", async () => {
@@ -3257,9 +3257,9 @@ describe("Array mode", () => {
 
     await advanceTimers(100);
     // rawValue "url_new" is now at index 1 — slider should snap there
-    await waitFor(() => {
-      expect(handleChange).toHaveBeenCalledWith("url_new");
-    });
+    expect(screen.getByLabelText("Display Value")).toHaveTextContent(
+      /^2 \/ 3$/,
+    );
   });
 
   it("treats undefined values prop as empty array", async () => {
@@ -3934,5 +3934,123 @@ describe("Slider starting step and a kept value", () => {
     await waitFor(() =>
       expect(onChange).toHaveBeenCalledWith("06/06/2026 00:00"),
     );
+  });
+});
+
+describe("Two sliders of one variable", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  const TwoSliders = () => {
+    const [values, setValues] = useState({});
+    return (
+      <VariableInputsContext.Provider
+        value={{ variableInputDateFormats: {}, variableInputValues: values }}
+      >
+        <GridItemContext.Provider value={{ gridItemArgsString: "{}" }}>
+          {["a", "b"].map((key) => (
+            <Slider
+              key={key}
+              variable_name="Frame"
+              label="Frame"
+              step={1}
+              min={0}
+              max={4}
+              initialValue={0}
+              outputFormat="{{n}}"
+              dataType="Number"
+              speeds={[{ label: "Fast", value: 100 }]}
+              onChange={(value) => setValues({ Frame: value })}
+            />
+          ))}
+          <p data-testid="variable">{values.Frame}</p>
+          <button onClick={() => setValues({ Frame: "3.3" })}>
+            set between steps
+          </button>
+        </GridItemContext.Provider>
+      </VariableInputsContext.Provider>
+    );
+  };
+  const click = (label, index) =>
+    fireEvent.click(screen.getAllByLabelText(label)[index]);
+  // Both sliders' values, then the variable's.
+  const shown = () => [
+    ...screen.getAllByLabelText("Display Value").map((e) => e.textContent),
+    screen.getByTestId("variable").textContent,
+  ];
+  const renderSettled = async () => {
+    render(<TwoSliders />);
+    await advanceTimers(400);
+    expect(shown()).toEqual(["0", "0", "0"]);
+  };
+  // One tick at a time, as each is published before the next.
+  const playFor = async (ticks) => {
+    for (let i = 0; i < ticks; i++) await advanceTimers(100);
+    await advanceTimers(10);
+  };
+
+  it("keeps the second in step with playback, back to where it started", async () => {
+    await renderSettled();
+    click("play", 0);
+    await playFor(3);
+    expect(shown()).toEqual(["3", "3", "3"]);
+
+    await playFor(2);
+    click("stop", 0);
+    await advanceTimers(400);
+
+    expect(shown()).toEqual(["0", "0", "0"]);
+  });
+
+  it("publishes a move back made right after following the other", async () => {
+    await renderSettled();
+    click("go to last", 0);
+    await advanceTimers(310);
+    expect(shown()).toEqual(["4", "4", "4"]);
+
+    click("go to first", 1);
+    await advanceTimers(400);
+
+    expect(shown()).toEqual(["0", "0", "0"]);
+  });
+
+  it("publishes a move back to the last step after the other moved the variable", async () => {
+    await renderSettled();
+    click("go to last", 1);
+    await advanceTimers(200);
+    click("next step", 0);
+    await advanceTimers(200);
+    click("go to first", 0);
+    await advanceTimers(400);
+
+    expect(shown()).toEqual(["0", "0", "0"]);
+  });
+
+  it("publishes the step it was on once the variable is between steps", async () => {
+    await renderSettled();
+    click("go to last", 0);
+    await advanceTimers(400);
+    fireEvent.click(screen.getByText("set between steps"));
+    expect(shown()[0]).toBe("3.3 (custom)");
+
+    click("next step", 0);
+    await advanceTimers(400);
+
+    expect(shown()).toEqual(["4", "4", "4"]);
+  });
+
+  it("lets the second stop the first's playback", async () => {
+    await renderSettled();
+    click("play", 0);
+    await playFor(2);
+
+    click("next step", 1);
+    await playFor(10);
+
+    expect(shown()).toEqual(["3", "3", "3"]);
+    expect(screen.getAllByLabelText("play")).toHaveLength(2);
   });
 });

@@ -27,9 +27,16 @@ import MapContextProvider, {
 } from "components/contexts/MapContext";
 import {
   findVisualizationBySource,
+  hasVariableInputValue,
   secretArgNames,
   updateObjectWithVariableInputs,
 } from "components/visualizations/utilities";
+import {
+  collectVariableInputArgs,
+  findConflictingName,
+  getAllVariableInputNames,
+  publishedNames,
+} from "components/visualizations/sharedVariableInputs";
 import { parseVariableToken } from "components/visualizations/variableTokens";
 import { argsAsSaved } from "components/modals/utilities";
 import {
@@ -81,36 +88,35 @@ const StyledVizCol = styled(Col)`
   overflow-y: auto;
 `;
 
-export function getAllVariableInputNames(args) {
-  let variableInputs = {};
-  variableInputs.default = args.variable_name;
-
-  const variableMetadata = args["variable_options_source.metadata"];
-  if (variableMetadata) {
-    const metadataVariables = Object.entries(variableMetadata).filter(
-      ([key, _]) => key.toLowerCase().includes("variable"),
-    );
-    for (const [key, value] of metadataVariables) {
-      variableInputs[key] = value;
-    }
-  }
-
-  return variableInputs;
-}
-
+/**
+ * Carries a Variable Input's edit to the rest of its tab or popup layout:
+ * references to a name it gave up follow it to the new one, and the variables
+ * it publishes take its new values.
+ *
+ * Other inputs may share its names. `neighbours` are the args of those on the
+ * same tab or popup layout itself, `others` of every one on the dashboard. A name a
+ * neighbour still publishes keeps its references, one anything still publishes
+ * keeps its value, and an input that takes up a name already in use takes up
+ * its value too.
+ */
 export function updateVariableInputs(
   oldArgs,
   newArgs,
   updatedGridItems,
   variableInputValues,
   setVariableInputValues,
+  { neighbours = [], others = [] } = {},
 ) {
+  const neighbourNames = publishedNames(neighbours);
+  const otherNames = publishedNames(others);
   const oldVariableInputNames = getAllVariableInputNames(oldArgs);
   const newVariableInputNames = getAllVariableInputNames(newArgs);
   // Old name -> its key, the first key winning where two share a name.
   const keyByOldName = new Map();
   for (const [varKey, varName] of Object.entries(oldVariableInputNames)) {
-    if (!keyByOldName.has(varName)) keyByOldName.set(varName, varKey);
+    if (!keyByOldName.has(varName) && !neighbourNames.has(varName)) {
+      keyByOldName.set(varName, varKey);
+    }
   }
 
   // Rewrite every reference to an old name in one pass, keeping any transform
@@ -161,7 +167,7 @@ export function updateVariableInputs(
     };
   }
   for (const varName in oldVariableInputValues) {
-    delete variableInputValues[varName];
+    if (!otherNames.has(varName)) delete variableInputValues[varName];
   }
 
   let newVariableInputValues = {
@@ -173,8 +179,15 @@ export function updateVariableInputs(
       ...newArgs.initial_value,
     };
   }
+  const ownedNames = Object.values(oldVariableInputNames);
   for (const varName in newVariableInputValues) {
-    variableInputValues[varName] = newVariableInputValues[varName];
+    const takesUpValue =
+      otherNames.has(varName) &&
+      !ownedNames.includes(varName) &&
+      hasVariableInputValue(variableInputValues[varName]);
+    if (!takesUpValue) {
+      variableInputValues[varName] = newVariableInputValues[varName];
+    }
   }
   setVariableInputValues(variableInputValues);
 
@@ -198,8 +211,14 @@ export function DataViewerContent({
   const { visualizations } = useContext(AppContext);
   const { discardPendingSecrets } = useContext(LayoutContext);
   const discardSecretsEntered = useDiscardSecretsEntered();
-  const { tabs, activeTabId, getActiveTab, updateTab, updateTabs } =
-    useContext(TabContext);
+  const {
+    tabs,
+    activeTabId,
+    getActiveTab,
+    updateTab,
+    updateTabs,
+    outsideGridItems,
+  } = useContext(TabContext);
   // --- Initialization logic for visualization states ---
   let initialSelectedVizTypeOption = findVisualizationBySource(
     visualizations,
@@ -320,6 +339,10 @@ export function DataViewerContent({
     if (selectedVizTypeOption !== null) {
       let newVariableInputNames = {};
       let oldVariableInputNames = {};
+      // The other Variable Inputs on this tab or popup layout, and on the
+      // whole dashboard, any of which may share this one's name.
+      let neighbours = [];
+      let others = [];
       if (selectedVizTypeOption.source === "Variable Input") {
         newVariableInputNames = Object.values(
           getAllVariableInputNames(vizInputsValues),
@@ -344,11 +367,43 @@ export function DataViewerContent({
           return;
         }
 
+        const activeTab = getActiveTab();
+        const siblings = activeTab.gridItems.filter(
+          (_, index) => index !== gridItemIndex,
+        );
+        // Not those in popups its maps open: this tab's references follow the
+        // inputs on the tab itself.
+        neighbours = collectVariableInputArgs(
+          siblings.filter(({ source }) => source === "Variable Input"),
+        );
+        others = collectVariableInputArgs([
+          ...siblings,
+          ...tabs
+            .filter((tab) => tab.id !== activeTab.id)
+            .flatMap((tab) => tab.gridItems),
+          ...(outsideGridItems ?? []),
+        ]);
+        const conflictingName = findConflictingName(
+          vizInputsValues,
+          JSON.parse(gridItemArgsString),
+          others,
+        );
+        if (conflictingName !== undefined) {
+          setAlertMessage(
+            `${conflictingName} is already used by another variable input with different settings. ` +
+              "Variable inputs can share a name only if they have the same type, the same format or slider steps, and the same start and end variable names.",
+          );
+          setShowAlert(true);
+          return;
+        }
+
+        const sharedNames = publishedNames(others);
         const variableInputSource = vizInputsValues.variable_options_source;
 
         for (const variableInputName of newVariableInputNames) {
           if (
             variableInputName in variableInputValues &&
+            !sharedNames.has(variableInputName) &&
             !oldVariableInputNames.includes(variableInputName)
           ) {
             setAlertMessage(
@@ -421,6 +476,7 @@ export function DataViewerContent({
             updatedGridItems,
             variableInputValues,
             setVariableInputValues,
+            { neighbours, others },
           );
         }
 
