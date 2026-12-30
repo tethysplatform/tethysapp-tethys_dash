@@ -2789,3 +2789,52 @@ test("DashboardLoader moves Annotations layers into their map's settings on load
     annotations: [{ name: "Callouts", defaults: {}, items: [] }],
   });
 });
+
+test.each([
+  ["the first input's default", "first", "first"],
+  ["the next one's when the first has none", "", "second"],
+])(
+  "variable inputs that share a name start from %s",
+  async (_, first, start) => {
+    const input = (uuid, initialValue) => ({
+      ...JSON.parse(JSON.stringify(mockedMapBase)),
+      uuid,
+      source: "Variable Input",
+      args_string: JSON.stringify({
+        variable_name: "Station",
+        variable_options_source: "text",
+        initial_value: initialValue,
+      }),
+    });
+    const dashboard = {
+      ...JSON.parse(JSON.stringify(userDashboard)),
+      tabs: [
+        { id: 1, name: "Tab 1", gridItems: [input("a", first)] },
+        { id: 2, name: "Tab 2", gridItems: [input("b", "second")] },
+      ],
+    };
+    jest
+      .spyOn(appAPI, "getDashboard")
+      .mockResolvedValue({ success: true, dashboard });
+
+    render(
+      <AvailableDashboardsContext.Provider
+        value={{ updateDashboard: jest.fn() }}
+      >
+        <DashboardLoader {...dashboard}>
+          <TestingComponent
+            TabID={1}
+            updatedTabProperties={{ gridItems: [] }}
+          />
+        </DashboardLoader>
+      </AvailableDashboardsContext.Provider>,
+    );
+    const values = await screen.findByTestId("input-variables");
+    expect(values).toHaveTextContent(JSON.stringify({ Station: start }));
+
+    // Deleting one leaves the variable to the other.
+    await userEvent.click(screen.getByTestId("updatedTabButton"));
+    expect(values).toHaveTextContent(JSON.stringify({ Station: start }));
+    jest.restoreAllMocks();
+  },
+);

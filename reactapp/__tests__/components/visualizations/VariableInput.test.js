@@ -2145,3 +2145,129 @@ describe("A value changed before the input mounts again", () => {
     expect(box).toHaveValue("saved");
   });
 });
+
+describe("Inputs that share a name", () => {
+  // eslint-disable-next-line react/prop-types -- a test stand-in.
+  const Shared = ({ item, initialValue, name }) => {
+    // eslint-disable-next-line react/prop-types -- a test stand-in.
+    const args = JSON.parse(item.args_string);
+    return (
+      <GridItemContext.Provider
+        // eslint-disable-next-line react/prop-types -- a test stand-in.
+        value={{ gridItemArgsString: item.args_string }}
+      >
+        <VariableInput
+          variable_name={name ?? args.variable_name}
+          initial_value={initialValue ?? args.initial_value}
+          variable_options_source={args.variable_options_source}
+          metadata={args["variable_options_source.metadata"]}
+          onChange={() => {}}
+        />
+      </GridItemContext.Provider>
+    );
+  };
+  const tree = (item, children) => {
+    const dashboard = JSON.parse(JSON.stringify(userDashboard));
+    dashboard.tabs[0].gridItems = [item];
+    return createLoadedComponent({
+      children: (
+        <>
+          {children}
+          <InputVariablePComponent />
+        </>
+      ),
+      options: {
+        initialDashboard: dashboard,
+        dashboards: { dashboards: [dashboard] },
+      },
+    });
+  };
+  const published = () =>
+    JSON.parse(screen.getByTestId("input-variables").textContent);
+
+  it("shows a date range picked in the other", async () => {
+    render(
+      tree(
+        mockedDateRangeVariable,
+        <>
+          <Shared item={mockedDateRangeVariable} />
+          <Shared
+            item={mockedDateRangeVariable}
+            initialValue={{ "Start Date": "now-6M", "End Date": "now" }}
+          />
+        </>,
+      ),
+    );
+    const boxes = await screen.findAllByRole("textbox");
+    // The second starts from the variable's value, not its own default.
+    expect(boxes[2]).toHaveValue(boxes[0].value);
+    expect(published()["Start Date"]).toBe("01/14/2026T00:00");
+
+    fireEvent.change(boxes[2], { target: { value: "now-7D" } });
+    await userEvent.click(
+      screen.getAllByLabelText("Refresh variable input")[1],
+    );
+
+    await waitFor(() =>
+      expect(screen.getAllByRole("textbox")[0]).toHaveValue("now-7D"),
+    );
+    expect(published()["Start Date"]).toBe("now-7D");
+  });
+
+  it("moves both sliders, single or range", async () => {
+    const range = JSON.parse(JSON.stringify(mockedSliderVariable));
+    const rangeArgs = JSON.parse(range.args_string);
+    rangeArgs.initial_value = "10,20";
+    Object.assign(rangeArgs["variable_options_source.metadata"], {
+      rangeMode: true,
+      initialRange: [10, 20],
+    });
+    range.args_string = JSON.stringify(rangeArgs);
+
+    for (const [item, end] of [
+      [mockedSliderVariable, "100"],
+      [range, "90 - 100"],
+    ]) {
+      const { unmount } = render(
+        tree(
+          item,
+          <>
+            <Shared item={item} />
+            <Shared item={item} />
+          </>,
+        ),
+      );
+      const last = await screen.findAllByLabelText("go to last");
+      await userEvent.click(last[0]);
+
+      await waitFor(() =>
+        expect(screen.getAllByLabelText("Display Value")[1]).toHaveTextContent(
+          end,
+        ),
+      );
+      expect(screen.getAllByLabelText("Display Value")[0]).toHaveTextContent(
+        end,
+      );
+      unmount();
+    }
+  });
+
+  it("takes up the value of a variable it is renamed to", async () => {
+    const station = JSON.parse(JSON.stringify(mockedTextVariable));
+    station.args_string = JSON.stringify({
+      ...JSON.parse(station.args_string),
+      initial_value: "current",
+    });
+    const renamable = (name) =>
+      tree(station, <Shared item={station} name={name} initialValue="mine" />);
+    const { rerender } = render(renamable("Other"));
+    expect(await screen.findByRole("textbox")).toHaveValue("mine");
+
+    rerender(renamable("Test Variable"));
+
+    await waitFor(() =>
+      expect(screen.getByRole("textbox")).toHaveValue("current"),
+    );
+    expect(published()["Test Variable"]).toBe("current");
+  });
+});

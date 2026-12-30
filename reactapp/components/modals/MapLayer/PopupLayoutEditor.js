@@ -201,6 +201,7 @@ const PopupLayoutEditor = ({
   popupConfig,
   onSave,
   layerName,
+  outsideGridItems,
 }) => {
   const [localGridItems, setLocalGridItems] = useState(
     () => popupConfig?.gridItems ?? [],
@@ -312,6 +313,7 @@ const PopupLayoutEditor = ({
       deleteTab: noop,
       reorderTabs: noop,
       resetTabs: noop,
+      outsideGridItems,
       getActiveTab: () => ({
         id: POPUP_TAB_ID,
         name: "popup",
@@ -323,7 +325,7 @@ const PopupLayoutEditor = ({
         gridItems: localGridItems,
       }),
     };
-  }, [localGridItems]);
+  }, [localGridItems, outsideGridItems]);
 
   // Always editing inside the sub-editor regardless of host edit mode (R12).
   const editingContextValue = useMemo(
@@ -488,9 +490,14 @@ PopupLayoutEditor.propTypes = {
   }),
   onSave: PropTypes.func.isRequired,
   layerName: PropTypes.string,
+  // The dashboard's grid items outside this popup layout, with unsaved edits,
+  // so its variable inputs are checked against the names used there.
+  // eslint-disable-next-line react/forbid-prop-types
+  outsideGridItems: PropTypes.array,
 };
 
 PopupLayoutEditor.defaultProps = {
+  outsideGridItems: undefined,
   popupConfig: null,
   layerName: null,
 };

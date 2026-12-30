@@ -83,17 +83,18 @@ const VariableInput = ({
   const isPluginVariableInput =
     gridItemSource !== undefined && gridItemSource !== "Variable Input";
 
-  // Decided once, as the input mounts: whether its variable already holds a
-  // value someone changed it to -- in a popup that has since been reopened,
-  // or moved on to another of its features -- which the input then takes up
-  // rather than resetting. That is a value of the kind the input publishes
+  // Whether the variable already holds a value someone changed it to -- in a
+  // popup that has since been reopened, or moved on to another of its
+  // features, or through another input that shares its name -- which the input
+  // then takes up rather than resetting. Asked as the input mounts and when it
+  // is given another name. That is a value of the kind the input publishes
   // (a date range publishes its start and end together as a plain object,
   // every other input a single value, a picked date among them) and not the
   // one the input is saved with, which it would publish anyway. In the data
   // viewer the input shows what it is saved with. A plugin's input never
   // keeps one: it mounts again on every refetch with the value the plugin
   // just worked out, which a different held value does not override.
-  const [keepsCurrentValue] = useState(() => {
+  const holdsChangedValue = () => {
     if (inDataViewerMode || isPluginVariableInput) return false;
     const current = variableInputValues?.[variable_name];
     if (!hasVariableInputValue(current)) return false;
@@ -106,7 +107,8 @@ const VariableInput = ({
       current,
       normalizeVariableInputValue({ variable_options_source, initial_value }),
     );
-  });
+  };
+  const [keepsCurrentValue] = useState(holdsChangedValue);
 
   // Initialize updatedMetadata when metadata or variableInputValues change
   useEffect(() => {
@@ -179,13 +181,19 @@ const VariableInput = ({
   );
 
   // Whether this run of the effect below is its first, the mount; later runs
-  // follow a change to the input's own settings, which always republish.
+  // follow a change to the input's own settings, which republish unless it was
+  // given the name of a variable that holds a value already.
   const mountedRef = useRef(false);
+  const publishedNameRef = useRef(variable_name);
 
   useEffect(() => {
     setLabel(variable_name);
-    const keepCurrent = keepsCurrentValue && !mountedRef.current;
+    const renamed = publishedNameRef.current !== variable_name;
+    const keepCurrent = mountedRef.current
+      ? renamed && holdsChangedValue()
+      : keepsCurrentValue;
     mountedRef.current = true;
+    publishedNameRef.current = variable_name;
     if (variable_options_source) {
       let initialVariableValue = keepCurrent
         ? variableInputValues[variable_name]

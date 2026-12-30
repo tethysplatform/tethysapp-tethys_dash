@@ -60,6 +60,18 @@ To connect variable inputs, perform the following:
             .. image:: ../images/variable_input_usage_text.png
                 :align: center
 
+Using the Same Variable in Several Places
+-----------------------------------------
+
+Several variable inputs can have the same name, for example one on each of two tabs, or one in each layer's popup.
+They control one variable: changing any of them changes the others and every visualization connected to it.
+
+- Inputs that share a name must have the same type. Dates must also have the same date format, date ranges the same start and end variable names, and sliders the same steps, output format and single or range setting. Other settings, such as the default or a dropdown's choices, can differ.
+- To change one of those settings on inputs that already share a name, give one of them another name first, change both, and then change the name back.
+- Changing the variable from another input stops a slider that is playing it.
+- The dashboard starts with the default of the first of them, in tab order. Among inputs that are only in popups, the first popup opened sets the value.
+- Renaming one of them leaves the others as they are. The visualizations on its tab or in its popup follow the new name, unless another input there still has the old one.
+
 Using Part of a Value
 ---------------------
 

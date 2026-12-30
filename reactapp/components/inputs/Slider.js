@@ -625,33 +625,56 @@ const Slider = ({
     setVariableInputSliderMeta,
   ]);
 
-  // Track index/indices. A slider keeping its variable's value starts at that
-  // value's step -- each end's, on a range slider -- when it falls on one. A
-  // value between steps is shown as it is (rawValue, below), over the step
-  // the slider would otherwise start at.
-  const [currentIdx, setCurrentIdx] = useState(() => {
-    const held = keepValue ? variableInputValues?.[variable_name] : undefined;
-    if (hasValue(held)) {
-      const parts = rangeMode ? String(held).split(",") : [String(held)];
-      const indices = parts.map((part) =>
-        values.findIndex((v) =>
-          isArrayType
-            ? v === part
-            : valuesEqual(part, formatValue(v, outputFormat, isDateType)),
-        ),
-      );
-      if (indices.length === (rangeMode ? 2 : 1) && !indices.includes(-1)) {
-        return rangeMode ? indices : indices[0];
-      }
-    }
-    return getInitialIndices(
-      values,
-      initialValue,
-      initialRange,
-      rangeMode,
-      dataType,
+  // The step a variable's value falls on -- each end's, on a range slider --
+  // or null when it is between steps.
+  const indexOfValue = (value) => {
+    const parts = rangeMode ? String(value).split(",") : [String(value)];
+    const indices = parts.map((part) =>
+      values.findIndex((v) =>
+        isArrayType
+          ? v === part
+          : valuesEqual(part, formatValue(v, outputFormat, isDateType)),
+      ),
     );
+    if (indices.length !== (rangeMode ? 2 : 1) || indices.includes(-1)) {
+      return null;
+    }
+    return rangeMode ? indices : indices[0];
+  };
+
+  // Track index/indices. A slider keeping its variable's value starts at that
+  // value's step when it falls on one. A value between steps is shown as it is
+  // (rawValue, below), over the step the slider would otherwise start at.
+  // `move` counts the viewer's moves, so one back to the step last published
+  // still counts as a move.
+  const [selection, setSelection] = useState(() => {
+    const held = keepValue ? variableInputValues?.[variable_name] : undefined;
+    const heldIdx = hasValue(held) ? indexOfValue(held) : null;
+    return {
+      idx:
+        heldIdx ??
+        getInitialIndices(
+          values,
+          initialValue,
+          initialRange,
+          rangeMode,
+          dataType,
+        ),
+      move: 0,
+    };
   });
+  const currentIdx = selection.idx;
+  const setCurrentIdx = (next) =>
+    setSelection((prev) => {
+      const idx = typeof next === "function" ? next(prev.idx) : next;
+      return idx === prev.idx ? prev : { ...prev, idx };
+    });
+  // Whether the viewer's last move has yet to be published.
+  const movePendingRef = useRef(false);
+  const moveTo = (idx) => {
+    movePendingRef.current = true;
+    setSelection((prev) => ({ idx, move: prev.move + 1 }));
+  };
 
   // The selection at an index, as the slider publishes it, and as a key: its
   // steps before formatting, with the format. The slider publishes only when
@@ -676,6 +699,9 @@ const Slider = ({
     lastPublishedRef.current = keepValue ? selectionKeyAt(currentIdx) : null;
   }
 
+  // The variable's value as this slider last published or followed it.
+  const lastValueRef = useRef(null);
+
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(
     speeds.length > 0 ? speeds[0].value : 1000,
@@ -690,7 +716,8 @@ const Slider = ({
   // a separate immediate path) means that on stop currentIdx is already stable,
   // so debouncedCurrentIdx equals it with no backward flicker.
   const effectiveDebounce = playing ? 0 : debounceDelay;
-  const debouncedCurrentIdx = useDebounce(currentIdx, effectiveDebounce);
+  const debouncedSelection = useDebounce(selection, effectiveDebounce);
+  const debouncedCurrentIdx = debouncedSelection.idx;
   const intervalRef = useRef(null);
   // The settings the slider last started from. Seeded with the steps it
   // mounts with, so mounting does not reset it over a value it keeps.
@@ -704,47 +731,35 @@ const Slider = ({
   });
 
   useEffect(() => {
-    let sliderVariableValue = variableInputValues[variable_name];
-    if (!sliderVariableValue) return;
-    sliderVariableValue = sliderVariableValue.toString();
+    const held = variableInputValues[variable_name];
+    if (!held) return;
+    const text = held.toString();
+    // A value that was between steps may fall on one now, if they changed.
+    const isNew = text !== lastValueRef.current;
+    if (!isNew && rawValue === null) return;
+    lastValueRef.current = text;
 
-    if (isArrayType) {
-      // Array mode: use strict equality, bypass formatValue entirely
-      const currentValue = values[debouncedCurrentIdx];
-      const idx = values.findIndex((v) => v === sliderVariableValue);
-      if (idx === -1) {
-        setRawValue(sliderVariableValue);
-      } else {
-        setRawValue(null);
-        if (sliderVariableValue !== currentValue) {
-          setCurrentIdx(idx);
-        }
-      }
-    } else {
-      const currentValue = formatValue(
-        values[debouncedCurrentIdx],
-        outputFormat,
-        isDateType,
-      );
-      // Find the index of the sliderVariableValue in values
-      const idx = values.findIndex((v) =>
-        valuesEqual(
-          sliderVariableValue,
-          formatValue(v, outputFormat, isDateType),
-        ),
-      );
-      if (idx === -1) {
-        // Value does not align with an index, store as rawValue
-        setRawValue(sliderVariableValue);
-      } else {
-        setRawValue(null);
-        if (!valuesEqual(sliderVariableValue, currentValue)) {
-          setCurrentIdx(idx);
-        }
-      }
+    // Another control changed the variable. Playback would only move it on
+    // again, and on a hidden tab nobody could stop it.
+    if (isNew) setPlaying(false);
+    const idx = indexOfValue(text);
+    if (idx === null) {
+      // Value does not align with an index, store as rawValue
+      setRawValue(text);
+      return;
     }
+    setRawValue(null);
+    // A move the viewer is still making wins, and is published when it settles.
+    if (movePendingRef.current || outputAt(idx) === outputAt(currentIdx)) {
+      return;
+    }
+    // Nothing to publish: publishing it back after the debounce would undo
+    // whatever that control -- a second slider playing this variable -- did
+    // since.
+    lastPublishedRef.current = selectionKeyAt(idx);
+    setCurrentIdx(idx);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [variableInputValues]);
+  }, [variableInputValues, variable_name]);
 
   // Update speed if speeds prop changes
   useEffect(() => {
@@ -815,13 +830,22 @@ const Slider = ({
     ) {
       return;
     }
+    const settledMove =
+      movePendingRef.current && debouncedSelection === selection;
+    if (settledMove) movePendingRef.current = false;
     const key = selectionKeyAt(debouncedCurrentIdx);
-    if (key === lastPublishedRef.current) return;
+    const output = outputAt(debouncedCurrentIdx);
+    // The viewer moved back to the step last published, but the variable has
+    // been changed since.
+    const movedBack = settledMove && String(output) !== lastValueRef.current;
+    if (key === lastPublishedRef.current && !movedBack) return;
     lastPublishedRef.current = key;
-    onChange(outputAt(debouncedCurrentIdx));
+    lastValueRef.current = String(output);
+    setRawValue(null);
+    onChange(output);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    debouncedCurrentIdx,
+    debouncedSelection,
     outputFormat,
     rangeMode,
     isDateType,
@@ -868,9 +892,9 @@ const Slider = ({
 
   const onRangeChange = (val) => {
     if (rangeMode) {
-      setCurrentIdx([val[0], val[1]]);
+      moveTo([val[0], val[1]]);
     } else {
-      setCurrentIdx(val);
+      moveTo(val);
     }
   };
 
@@ -879,9 +903,9 @@ const Slider = ({
       let rangeSize = 1;
       rangeSize = currentIdx[1] - currentIdx[0];
       rangeSize = Math.max(1, Math.min(rangeSize, values.length - 1));
-      setCurrentIdx([0, rangeSize]);
+      moveTo([0, rangeSize]);
     } else {
-      setCurrentIdx(0);
+      moveTo(0);
     }
   };
 
@@ -890,9 +914,9 @@ const Slider = ({
       let rangeSize = 1;
       rangeSize = currentIdx[1] - currentIdx[0];
       rangeSize = Math.max(1, Math.min(rangeSize, values.length - 1));
-      setCurrentIdx([values.length - 1 - rangeSize, values.length - 1]);
+      moveTo([values.length - 1 - rangeSize, values.length - 1]);
     } else {
-      setCurrentIdx(values.length - 1);
+      moveTo(values.length - 1);
     }
   };
 
@@ -954,11 +978,11 @@ const Slider = ({
       let [start] = currentIdx;
       let newStart = Math.max(0, start - 1);
       let newEnd = Math.min(values.length - 1, newStart + rangeSize);
-      setCurrentIdx([newStart, newEnd]);
+      moveTo([newStart, newEnd]);
     } else {
       const anchor = getStepAnchorRef.current();
       const base = anchor !== null ? anchor : currentIdx;
-      setCurrentIdx(Math.max(0, base - 1));
+      moveTo(Math.max(0, base - 1));
     }
   };
 
@@ -970,11 +994,11 @@ const Slider = ({
       let [start] = currentIdx;
       let newStart = Math.min(values.length - 1 - rangeSize, start + 1);
       let newEnd = Math.min(values.length - 1, newStart + rangeSize);
-      setCurrentIdx([newStart, newEnd]);
+      moveTo([newStart, newEnd]);
     } else {
       const anchor = getStepAnchorRef.current();
       const base = anchor !== null ? anchor : currentIdx;
-      setCurrentIdx(Math.min(values.length - 1, base + 1));
+      moveTo(Math.min(values.length - 1, base + 1));
     }
   };
 

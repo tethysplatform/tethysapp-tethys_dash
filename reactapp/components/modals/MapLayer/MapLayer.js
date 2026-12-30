@@ -311,6 +311,8 @@ const MapLayerModal = ({
   handleModalClose,
   addMapLayer,
   layerInfo,
+  mapLayers,
+  existingLayerOriginalName,
   visualizationRef,
   mapExtent,
 }) => {
@@ -395,8 +397,31 @@ const MapLayerModal = ({
   // through context. Feature references inside a popup resolve against the
   // feature that opened it, so a per-feature label there has no coherent
   // meaning and the tab is hidden rather than silently mis-resolving.
-  const activeTabId = useContext(TabContext)?.activeTabId;
+  const tabContext = useContext(TabContext);
+  const activeTabId = tabContext?.activeTabId;
   const inPopupLayout = activeTabId === POPUP_TAB_ID;
+  // Everything on the dashboard but this layer's own popup layout, which its
+  // editor holds. The map's layers are the ones being edited: the map's own
+  // grid item has only those last saved.
+  const outsideGridItems = useMemo(
+    () => [
+      ...(tabContext?.tabs ?? [])
+        .flatMap((tab) => tab.gridItems ?? [])
+        .filter((gridItem) => gridItem.uuid !== gridItemUUID),
+      ...(tabContext?.outsideGridItems ?? []),
+      {
+        source: "Map",
+        args_string: JSON.stringify({
+          layers: (mapLayers ?? []).filter(
+            (layer) =>
+              layer.configuration?.props?.name !==
+              existingLayerOriginalName?.current,
+          ),
+        }),
+      },
+    ],
+    [tabContext, gridItemUUID, mapLayers, existingLayerOriginalName],
+  );
   // Whether the layer saves as a dynamic plugin layer -- the one test saveLayer
   // uses, so the Layer tab offers Zoom To Layer On Change on every layer the
   // runtime fetcher will read, whatever its type. Read from the picked
@@ -1278,6 +1303,7 @@ const MapLayerModal = ({
             setShowLayoutEditor(false);
           }}
           layerName={layerProps?.name}
+          outsideGridItems={outsideGridItems}
         />
       )}
     </>
