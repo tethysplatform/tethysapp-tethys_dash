@@ -11,6 +11,7 @@ import RGL, { Responsive } from "react-grid-layout";
 import keepWidthWhenHidden from "components/dashboard/keepWidthWhenHidden";
 import { readPx } from "components/layout/headerMode";
 import {
+  AppContext,
   LayoutContext,
   EditingContext,
   DisabledEditingMovementContext,
@@ -22,6 +23,7 @@ import PropTypes from "prop-types";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import { valuesEqual } from "components/modals/utilities";
+import { findSelectOptionByValue } from "components/visualizations/utilities";
 import { GRID_DRAG_CANCEL_CLASS } from "components/dashboard/gridDragCancel";
 
 const StaticGridLayout = keepWidthWhenHidden(RGL);
@@ -82,6 +84,16 @@ const DashboardLayout = ({
     allowOverlapProp !== undefined ? allowOverlapProp : unrestrictedPlacement;
   const { updateTab, tabs } = useContext(TabContext);
   const { isEditing } = useContext(EditingContext);
+  const { visualizations } = useContext(AppContext);
+
+  // A plugin's variable input sets its variable only once it has loaded. The
+  // dashboard loads those on every tab before it renders, but not a popup's, so
+  // in a popup they load whichever tab is open: a visualization on that tab may
+  // be waiting on one.
+  const loadsUnopened = (source) =>
+    tabId === "popup" &&
+    findSelectOptionByValue(visualizations, source, "source")?.type ===
+      "variable_input";
 
   // The main dashboard omits rowHeight and sizes rows to the content area;
   // popup/editor surfaces pass an explicit rowHeight and opt out.
@@ -307,7 +319,7 @@ const DashboardLayout = ({
           gridItemMetadataString: item.metadata_string,
           gridItemIndex: index,
           gridItemUUID: item.uuid,
-          shouldLoad: shouldLoad,
+          shouldLoad: shouldLoad || loadsUnopened(item.source),
           // Called by the item's menu as it opens and closes.
           setItemMenuOpen: (open) =>
             setMenuOpenKey((current) => {

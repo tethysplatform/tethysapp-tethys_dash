@@ -53,7 +53,8 @@ const DashboardItemDropdown = ({
   sendGridItembackward,
 }) => {
   const { unrestrictedPlacement } = useContext(LayoutContext);
-  const { getActiveTab } = useContext(TabContext);
+  // Only a popup layout's editor offers tabs to move a tile to.
+  const { getActiveTab, otherTabs, moveToTab } = useContext(TabContext);
   const [showMenu, setShowMenu] = useState(false);
   const { setItemMenuOpen } = useContext(GridItemContext) ?? {};
 
@@ -204,6 +205,20 @@ const DashboardItemDropdown = ({
             >
               Delete
             </Dropdown.Item>
+            {otherTabs?.length > 0 && (
+              <>
+                <Dropdown.Divider />
+                <Dropdown.Header>Move to Tab</Dropdown.Header>
+                {otherTabs.map((tab) => (
+                  <Dropdown.Item
+                    key={tab.id}
+                    onClick={() => moveToTab(gridItemIndex, tab.id)}
+                  >
+                    {tab.name}
+                  </Dropdown.Item>
+                ))}
+              </>
+            )}
           </Dropdown.Menu>,
           // Rendered outside the tile: a menu inside the tile shares its
           // stacking order and is hidden behind any tile painted over it, and

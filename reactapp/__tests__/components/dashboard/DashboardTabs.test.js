@@ -354,10 +354,15 @@ test("Dashboard Tabs, rename tab", async () => {
   await userEvent.click(tabTitle);
 
   const input = await screen.findByLabelText(`name-input-${tabID}`);
+  // A drag in the input selects its text rather than moving the tab.
+  // eslint-disable-next-line testing-library/no-node-access
+  expect(input.closest("[draggable]")).toHaveAttribute("draggable", "false");
   fireEvent.change(input, { target: { value: "Renamed Tab" } });
   fireEvent.blur(input);
 
   tabTitle = await screen.findByLabelText(`tab-title-${tabID}`);
+  // eslint-disable-next-line testing-library/no-node-access
+  expect(tabTitle.closest("[draggable]")).toHaveAttribute("draggable", "true");
   await waitFor(() => {
     expect(tabTitle).toHaveTextContent("Renamed Tab");
   });

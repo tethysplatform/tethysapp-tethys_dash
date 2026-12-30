@@ -1741,6 +1741,9 @@ const MapVisualization = ({
     }
     popupAnchorRef.current = coordinate;
     setPopupContent(newPopupContent);
+    // With the list, so the new one is never shown at the old one's index: for
+    // that moment the popup could be another layer's, and lose its open tab.
+    setActiveFeatureIndex(0);
     // A fresh click is a fresh gesture, so an earlier dismissal of either popup
     // no longer applies -- both may open again for whatever this click selects.
     setModalDismissed(false);
@@ -2184,8 +2187,11 @@ const MapVisualization = ({
             // layers' popupConfigs reuse the same gridItem `i` keys ("1",
             // "2", ...), so without a remount React reuses the embedded
             // visualization instances — and their last-fetched state — across
-            // layers with different popup layouts.
-            key={`${activeModalLayer?.configuration?.props?.name ?? ""}:${safeActiveFeatureIndex}`}
+            // layers with different popup layouts. The key is the layer alone,
+            // since the open tab carries over between one layer's features;
+            // `featureIndex` remounts what is inside.
+            key={activeModalLayer?.configuration?.props?.name ?? ""}
+            featureIndex={safeActiveFeatureIndex}
             feature={activeModalFeature}
             popupConfig={activeModalPopupConfig}
           />

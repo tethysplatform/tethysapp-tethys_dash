@@ -11,9 +11,20 @@ import {
   DisabledEditingMovementContext,
 } from "components/contexts/Contexts";
 import DashboardLayout from "components/dashboard/DashboardLayout";
+import EditableTabs, {
+  fillWithOpenTab,
+} from "components/dashboard/EditableTabs";
+import { readPx } from "components/layout/headerMode";
 import { POPUP_TAB_ID } from "components/map/viewGroup";
 import "components/modals/wideModal.css";
 import { deriveRowHeight } from "components/modals/PopupModal/PopupModalChrome";
+import {
+  maxGridItemI,
+  moveGridItem,
+  newTabName,
+  readPopupTabs,
+  writePopupTabs,
+} from "components/modals/PopupModal/popupTabs";
 import { useDiscardSecretsEntered } from "components/inputs/SecretInput";
 
 const DEFAULT_POSITION = {
@@ -45,6 +56,13 @@ const ChromeBar = styled.div`
   padding: 0 0.25rem 0.5rem;
   flex: 0 0 auto;
   flex-wrap: wrap;
+`;
+
+const AddButton = styled(Button)`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
 `;
 
 const DimensionsLabel = styled.span`
@@ -111,6 +129,7 @@ const PreviewBodyArea = styled.div`
   padding: ${PREVIEW_BODY_PADDING_Y}px 0;
   display: flex;
   flex-direction: column;
+  ${fillWithOpenTab}
 `;
 
 const GridContainer = styled.div`
@@ -169,11 +188,6 @@ function computePreviewDimensions({
 }
 
 export function buildNewGridItem(localGridItems) {
-  const maxGridItemI = localGridItems.reduce((acc, value) => {
-    const parsed = parseInt(value.i, 10);
-    return Number.isFinite(parsed) && parsed > acc ? parsed : acc;
-  }, 0);
-
   return {
     x: 0,
     y: 0,
@@ -184,7 +198,7 @@ export function buildNewGridItem(localGridItems) {
     metadata_string: JSON.stringify({ refreshRate: 0 }),
     uuid: uuidv4(),
     id: null,
-    i: `${maxGridItemI + 1}`,
+    i: `${maxGridItemI(localGridItems) + 1}`,
   };
 }
 
@@ -203,9 +217,12 @@ const PopupLayoutEditor = ({
   layerName,
   outsideGridItems,
 }) => {
-  const [localGridItems, setLocalGridItems] = useState(
-    () => popupConfig?.gridItems ?? [],
-  );
+  const [localTabs, setLocalTabs] = useState(() => readPopupTabs(popupConfig));
+  const [selectedTabId, setSelectedTabId] = useState(null);
+  // The first tab until another is picked, and once the one picked is deleted.
+  const openTab =
+    localTabs.find(({ id }) => id === selectedTabId) ?? localTabs[0];
+  const hasTabBar = localTabs.length > 1;
   // The popup tiles' secrets entered and kept in their own editors are part
   // of this layout's edit.
   const discardSecretsEntered = useDiscardSecretsEntered();
@@ -216,7 +233,8 @@ const PopupLayoutEditor = ({
   // edits, and the [show] gate is what we actually want.
   useEffect(() => {
     if (show) {
-      setLocalGridItems(popupConfig?.gridItems ?? []);
+      setLocalTabs(readPopupTabs(popupConfig));
+      setSelectedTabId(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [show]);
@@ -282,7 +300,10 @@ const PopupLayoutEditor = ({
 
   const gridAreaHeight = Math.max(
     1,
-    displayHeight - PREVIEW_HEADER_HEIGHT - 2 * PREVIEW_BODY_PADDING_Y,
+    displayHeight -
+      PREVIEW_HEADER_HEIGHT -
+      2 * PREVIEW_BODY_PADDING_Y -
+      (hasTabBar ? readPx("--ts-tab-bar-height", 44) : 0),
   );
   const rowHeight = useMemo(
     () => deriveRowHeight(gridAreaHeight),
@@ -293,39 +314,53 @@ const PopupLayoutEditor = ({
   const heightPct =
     popupConfig?.position?.heightPct ?? DEFAULT_POSITION.heightPct;
 
-  const tabContextValue = useMemo(() => {
-    const popupTab = {
-      id: POPUP_TAB_ID,
-      name: "popup",
-      gridItems: localGridItems,
-    };
-    return {
-      tabs: [popupTab],
-      activeTabId: POPUP_TAB_ID,
-      setActiveTabId: noop,
-      addTab: noop,
-      importTabs: noop,
-      updateTab: (_tabId, updates) => {
-        if (updates && Array.isArray(updates.gridItems)) {
-          setLocalGridItems(updates.gridItems);
-        }
-      },
-      deleteTab: noop,
-      reorderTabs: noop,
-      resetTabs: noop,
-      outsideGridItems,
-      getActiveTab: () => ({
-        id: POPUP_TAB_ID,
-        name: "popup",
-        gridItems: localGridItems,
-      }),
-      getTab: () => ({
-        id: POPUP_TAB_ID,
-        name: "popup",
-        gridItems: localGridItems,
-      }),
-    };
-  }, [localGridItems, outsideGridItems]);
+  function updateLocalTab(tabId, updates) {
+    setLocalTabs((prev) =>
+      prev.map((tab) => (tab.id === tabId ? { ...tab, ...updates } : tab)),
+    );
+  }
+
+  // Each tab's layout has a context of its own, holding only that tab under
+  // the popup's id, by which its tiles know they are in a popup. The other
+  // tabs' items are among those outside it.
+  const tabContextValues = useMemo(
+    () =>
+      new Map(
+        localTabs.map(({ id, gridItems }) => {
+          const popupTab = { id: POPUP_TAB_ID, name: "popup", gridItems };
+          const otherTabs = localTabs.filter((tab) => tab.id !== id);
+          return [
+            id,
+            {
+              tabs: [popupTab],
+              activeTabId: POPUP_TAB_ID,
+              setActiveTabId: noop,
+              addTab: noop,
+              importTabs: noop,
+              updateTab: (_tabId, updates) => {
+                if (updates && Array.isArray(updates.gridItems)) {
+                  updateLocalTab(id, { gridItems: updates.gridItems });
+                }
+              },
+              deleteTab: noop,
+              reorderTabs: noop,
+              resetTabs: noop,
+              outsideGridItems: [
+                ...(outsideGridItems ?? []),
+                ...otherTabs.flatMap((tab) => tab.gridItems),
+              ],
+              getActiveTab: () => popupTab,
+              getTab: () => popupTab,
+              // The tabs a tile's menu can move it to, and the move.
+              otherTabs,
+              moveToTab: (index, toId) =>
+                setLocalTabs((prev) => moveGridItem(prev, id, index, toId)),
+            },
+          ];
+        }),
+      ),
+    [localTabs, outsideGridItems],
+  );
 
   // Always editing inside the sub-editor regardless of host edit mode (R12).
   const editingContextValue = useMemo(
@@ -342,11 +377,27 @@ const PopupLayoutEditor = ({
   );
 
   function handleAddGridItem() {
-    setLocalGridItems((prev) => [...prev, buildNewGridItem(prev)]);
+    const newGridItem = buildNewGridItem(
+      localTabs.flatMap(({ gridItems }) => gridItems),
+    );
+    updateLocalTab(openTab.id, {
+      gridItems: [...openTab.gridItems, newGridItem],
+    });
+  }
+
+  function handleAddTab() {
+    const newTab = {
+      id: uuidv4(),
+      name: newTabName(localTabs),
+      gridItems: [],
+    };
+    setLocalTabs([...localTabs, newTab]);
+    setSelectedTabId(newTab.id);
   }
 
   function handleSave() {
-    onSave(localGridItems);
+    const { gridItems, tabs } = writePopupTabs(localTabs);
+    onSave(gridItems, tabs);
   }
 
   function handleCancel() {
@@ -370,19 +421,28 @@ const PopupLayoutEditor = ({
       </Modal.Header>
       <StyledModalBody>
         <ChromeBar>
-          <Button
+          <AddButton
             variant="primary"
             size="sm"
             onClick={handleAddGridItem}
             aria-label="Add Popup Visualization Button"
           >
-            <FaPlus style={{ marginRight: "0.35rem" }} />
+            <FaPlus />
             Add Visualization
-          </Button>
-          {localGridItems.length === 0 && (
+          </AddButton>
+          <AddButton
+            variant="outline-primary"
+            size="sm"
+            onClick={handleAddTab}
+            aria-label="Add Popup Tab Button"
+          >
+            <FaPlus />
+            Add Tab
+          </AddButton>
+          {openTab.gridItems.length === 0 && (
             <EmptyHint>
-              The popup grid is empty. Click &ldquo;Add Visualization&rdquo; to
-              add the first tile.
+              {hasTabBar ? "This tab" : "The popup grid"} is empty. Click
+              &ldquo;Add Visualization&rdquo; to add the first tile.
             </EmptyHint>
           )}
           <DimensionsLabel
@@ -419,13 +479,29 @@ const PopupLayoutEditor = ({
               data-testid="popup-layout-editor-preview-body"
               data-grid-height={gridAreaHeight}
             >
-              <GridContainer aria-label="Popup Layout Grid Container">
-                <TabContext.Provider value={tabContextValue}>
-                  <EditingContext.Provider value={editingContextValue}>
-                    <DisabledEditingMovementContext.Provider
-                      value={disabledEditingMovementContextValue}
-                    >
-                      {/*
+              <EditableTabs
+                tabs={localTabs}
+                activeTabId={openTab.id}
+                isEditing
+                onSelect={setSelectedTabId}
+                onAdd={handleAddTab}
+                onRename={(tabId, name) => updateLocalTab(tabId, { name })}
+                onDelete={(tabId) =>
+                  setLocalTabs((prev) => prev.filter(({ id }) => id !== tabId))
+                }
+                onReorder={(tabs) => {
+                  setLocalTabs(tabs);
+                  // Still the open one, when it was open only as the first.
+                  setSelectedTabId(openTab.id);
+                }}
+                renderPanel={(tab) => (
+                  <GridContainer aria-label="Popup Layout Grid Container">
+                    <TabContext.Provider value={tabContextValues.get(tab.id)}>
+                      <EditingContext.Provider value={editingContextValue}>
+                        <DisabledEditingMovementContext.Provider
+                          value={disabledEditingMovementContextValue}
+                        >
+                          {/*
                         Editor uses non-responsive DashboardLayout so RGL
                         always works in the canonical 100-col coordinate
                         space (matches the runtime's lg layout). At narrow
@@ -438,17 +514,19 @@ const PopupLayoutEditor = ({
                         viewer's narrow viewports collapse correctly; the
                         editor just edits the canonical lg layout.
                       */}
-                      <DashboardLayout
-                        tabId={POPUP_TAB_ID}
-                        gridItems={localGridItems}
-                        shouldLoad={true}
-                        rowHeight={rowHeight}
-                        allowOverlap={false}
-                      />
-                    </DisabledEditingMovementContext.Provider>
-                  </EditingContext.Provider>
-                </TabContext.Provider>
-              </GridContainer>
+                          <DashboardLayout
+                            tabId={POPUP_TAB_ID}
+                            gridItems={tab.gridItems}
+                            shouldLoad={tab.id === openTab.id}
+                            rowHeight={rowHeight}
+                            allowOverlap={false}
+                          />
+                        </DisabledEditingMovementContext.Provider>
+                      </EditingContext.Provider>
+                    </TabContext.Provider>
+                  </GridContainer>
+                )}
+              />
             </PreviewBodyArea>
           </PreviewSizedBox>
         </PreviewBoundary>
@@ -487,7 +565,12 @@ PopupLayoutEditor.propTypes = {
     titleTemplate: PropTypes.string,
     // eslint-disable-next-line react/forbid-prop-types
     gridItems: PropTypes.array,
+    tabs: PropTypes.arrayOf(
+      PropTypes.shape({ id: PropTypes.string, name: PropTypes.string }),
+    ),
   }),
+  // Called with every tab's items as one list, and the tabs when there are
+  // several (see popupTabs.js).
   onSave: PropTypes.func.isRequired,
   layerName: PropTypes.string,
   // The dashboard's grid items outside this popup layout, with unsaved edits,

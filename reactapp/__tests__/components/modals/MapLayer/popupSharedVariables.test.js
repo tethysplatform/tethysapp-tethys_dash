@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import MapLayerModal from "components/modals/MapLayer/MapLayer";
+import PopupLayoutEditor from "components/modals/MapLayer/PopupLayoutEditor";
 import {
   AppContext,
   GridItemContext,
@@ -94,5 +95,34 @@ test("a map with nothing around it has nothing outside its popup", async () => {
 
   expect(outside).toEqual([
     { source: "Map", args_string: JSON.stringify({ layers: [] }) },
+  ]);
+});
+
+test("a popup tab counts the popup's other tabs as outside it", async () => {
+  const first = { uuid: "first", tabId: "a" };
+  const second = { uuid: "second", tabId: "b" };
+  render(
+    <PopupLayoutEditor
+      show={true}
+      onClose={jest.fn()}
+      onSave={jest.fn()}
+      popupConfig={{
+        tabs: [
+          { id: "a", name: "A" },
+          { id: "b", name: "B" },
+        ],
+        gridItems: [first, second],
+      }}
+      outsideGridItems={[{ uuid: "elsewhere" }]}
+    />,
+  );
+
+  expect(
+    screen
+      .getAllByTestId("outside")
+      .map((node) => JSON.parse(node.textContent)),
+  ).toEqual([
+    [{ uuid: "elsewhere" }, { uuid: "second" }],
+    [{ uuid: "elsewhere" }, { uuid: "first" }],
   ]);
 });

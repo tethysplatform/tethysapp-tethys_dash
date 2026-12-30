@@ -1286,8 +1286,25 @@ def test_data_runs_a_viewers_dynamic_layer_from_its_saved_plugin_source(
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    "tabs, tab_id",
+    [
+        ({}, {}),
+        (
+            {"tabs": [{"id": "a", "name": "Plot"}, {"id": "b", "name": "Images"}]},
+            {"tabId": "b"},
+        ),
+    ],
+    ids=["no tabs", "second tab"],
+)
 def test_data_runs_a_viewers_popup_tile_from_its_saved_settings(
-    client, mock_app_get_ps_db, db_session, public_dashboard, recording_plugins
+    client,
+    mock_app_get_ps_db,
+    db_session,
+    public_dashboard,
+    recording_plugins,
+    tabs,
+    tab_id,
 ):
     mock_app_get_ps_db("tethysapp.tethysdash.app.App")
     popup_tile = str(uuid.uuid4())
@@ -1295,12 +1312,13 @@ def test_data_runs_a_viewers_popup_tile_from_its_saved_settings(
         "uuid": popup_tile,
         "source": "recording",
         "args_string": json.dumps(SAVED),
+        **tab_id,
     }
     _add_tile(
         db_session,
         public_dashboard,
         "Map",
-        {"layers": [{"popupConfig": {"gridItems": [popup]}}]},
+        {"layers": [{"popupConfig": {"gridItems": [popup], **tabs}}]},
     )
 
     response = _post_data(client, public_dashboard.uuid, popup_tile, CHANGED)
@@ -5935,14 +5953,21 @@ def stored_tile(client, dashboard, fake_secrets, test_owner_user):
     return tile["uuid"]
 
 
-@pytest.fixture
-def stored_map(client, dashboard, fake_secrets, test_owner_user):
+@pytest.fixture(params=[False, True], ids=["no popup tabs", "second popup tab"])
+def stored_map(request, client, dashboard, fake_secrets, test_owner_user):
     """A Map tile saved on the dashboard with STORED_SECRET stored for its dynamic
     layer and for the tile in that layer's popup. Returns the map's and the popup
     tile's uuids; the client is left signed out."""
     tile = _fake_map()
     popup = json.loads(tile["args_string"])["layers"][0]["popupConfig"]["gridItems"]
     popup_uuid = popup[0]["uuid"]
+    if request.param:
+        args = json.loads(tile["args_string"])
+        args["layers"][0]["popupConfig"] = {
+            "tabs": [{"id": "a", "name": "Plot"}, {"id": "b", "name": "Images"}],
+            "gridItems": [{**popup[0], "tabId": "b"}],
+        }
+        tile["args_string"] = json.dumps(args)
     client.force_login(test_owner_user)
     body = {
         "id": dashboard.id,

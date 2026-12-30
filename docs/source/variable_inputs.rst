@@ -70,7 +70,7 @@ They control one variable: changing any of them changes the others and every vis
 - To change one of those settings on inputs that already share a name, give one of them another name first, change both, and then change the name back.
 - Changing the variable from another input stops a slider that is playing it.
 - The dashboard starts with the default of the first of them, in tab order. Among inputs that are only in popups, the first popup opened sets the value.
-- Renaming one of them leaves the others as they are. The visualizations on its tab or in its popup follow the new name, unless another input there still has the old one.
+- Renaming one of them leaves the others as they are. The visualizations on its tab, or on its tab of a popup, follow the new name, unless another input there still has the old one.
 
 Using Part of a Value
 ---------------------
