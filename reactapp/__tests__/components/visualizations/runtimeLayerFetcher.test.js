@@ -753,6 +753,34 @@ describe("useRuntimeLayerFetcher", () => {
     expect(swapSpy).not.toHaveBeenCalled();
   });
 
+  test("a request that fails before the map exists still reports its error", async () => {
+    getFeaturesMock.mockRejectedValueOnce(new Error("network down"));
+    const mapRef = { current: null };
+    const layers = [runtimeLayerConfig()];
+
+    const { result } = renderHook(() =>
+      useRuntimeLayerFetcher({
+        layers,
+        gridItemUUID: "g",
+        sessionNonce: "n",
+        mapRef,
+        variableInputValues: noVariableInputs,
+        variableInputDateFormats: noDateFormats,
+      }),
+    );
+    await act(async () => {
+      jest.advanceTimersByTime(250);
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(result.current.errorsByLayerId["layer-1"]).toEqual({
+        message: "network down",
+        kind: "error",
+      }),
+    );
+  });
+
   describe("a failed fetch after a good paint", () => {
     // Paints once, then refreshes into the given failure.
     async function paintThenFail(fail) {
@@ -762,6 +790,7 @@ describe("useRuntimeLayerFetcher", () => {
       const map = fakeOlMap([olLayer]);
       const mapRef = { current: map };
       const layers = [runtimeLayerConfig()];
+      const onBeforeSwap = jest.fn();
       const { result, rerender } = renderHook(
         ({ refreshTick }) =>
           useRuntimeLayerFetcher({
@@ -771,6 +800,7 @@ describe("useRuntimeLayerFetcher", () => {
             mapRef,
             variableInputValues: noVariableInputs,
             variableInputDateFormats: noDateFormats,
+            onBeforeSwap,
             refreshTick,
           }),
         { initialProps: { refreshTick: 0 } },
@@ -781,19 +811,24 @@ describe("useRuntimeLayerFetcher", () => {
       });
       await waitFor(() => expect(swapSpy).toHaveBeenCalledTimes(1));
       expect(olLayer._source.clear).not.toHaveBeenCalled();
+      onBeforeSwap.mockClear();
 
-      rerender({ refreshTick: 1 });
-      await act(async () => {
-        jest.advanceTimersByTime(250);
-        await Promise.resolve();
-      });
-      await waitFor(() => {
-        expect(result.current.errorsByLayerId["layer-1"]).toBeDefined();
-      });
-      return { olLayer, map };
+      const refresh = async (refreshTick) => {
+        rerender({ refreshTick });
+        await act(async () => {
+          jest.advanceTimersByTime(250);
+          await Promise.resolve();
+        });
+        await waitFor(() =>
+          expect(result.current.loadingByLayerId["layer-1"]).toBeUndefined(),
+        );
+      };
+      await refresh(1);
+      expect(result.current.errorsByLayerId["layer-1"]).toBeDefined();
+      return { olLayer, map, onBeforeSwap, result, refresh };
     }
 
-    test.each([
+    const failures = [
       [
         "a plugin error",
         () =>
@@ -806,13 +841,58 @@ describe("useRuntimeLayerFetcher", () => {
         "a rejected request",
         () => getFeaturesMock.mockRejectedValueOnce(new Error("network down")),
       ],
-    ])("%s takes the layer's features off the map", async (_, fail) => {
-      const { olLayer } = await paintThenFail(fail);
+    ];
 
-      expect(olLayer._source.clear).toHaveBeenCalledTimes(1);
-      // Cleared, not swapped for anything.
-      expect(swapSpy).toHaveBeenCalledTimes(1);
-    });
+    test.each(failures)(
+      "%s takes the layer's features off the map",
+      async (_, fail) => {
+        const { olLayer } = await paintThenFail(fail);
+
+        expect(olLayer._source.clear).toHaveBeenCalledTimes(1);
+        // Cleared, not swapped for anything.
+        expect(swapSpy).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    test.each(failures)(
+      "%s dismisses what described the features, before they go",
+      async (_, fail) => {
+        const { olLayer, onBeforeSwap } = await paintThenFail(fail);
+
+        expect(onBeforeSwap).toHaveBeenCalledTimes(1);
+        expect(onBeforeSwap).toHaveBeenCalledWith("layer-1");
+        expect(onBeforeSwap.mock.invocationCallOrder[0]).toBeLessThan(
+          olLayer._source.clear.mock.invocationCallOrder[0],
+        );
+      },
+    );
+
+    test.each(failures)(
+      "%s again, with nothing drawn, leaves other layers' popups alone",
+      async (_, fail) => {
+        const { onBeforeSwap, refresh } = await paintThenFail(fail);
+        onBeforeSwap.mockClear();
+
+        fail();
+        await refresh(2);
+
+        expect(onBeforeSwap).not.toHaveBeenCalled();
+      },
+    );
+
+    test.each(failures)(
+      "the next successful fetch after %s fills the same layer",
+      async (_, fail) => {
+        const { olLayer, result, refresh } = await paintThenFail(fail);
+
+        getFeaturesMock.mockResolvedValueOnce({ success: true, data: validFc });
+        await refresh(2);
+
+        expect(swapSpy).toHaveBeenCalledTimes(2);
+        expect(swapSpy.mock.calls[1][0]).toBe(olLayer);
+        expect(result.current.errorsByLayerId["layer-1"]).toBeUndefined();
+      },
+    );
 
     test("a layer Map.js rebuilds afterwards is not repainted with the old features", async () => {
       const { map } = await paintThenFail(() =>

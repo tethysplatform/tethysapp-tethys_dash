@@ -191,12 +191,15 @@ function swapWhenLayerAppears(state, map, layerId, featureCollection) {
  * layer no longer has -- a launch site's track still drawn after the picker
  * moved to a site whose plugin call failed.
  *
+ * As with a swap, `onBeforeClear` first takes down the popup, tooltip and
+ * outline that may describe those features. Only when the layer had been
+ * painted: one that keeps failing on a refresh timer would otherwise close
+ * other layers' popups every time.
+ *
  * The OL layer is kept, so the next successful fetch swaps into it as usual.
  */
-function clearVectorPaint(state, map, layerId) {
-  // A payload still waiting for the layer to appear is older than this
-  // failure.
-  cancelPendingSwap(state);
+function clearVectorPaint(state, map, layerId, onBeforeClear) {
+  if (state.lastPaint) onBeforeClear?.(layerId);
   const olLayer = map ? findOlLayer(map, layerId) : null;
   olLayer?.getSource?.()?.clear?.();
   // Nothing worth restoring to a layer Map.js rebuilds.
@@ -641,7 +644,7 @@ export default function useRuntimeLayerFetcher({
               clearRasterPaint(state, map, layerId);
               clearLegend(layerId);
             } else {
-              clearVectorPaint(state, map, layerId);
+              clearVectorPaint(state, map, layerId, onBeforeSwap);
             }
             setError(layerId, { message: errorText, kind });
             return;
@@ -677,7 +680,7 @@ export default function useRuntimeLayerFetcher({
             clearRasterPaint(state, mapRef?.current, layerId);
             clearLegend(layerId);
           } else {
-            clearVectorPaint(state, mapRef?.current, layerId);
+            clearVectorPaint(state, mapRef?.current, layerId, onBeforeSwap);
           }
           setError(layerId, {
             message: err?.message ?? "Fetch failed",
