@@ -501,11 +501,11 @@ When adding a layer, dynamic plugins are listed under the **Dynamic Map Layers**
     - **Mask below (GeoTIFF):** set below the plugin's arguments on this tab. Values at or below it are not drawn. If the plugin sends its own mask value with a file, that value is used for that file.
 
 **Render-time behavior:**
-    - GeoJSON features refresh in place. The underlying OpenLayers ``VectorLayer`` is preserved across updates, so popups and highlight selections survive re-fetches.
+    - GeoJSON features refresh in place. The underlying OpenLayers ``VectorLayer`` is preserved across updates. A successful re-fetch closes any open popup and clears the selected feature's outline, since they may describe features that were replaced.
     - A GeoTIFF layer is repointed in place at the file each fetch names. The new file is opened first, and the layer switches only once it is ready. Until the first fetch succeeds, the layer draws nothing.
     - Re-fetches on variable-input change are debounced and the older in-flight request is cancelled when a new one starts.
     - While a layer is loading, the map names it in its loading alert, with the percentage from ``self.send_update(...)`` when the plugin reports one. See :ref:`create_map`.
-    - A layer that fails (an unreachable host, a plugin that is not installed on the server) is named in the map's failure alert and beside its entry in the layer control. The rest of the map still renders. A GeoTIFF layer whose fetch fails draws nothing until a later fetch succeeds, rather than keeping a file the layer no longer names.
+    - A layer that fails (an unreachable host, a plugin that is not installed on the server) is named in the map's failure alert and beside its entry in the layer control. The rest of the map still renders. The failed layer draws nothing until a later fetch succeeds, rather than keeping features or a file from an earlier fetch. If it was showing GeoJSON features, any open popup closes too.
 
 **GeoTIFF styling**
     A dynamic GeoTIFF layer draws every file the plugin returns with the color ramp or class table on its Style tab. An empty Min or Max is fitted to each file. See :ref:`raster_color_ramp`.

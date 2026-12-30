@@ -185,6 +185,28 @@ function swapWhenLayerAppears(state, map, layerId, featureCollection) {
 }
 
 /**
+ * Take a runtime vector layer's features off the map, for the same reason
+ * clearRasterPaint takes a raster off: a fetch that cannot be drawn leaves
+ * nothing drawn. Keeping the last good features shows data for arguments the
+ * layer no longer has -- a launch site's track still drawn after the picker
+ * moved to a site whose plugin call failed.
+ *
+ * As with a swap, `onBeforeClear` first takes down the popup, tooltip and
+ * outline that may describe those features. Only when the layer had been
+ * painted: one that keeps failing on a refresh timer would otherwise close
+ * other layers' popups every time.
+ *
+ * The OL layer is kept, so the next successful fetch swaps into it as usual.
+ */
+function clearVectorPaint(state, map, layerId, onBeforeClear) {
+  if (state.lastPaint) onBeforeClear?.(layerId);
+  const olLayer = map ? findOlLayer(map, layerId) : null;
+  olLayer?.getSource?.()?.clear?.();
+  // Nothing worth restoring to a layer Map.js rebuilds.
+  state.lastPaint = null;
+}
+
+/**
  * Take a runtime raster off the map.
  *
  * A fetch that cannot be drawn leaves nothing drawn. The alternative -- keeping
@@ -616,10 +638,13 @@ export default function useRuntimeLayerFetcher({
                 ? "unavailable"
                 : "error";
             // A raster whose plugin reports a failure is in the same position
-            // as one whose build failed: there is no file to draw.
+            // as one whose build failed: there is no file to draw. A vector
+            // layer has no features for these arguments either.
             if (isRuntimeRasterConfig(state.configuration)) {
               clearRasterPaint(state, map, layerId);
               clearLegend(layerId);
+            } else {
+              clearVectorPaint(state, map, layerId, onBeforeSwap);
             }
             setError(layerId, { message: errorText, kind });
             return;
@@ -654,6 +679,8 @@ export default function useRuntimeLayerFetcher({
           if (isRuntimeRasterConfig(state.configuration)) {
             clearRasterPaint(state, mapRef?.current, layerId);
             clearLegend(layerId);
+          } else {
+            clearVectorPaint(state, mapRef?.current, layerId, onBeforeSwap);
           }
           setError(layerId, {
             message: err?.message ?? "Fetch failed",

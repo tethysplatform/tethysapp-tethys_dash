@@ -1475,8 +1475,11 @@ The runtime validator (:py:func:`validate_feature_collection`) rejects:
   ``${Variable Name}`` references included, as the layer's plugin source. The
   arguments the scaffold passes to ``set_plugin_source`` are not used.
 - At render time, only features refresh. The backing OpenLayers ``VectorLayer``
-  is preserved in place (``source.clear() + addFeatures()``), so popup and
-  highlight state survive updates.
+  is preserved in place (``source.clear() + addFeatures()``). Any open popup
+  and the selected feature's outline are cleared first, since they may
+  describe features that were replaced.
+- A failed fetch clears the layer: it draws nothing until a later fetch
+  succeeds, rather than keep showing features from an earlier one.
 - Re-fetches on variable-input change are debounced and the older in-flight
   request is cancelled when a new one starts. **Cancellation is best-effort
   at the transport layer**: the backend plugin execution may run to completion
