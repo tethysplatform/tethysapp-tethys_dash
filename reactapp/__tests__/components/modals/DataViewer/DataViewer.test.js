@@ -9,9 +9,9 @@ import {
   within,
 } from "@testing-library/react";
 import DataViewerModal, {
-  getAllVariableInputNames,
   updateVariableInputs,
 } from "components/modals/DataViewer/DataViewer";
+import { getAllVariableInputNames } from "components/visualizations/sharedVariableInputs";
 import {
   clearGridItemGroupInitialExtent,
   clearGroupInitialExtent,
@@ -536,7 +536,7 @@ test("Dashboard Viewer Modal Variable Input", async () => {
   expect(mockSetShowGridItemMessage).toHaveBeenCalledTimes(1);
 });
 
-test("Dashboard Viewer Modal Variable Input already exists", async () => {
+test("Dashboard Viewer Modal Variable Input name used with other settings", async () => {
   const updatedMockedDashboards = JSON.parse(JSON.stringify(mockedDashboards));
   const mockedDashboard = updatedMockedDashboards.dashboards[0];
   mockedDashboard.tabs[0].gridItems = [
@@ -561,7 +561,7 @@ test("Dashboard Viewer Modal Variable Input already exists", async () => {
       source: "Variable Input",
       args_string: JSON.stringify({
         variable_name: "Test Variable",
-        variable_options_source: "text",
+        variable_options_source: "dropdown",
         initial_value: "some value",
       }),
       metadata_string: JSON.stringify({
@@ -635,7 +635,7 @@ test("Dashboard Viewer Modal Variable Input already exists", async () => {
   fireEvent.click(dataviewerSaveButton);
   expect(
     await screen.findByText(
-      "Test Variable is already in use for a variable name",
+      /^Test Variable is already used by another variable input with different settings/,
     ),
   ).toBeInTheDocument();
   fireEvent.change(variableNameInput, { target: { value: "Test Variable 2" } });
@@ -672,7 +672,7 @@ test("Dashboard Viewer Modal Variable Input already exists", async () => {
           source: "Variable Input",
           args_string: JSON.stringify({
             variable_name: "Test Variable",
-            variable_options_source: "text",
+            variable_options_source: "dropdown",
             initial_value: "some value",
           }),
           metadata_string: JSON.stringify({
@@ -1823,15 +1823,18 @@ const ShimmedTabProvider = ({
   gridItems,
   activeTabId,
   onUpdateTab,
+  outsideGridItems,
+  otherTabs = [],
   children,
 }) => {
   const tab = { id: activeTabId, name: "popup", gridItems };
   const value = {
-    tabs: [tab],
+    tabs: [tab, ...otherTabs],
     activeTabId,
     getActiveTab: () => tab,
     getTab: () => tab,
     updateTab: onUpdateTab,
+    outsideGridItems,
     // No `updateTabs`: the shim owns exactly one tab.
   };
 
@@ -1842,6 +1845,8 @@ ShimmedTabProvider.propTypes = {
   gridItems: Proptypes.array.isRequired,
   activeTabId: Proptypes.any.isRequired,
   onUpdateTab: Proptypes.func.isRequired,
+  outsideGridItems: Proptypes.array,
+  otherTabs: Proptypes.array,
   children: Proptypes.node,
 };
 
@@ -2579,3 +2584,206 @@ describe("a tile with an optional arg", () => {
   });
 });
 /* eslint-enable no-template-curly-in-string */
+
+describe("Variable Inputs that share a name", () => {
+  const textInput = (name, initialValue, i = "1") => ({
+    i,
+    x: 0,
+    y: 0,
+    w: 20,
+    h: 20,
+    source: "Variable Input",
+    args_string: JSON.stringify({
+      variable_name: name,
+      show_label: true,
+      variable_options_source: "text",
+      initial_value: initialValue,
+    }),
+    metadata_string: "{}",
+  });
+  const textTile = (text, i) => ({
+    ...textInput("", "", i),
+    source: "Text",
+    args_string: JSON.stringify({ text }),
+  });
+
+  // Edits the first tile, on a dashboard whose own tab holds `dashboardItems`.
+  const renameFirstTile = async ({
+    gridItems,
+    outsideGridItems,
+    otherTabs,
+    dashboardItems = [],
+    name,
+  }) => {
+    const dashboard = JSON.parse(JSON.stringify(userDashboard));
+    dashboard.tabs[0].gridItems = dashboardItems;
+    const onUpdateTab = jest.fn();
+    render(
+      createLoadedComponent({
+        children: (
+          <ShimmedTabProvider
+            gridItems={gridItems}
+            activeTabId={POPUP_TAB_ID}
+            onUpdateTab={onUpdateTab}
+            outsideGridItems={outsideGridItems}
+            otherTabs={otherTabs}
+          >
+            <TestingComponent
+              gridItem={gridItems[0]}
+              mockHandleModalClose={jest.fn()}
+              mockSetGridItemMessage={jest.fn()}
+              mockSetShowGridItemMessage={jest.fn()}
+              onTabUpdate={jest.fn()}
+            />
+            <InputVariablePComponent />
+          </ShimmedTabProvider>
+        ),
+        options: {
+          initialDashboard: dashboard,
+          dashboards: { dashboards: [dashboard] },
+          inDataViewerMode: true,
+        },
+      }),
+    );
+    fireEvent.change(await screen.findByLabelText("Variable Name Input"), {
+      target: { value: name },
+    });
+    fireEvent.click(screen.getByLabelText("dataviewer-save-button"));
+    return onUpdateTab;
+  };
+
+  test.each([
+    ["outside its popup", (tile) => ({ outsideGridItems: [tile] })],
+    [
+      "on another tab",
+      (tile) => ({ otherTabs: [{ id: 2, name: "Tab 2", gridItems: [tile] }] }),
+    ],
+  ])("an input takes a name used %s, and its value", async (_, elsewhere) => {
+    const shared = textInput("Station", "current");
+    const onUpdateTab = await renameFirstTile({
+      gridItems: [textInput("Mine", "my default")],
+      ...elsewhere(shared),
+      dashboardItems: [shared],
+      name: "Station",
+    });
+
+    await waitFor(() => expect(onUpdateTab).toHaveBeenCalledTimes(1));
+    const [, { gridItems }] = onUpdateTab.mock.calls[0];
+    expect(JSON.parse(gridItems[0].args_string).variable_name).toBe("Station");
+    expect(
+      JSON.parse(screen.getByTestId("input-variables").textContent),
+    ).toEqual({ Station: "current" });
+  });
+
+  test("an input is refused a name used outside its popup with other settings", async () => {
+    const onUpdateTab = await renameFirstTile({
+      gridItems: [textInput("Mine", "my default")],
+      outsideGridItems: [mockedDateRangeVariable],
+      name: "Start Date",
+    });
+
+    expect(
+      await screen.findByText(
+        /^Start Date is already used by another variable input with different settings/,
+      ),
+    ).toBeInTheDocument();
+    expect(onUpdateTab).not.toHaveBeenCalled();
+  });
+
+  test("a tab's visualizations follow a rename even if a popup on it has the old name", async () => {
+    const onUpdateTab = await renameFirstTile({
+      gridItems: [
+        textInput("Site", "a"),
+        // eslint-disable-next-line no-template-curly-in-string
+        textTile("${Site}", "2"),
+        {
+          ...textInput("", "", "3"),
+          source: "Map",
+          args_string: JSON.stringify({
+            layers: [{ popupConfig: { gridItems: [textInput("Site", "a")] } }],
+          }),
+        },
+      ],
+      name: "Station",
+    });
+
+    await waitFor(() => expect(onUpdateTab).toHaveBeenCalledTimes(1));
+    const [, { gridItems }] = onUpdateTab.mock.calls[0];
+    // eslint-disable-next-line no-template-curly-in-string
+    expect(JSON.parse(gridItems[1].args_string).text).toBe("${Station}");
+  });
+
+  test("a name only a map field sets is still refused", async () => {
+    const onUpdateTab = await renameFirstTile({
+      gridItems: [textInput("Mine", "my default")],
+      dashboardItems: [
+        {
+          ...textInput("", "", "2"),
+          source: "Map",
+          args_string: JSON.stringify({
+            layers: [{ attributeVariables: { Gauges: { id: "Gauge" } } }],
+          }),
+        },
+      ],
+      name: "Gauge",
+    });
+
+    expect(
+      await screen.findByText("Gauge is already in use for a variable name"),
+    ).toBeInTheDocument();
+    expect(onUpdateTab).not.toHaveBeenCalled();
+  });
+
+  const args = (gridItem) => JSON.parse(gridItem.args_string);
+  const rename = (gridItems, { neighbours, others }) => {
+    const values = { Station: "current" };
+    const result = updateVariableInputs(
+      args(textInput("Station", "default")),
+      args(textInput("Site", "default")),
+      gridItems,
+      values,
+      jest.fn(),
+      { neighbours, others },
+    );
+    return { values, text: args(result[0]).text };
+  };
+  const shared = args(textInput("Station", "default"));
+
+  test("renaming one leaves the value to the others, and takes its tab's references along", () => {
+    // eslint-disable-next-line no-template-curly-in-string
+    const { values, text } = rename([textTile("${Station}", "2")], {
+      neighbours: [],
+      others: [shared],
+    });
+
+    // eslint-disable-next-line no-template-curly-in-string
+    expect(text).toBe("${Site}");
+    expect(values).toEqual({ Station: "current", Site: "default" });
+  });
+
+  test("renaming one leaves references to another on the same tab", () => {
+    // eslint-disable-next-line no-template-curly-in-string
+    const { values, text } = rename([textTile("${Station}", "2")], {
+      neighbours: [shared],
+      others: [shared],
+    });
+
+    // eslint-disable-next-line no-template-curly-in-string
+    expect(text).toBe("${Station}");
+    expect(values).toEqual({ Station: "current", Site: "default" });
+  });
+
+  test("a new default for one is the variable's value at once", () => {
+    const values = { Station: "current" };
+    updateVariableInputs(
+      shared,
+      args(textInput("Station", "edited")),
+      [],
+      values,
+      jest.fn(),
+      { others: [shared] },
+    );
+
+    expect(values).toEqual({ Station: "edited" });
+  });
+});
